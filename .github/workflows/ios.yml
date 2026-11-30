@@ -6,16 +6,22 @@ on:
         description: Build a signed iPhone IPA (requires Apple signing secrets)
         type: boolean
         default: false
+      simulator_run:
+        description: Reuse a simulator artifact from this repository (app and test code must match)
+        type: string
+        default: ''
   push:
     branches: [main]
     paths: ['src/**', 'tests/StarfleetLibrary.Mobile.Tests/**', 'cloudflare/public/story-arcs.json', 'cloudflare/public/numbered-novels.tsv', 'cloudflare/public/print.css', '.github/workflows/ios.yml', 'global.json', 'Directory.Build.props']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
+    if: ${{ !inputs.simulator_run }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -81,13 +87,48 @@ jobs:
             src/StarfleetLibrary.Mobile/bin/Release/net10.0-ios/ios-arm64/*.ipa
           if-no-files-found: error
           retention-days: 14
+      - name: Remove temporary signing material
+        if: ${{ always() && inputs.signed }}
+        run: |
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/build.mobileprovision"
+
+  smoke:
+    needs: build
+    if: ${{ always() && !cancelled() && !inputs.signed && (needs.build.result == 'success' || inputs.simulator_run != '') }}
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-iphone-build
+          path: artifacts/package
+          run-id: ${{ inputs.simulator_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Prepare simulator application
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.6.app
+          mkdir -p artifacts/native
+          PACKAGE=$(find artifacts/package -name 'StarfleetLibrary-Simulator.zip' -print -quit)
+          test -n "$PACKAGE"
+          ditto -x -k "$PACKAGE" artifacts/native
+          APP=$(find artifacts/native -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+      - name: Boot iPhone simulator
+        # First-boot iOS migration can consume several minutes on a fresh runner.
+        # Keep this separate from the app's test timeout and compiler processes.
+        timeout-minutes: 20
+        run: |
+          DEVICE=$(xcrun simctl list devices available --json | python3 -c 'import sys,json; print(next(d["udid"] for devices in json.load(sys.stdin)["devices"].values() for d in devices if d["isAvailable"] and "iPhone" in d["name"]))')
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
       - name: Launch in iPhone simulator
         if: ${{ !inputs.signed }}
         timeout-minutes: 15
         run: |
-          DEVICE=$(xcrun simctl list devices available --json | python3 -c 'import sys,json; print(next(d["udid"] for devices in json.load(sys.stdin)["devices"].values() for d in devices if d["isAvailable"] and "iPhone" in d["name"]))')
-          xcrun simctl boot "$DEVICE"
-          xcrun simctl bootstatus "$DEVICE" -b
           mkdir -p artifacts/simulator
           collect_diagnostics() {
             RESULT=$?
@@ -101,7 +142,7 @@ jobs:
             exit "$RESULT"
           }
           trap collect_diagnostics EXIT
-          APP=$(find src/StarfleetLibrary.Mobile/bin/Release/net10.0-ios/iossimulator-arm64 -maxdepth 1 -name '*.app' -print -quit)
+          APP=$(find artifacts/native -maxdepth 1 -name '*.app' -print -quit)
           xcrun simctl install "$DEVICE" "$APP"
           for THEME in system light dark; do
             OS_THEME=dark
@@ -144,8 +185,3 @@ jobs:
             artifacts/simulator/
           if-no-files-found: error
           retention-days: 14
-      - name: Remove temporary signing material
-        if: ${{ always() && inputs.signed }}
-        run: |
-          security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
-          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/build.mobileprovision"
