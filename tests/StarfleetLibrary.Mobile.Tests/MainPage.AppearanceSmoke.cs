@@ -24,7 +24,7 @@ public sealed partial class MainPage
             await Task.Delay(100);
             if (!File.Exists(request)) continue;
             var parts = File.ReadAllText(request).Trim().Split(':');
-            if (parts.Length != 4 || parts[0] == lastStep) continue;
+            if (parts.Length != 5 || parts[0] == lastStep) continue;
             lastStep = parts[0];
             try
             {
@@ -41,9 +41,22 @@ public sealed partial class MainPage
                 var pickers = Visuals(Body).OfType<ComboBox>().Select(box => (box, box.SelectedIndex)).ToArray();
                 var textBrush = AppAppearance.Brush("Text");
                 var expected = Enum.Parse<ElementTheme>(parts[2]);
-                if (parts[1] != "observe") AppAppearance.Save(Enum.Parse<AppearanceMode>(parts[1]));
-                // Also lets a real simulator OS appearance notification reach the UI.
-                await Task.Delay(1500);
+                if (parts[1] != "observe")
+                {
+                    AppAppearance.Save(Enum.Parse<AppearanceMode>(parts[1]));
+                    Check(AppAppearance.Theme == expected, "Manual appearance did not apply immediately");
+                }
+                if (parts[4] != "none")
+                {
+                    // simctl returns before a busy hosted simulator delivers its OS
+                    // change. Wait for UIKit itself, independently of our palette.
+                    var osStyle = Enum.Parse<UIKit.UIUserInterfaceStyle>(parts[4]);
+                    var deadline = DateTime.UtcNow.AddSeconds(60);
+                    while (((UIKit.UIView)this).Window?.WindowScene?.TraitCollection.UserInterfaceStyle != osStyle && DateTime.UtcNow < deadline)
+                        await Task.Delay(100);
+                    Check(((UIKit.UIView)this).Window?.WindowScene?.TraitCollection.UserInterfaceStyle == osStyle, "Simulator did not deliver its OS appearance change");
+                }
+                await Task.Delay(500);
                 Check(AppAppearance.Theme == expected, "C# palette did not switch");
                 Check(Application.Current.RequestedTheme.ToString() == expected.ToString(), "Application theme did not switch");
                 Check(ReferenceEquals(windowContent, xamlRoot.Content) && ReferenceEquals(screen, Body.Children[0]), "Screen was rebuilt");
