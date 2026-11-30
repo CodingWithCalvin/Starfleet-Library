@@ -34,7 +34,7 @@
       <Grid ColumnSpacing="12">
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <StackPanel Spacing="5"><TextBlock Text="STARFLEET LIBRARY" FontSize="11" CharacterSpacing="180" Foreground="#77CDD0"/><TextBlock x:Name="Heading" Text="Your collection" Foreground="White" FontSize="28" FontWeight="SemiBold"/></StackPanel>
-        <Button Grid.Column="1" Content="+ Add" Click="AddClicked" Background="{ThemeResource LibraryAccentFillBrush}" Foreground="White" BorderThickness="0" VerticalAlignment="Center" MinHeight="44" AutomationProperties.Name="Add edition"/>
+        <Button Grid.Column="1" Content="+ Add" Click="AddClicked" Style="{StaticResource AccentButtonStyle}" Background="{ThemeResource LibraryAccentFillBrush}" Foreground="White" BorderThickness="0" VerticalAlignment="Center" MinHeight="44" AutomationProperties.Name="Add edition"/>
         <Button Grid.Column="2" Content="◐" Click="AppearanceClicked" Background="#293C55" Foreground="White" BorderThickness="0" MinWidth="44" MinHeight="44" VerticalAlignment="Center" AutomationProperties.Name="Appearance"/>
       </Grid>
     </Border>

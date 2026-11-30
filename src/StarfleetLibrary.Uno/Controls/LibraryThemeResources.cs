@@ -17,6 +17,13 @@ public sealed partial class LibraryThemeResources : ResourceDictionary
         var resources = new ResourceDictionary();
         foreach (var role in LibraryPalette.Colors.Keys)
             resources["Library" + role + "Brush"] = new SolidColorBrush(AppAppearance.ParseColor(LibraryPalette.Color(role, dark)));
+        // Accent buttons use a dark teal fill in both modes, so their labels
+        // must stay white through hover and pressed states as well.
+        foreach (var state in new[] { "", "PointerOver", "Pressed" })
+        {
+            resources["AccentButtonBackground" + state] = resources["LibraryAccentFillBrush"];
+            resources["AccentButtonForeground" + state] = resources["LibraryOnFillBrush"];
+        }
         // Cover both the closed selection and popup states. Native pickers must not
         // inherit a foreground from a different theme than their surface.
         foreach (var state in new[] { "", "PointerOver", "Pressed", "Focused" })
