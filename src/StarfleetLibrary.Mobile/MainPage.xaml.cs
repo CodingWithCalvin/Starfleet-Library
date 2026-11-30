@@ -33,7 +33,13 @@ public sealed partial class MainPage : Page
         {
             ShowShelf();
             if (Environment.GetEnvironmentVariable("STARFLEET_CI_SMOKE") == "1")
+            {
                 Console.WriteLine("STARFLEET_UI_READY");
+#if APPEARANCE_SMOKE_TEST
+                await RunAppearanceSmokeAsync();
+                return;
+#endif
+            }
             await SyncAsync();
             timer.Start();
         };

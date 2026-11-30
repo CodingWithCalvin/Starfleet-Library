@@ -14,7 +14,6 @@ public static class AppAppearance
     private static FrameworkElement? root;
     private static string? preferencePath;
     public static AppearanceMode Mode { get; private set; }
-    private static AppearanceMode startupMode;
     public static ElementTheme Theme => IsDark ? ElementTheme.Dark : ElementTheme.Light;
     private static bool IsDark;
 
@@ -27,7 +26,6 @@ public static class AppAppearance
         if (Environment.GetEnvironmentVariable("STARFLEET_CI_SMOKE") == "1" &&
             Enum.TryParse<AppearanceMode>(Environment.GetEnvironmentVariable("STARFLEET_CI_APPEARANCE"), true, out var preview) && Enum.IsDefined(preview))
             Mode = preview;
-        startupMode = Mode;
 #if __IOS__
         // Native iOS themes the whole application, not an individual page. This
         // supported application property must be set before App.xaml is loaded.
@@ -44,28 +42,34 @@ public static class AppAppearance
         root.RequestedTheme = Mode switch { AppearanceMode.Dark => ElementTheme.Dark, AppearanceMode.Light => ElementTheme.Light, _ => ElementTheme.Default };
 #endif
         root.ActualThemeChanged += (_, _) => Refresh();
-        root.Loaded += (_, _) => Refresh();
+        root.Loaded += (_, _) => ApplyTheme();
         systemSettings.ColorValuesChanged += (_, _) => root.DispatcherQueue.TryEnqueue(Refresh);
         Refresh();
     }
 
-    public static bool Save(AppearanceMode mode)
+    public static void Save(AppearanceMode mode)
     {
         if (preferencePath is null) throw new InvalidOperationException("Appearance settings are not ready.");
         Directory.CreateDirectory(Path.GetDirectoryName(preferencePath)!);
         File.WriteAllText(preferencePath + ".tmp", mode.ToString());
         File.Move(preferencePath + ".tmp", preferencePath, true);
+        Mode = mode;
+        ApplyTheme();
+    }
+
+    private static void ApplyTheme()
+    {
 #if __IOS__
-        // WinUI's application-level theme is startup-only on this native target.
-        // Keep the currently displayed palette consistent until the next launch.
-        Mode = mode;
-        return mode == startupMode;
+        // Native iOS supports application-wide changes through XamlRoot.Content.
+        // MainPage sits inside a Frame; setting RequestedTheme on the page alone
+        // does not update the application's resources or native controls.
+        var themeRoot = root?.XamlRoot?.Content as FrameworkElement;
 #else
-        Mode = mode;
-        if (root is not null) root.RequestedTheme = mode switch { AppearanceMode.Dark => ElementTheme.Dark, AppearanceMode.Light => ElementTheme.Light, _ => ElementTheme.Default };
-        Refresh();
-        return true;
+        var themeRoot = root;
 #endif
+        if (themeRoot is not null)
+            themeRoot.RequestedTheme = Mode switch { AppearanceMode.Dark => ElementTheme.Dark, AppearanceMode.Light => ElementTheme.Light, _ => ElementTheme.Default };
+        Refresh();
     }
 
     private static bool SystemIsDark() => systemSettings.GetColorValue(UIColorType.Background).R < 128;

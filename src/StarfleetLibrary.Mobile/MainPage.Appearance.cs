@@ -11,16 +11,12 @@ public sealed partial class MainPage
         var panel = new StackPanel { Spacing = 16 };
         panel.Children.Add(Txt("System follows your iPhone's light or dark appearance. This preference is saved only on this device."));
         panel.Children.Add(choice);
-#if __IOS__
-        panel.Children.Add(Txt("Close and reopen Starfleet Library to apply a different appearance.", 13));
-#endif
-        var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = AppAppearance.Theme, Title = "Appearance", Content = panel, PrimaryButtonText = "Save", CloseButtonText = "Cancel" };
+        panel.Children.Add(Txt("Changes apply immediately.", 13));
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = AppAppearance.Theme, Title = "Appearance", Content = panel, PrimaryButtonText = "Apply", CloseButtonText = "Cancel" };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
         try
         {
-            var applied = AppAppearance.Save((AppearanceMode)choice.SelectedIndex);
-            if (!applied)
-                await new ContentDialog { XamlRoot = XamlRoot, Title = "Appearance saved", Content = Txt("Close and reopen Starfleet Library to use the new appearance. Your books and connection will stay saved."), CloseButtonText = "Done" }.ShowAsync();
+            AppAppearance.Save((AppearanceMode)choice.SelectedIndex);
         }
         catch { await Message("Your appearance preference could not be saved. Please try again."); }
     }

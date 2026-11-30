@@ -37,6 +37,13 @@
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
+  <!-- Native runtime checks are compiled only into the CI simulator build. -->
+  <PropertyGroup Condition="'$(AppearanceSmokeTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);APPEARANCE_SMOKE_TEST</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AppearanceSmokeTest)' == 'true'">
+    <Compile Include="..\..\tests\StarfleetLibrary.Mobile.Tests\MainPage.AppearanceSmoke.cs" Link="Tests\MainPage.AppearanceSmoke.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\StarfleetLibrary.Core\StarfleetLibrary.Core.csproj" />

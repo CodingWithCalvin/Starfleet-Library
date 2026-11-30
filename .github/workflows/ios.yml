@@ -8,7 +8,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: ['src/**', 'cloudflare/public/story-arcs.json', 'cloudflare/public/numbered-novels.tsv', 'cloudflare/public/print.css', '.github/workflows/ios.yml', 'global.json', 'Directory.Build.props']
+    paths: ['src/**', 'tests/StarfleetLibrary.Mobile.Tests/**', 'cloudflare/public/story-arcs.json', 'cloudflare/public/numbered-novels.tsv', 'cloudflare/public/print.css', '.github/workflows/ios.yml', 'global.json', 'Directory.Build.props']
 permissions:
   contents: read
 concurrency:
@@ -33,7 +33,7 @@ jobs:
       - name: Build native simulator app
         if: ${{ !inputs.signed }}
         # Keep Release/AOT compilation; skip expensive LLVM optimization for simulator testing only.
-        run: dotnet build src/StarfleetLibrary.Mobile/StarfleetLibrary.Mobile.csproj -c Release -f net10.0-ios -r iossimulator-arm64 -p:EnableCodeSigning=true -p:CodesignKey=- -p:CodesignRequireProvisioningProfile=false -p:MtouchUseLlvm=false
+        run: dotnet build src/StarfleetLibrary.Mobile/StarfleetLibrary.Mobile.csproj -c Release -f net10.0-ios -r iossimulator-arm64 -p:EnableCodeSigning=true -p:CodesignKey=- -p:CodesignRequireProvisioningProfile=false -p:MtouchUseLlvm=false -p:AppearanceSmokeTest=true
       - name: Verify simulator code signature
         if: ${{ !inputs.signed }}
         run: |
@@ -128,6 +128,13 @@ jobs:
             kill -0 "$APP_PID"
             xcrun simctl io "$DEVICE" screenshot "artifacts/simulator/iPhone-$THEME.png"
           done
+          # Exercise actual runtime changes and OS-following in one process,
+          # checking that search/filter state and unsaved editor fields survive.
+          xcrun simctl ui "$DEVICE" appearance light
+          LAUNCH=$(SIMCTL_CHILD_STARFLEET_CI_SMOKE=1 SIMCTL_CHILD_STARFLEET_CI_APPEARANCE=system SIMCTL_CHILD_STARFLEET_CI_APPEARANCE_LIVE=1 xcrun simctl launch --terminate-running-process --stdout="$PWD/artifacts/simulator/live-stdout.log" --stderr="$PWD/artifacts/simulator/live-stderr.log" "$DEVICE" com.calvin.starfleetlibrary.mobile)
+          echo "$LAUNCH"
+          APP_PID="${LAUNCH##*: }"
+          bash tests/StarfleetLibrary.Mobile.Tests/check-appearance.sh "$DEVICE" "$APP_PID"
       - uses: actions/upload-artifact@v4
         if: ${{ always() && !inputs.signed }}
         with:

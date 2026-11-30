@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# The same app PID handles every change. No launch/termination between steps.
+DEVICE="$1"
+APP_PID="$2"
+DATA=$(xcrun simctl get_app_container "$DEVICE" com.calvin.starfleetlibrary.mobile data)
+COMMANDS="$DATA/Documents/appearance-smoke"
+mkdir -p "$COMMANDS"
+
+check_theme() {
+  local step="$1" mode="$2" expected="$3" screen="${4:-current}"
+  printf '%s:%s:%s:%s' "$step" "$mode" "$expected" "$screen" > "$COMMANDS/request.tmp"
+  mv "$COMMANDS/request.tmp" "$COMMANDS/request"
+  for attempt in {1..30}; do
+    kill -0 "$APP_PID"
+    if [ -f "$COMMANDS/result" ] && grep -q "^$step:" "$COMMANDS/result"; then
+      cat "$COMMANDS/result"
+      grep -q "^$step:PASS$" "$COMMANDS/result"
+      xcrun simctl io "$DEVICE" screenshot "artifacts/simulator/iPhone-live-$step.png"
+      return
+    fi
+    sleep 2
+  done
+  echo "Timed out checking $step" >&2
+  exit 1
+}
+
+check_theme dark Dark Dark
+check_theme light Light Light
+check_theme system-light System Light
+xcrun simctl ui "$DEVICE" appearance dark
+check_theme system-dark observe Dark
+check_theme pinned-light Light Light
+xcrun simctl ui "$DEVICE" appearance light
+check_theme pinned-light-os-light observe Light
+xcrun simctl ui "$DEVICE" appearance dark
+check_theme pinned-light-os-dark observe Light
+check_theme return-system System Dark
+check_theme draft-light Light Light editor
+check_theme draft-dark Dark Dark
+check_theme draft-system System Dark
+xcrun simctl ui "$DEVICE" appearance light
+check_theme draft-system-light observe Light
