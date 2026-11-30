@@ -8,6 +8,8 @@ The mobile project targets `net10.0-ios` with Uno's native UIKit renderer. It co
 
 An Apple Developer membership is required for TestFlight distribution. Once enrolled, register `com.calvin.starfleetlibrary.mobile`, create the distribution certificate/profile and add these GitHub Actions secrets: `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISION_PROFILE_BASE64`, `IOS_KEYCHAIN_PASSWORD`, `IOS_SIGNING_IDENTITY`, and `IOS_PROFILE_NAME`. Run the workflow with `signed=true` to produce an IPA for TestFlight upload. No signing material belongs in source control. The workflow currently produces the signed artifact; automatic App Store Connect upload can be configured after enrollment.
 
+If GitHub cannot allocate an ARM Mac runner, start either iPhone workflow manually and choose **runner → macos-26-intel**. It uses the same pinned Xcode and iOS workload. Simulator builds and tests use the selected Mac's architecture; when reusing a `simulator_run` artifact, select the same runner architecture that built it. Device IPAs always target ARM64 iPhones regardless of the build Mac.
+
 On this Windows PC, `dotnet build src/StarfleetLibrary.Mobile/StarfleetLibrary.Mobile.csproj -f net10.0-ios -p:EnableCodeSigning=false` checks native C#/XAML compilation. The Mac workflow performs the actual Apple application build. `-p:MobileWindowsPreview=true` builds the same mobile interface as a Windows app for layout testing; it does not test the iPhone camera.
 
 ## Sideload on your iPhone from Windows

@@ -2,6 +2,11 @@ name: Native iPhone
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: Mac runner (use Intel if ARM runners are at capacity; match reused artifacts)
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
       signed:
         description: Build a signed iPhone IPA (requires Apple signing secrets)
         type: boolean
@@ -22,7 +27,9 @@ concurrency:
 jobs:
   build:
     if: ${{ !inputs.simulator_run }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    env:
+      SIMULATOR_RID: ${{ inputs.runner == 'macos-26-intel' && 'iossimulator-x64' || 'iossimulator-arm64' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -39,11 +46,11 @@ jobs:
       - name: Build native simulator app
         if: ${{ !inputs.signed }}
         # Keep Release/AOT compilation; skip expensive LLVM optimization for simulator testing only.
-        run: dotnet build src/StarfleetLibrary.Mobile/StarfleetLibrary.Mobile.csproj -c Release -f net10.0-ios -r iossimulator-arm64 -p:EnableCodeSigning=true -p:CodesignKey=- -p:CodesignRequireProvisioningProfile=false -p:MtouchUseLlvm=false -p:AppearanceSmokeTest=true
+        run: dotnet build src/StarfleetLibrary.Mobile/StarfleetLibrary.Mobile.csproj -c Release -f net10.0-ios -r "$SIMULATOR_RID" -p:EnableCodeSigning=true -p:CodesignKey=- -p:CodesignRequireProvisioningProfile=false -p:MtouchUseLlvm=false -p:AppearanceSmokeTest=true
       - name: Verify simulator code signature
         if: ${{ !inputs.signed }}
         run: |
-          APP=$(find src/StarfleetLibrary.Mobile/bin/Release/net10.0-ios/iossimulator-arm64 -maxdepth 1 -name '*.app' -print -quit)
+          APP=$(find "src/StarfleetLibrary.Mobile/bin/Release/net10.0-ios/$SIMULATOR_RID" -maxdepth 1 -name '*.app' -print -quit)
           test -n "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
       - name: Install signing identity
@@ -75,7 +82,7 @@ jobs:
         if: ${{ !inputs.signed }}
         run: |
           mkdir -p artifacts
-          APP=$(find src/StarfleetLibrary.Mobile/bin/Release/net10.0-ios/iossimulator-arm64 -maxdepth 1 -name '*.app' -print -quit)
+          APP=$(find "src/StarfleetLibrary.Mobile/bin/Release/net10.0-ios/$SIMULATOR_RID" -maxdepth 1 -name '*.app' -print -quit)
           test -n "$APP"
           ditto -c -k --sequesterRsrc --keepParent "$APP" artifacts/StarfleetLibrary-Simulator.zip
       - uses: actions/upload-artifact@v4
@@ -96,7 +103,7 @@ jobs:
   smoke:
     needs: build
     if: ${{ always() && !cancelled() && !inputs.signed && (needs.build.result == 'success' || inputs.simulator_run != '') }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -116,6 +123,8 @@ jobs:
           APP=$(find artifacts/native -maxdepth 1 -name '*.app' -print -quit)
           test -n "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
+          EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          xcrun lipo "$APP/$EXECUTABLE" -verify_arch "$(uname -m)"
       - name: Boot iPhone simulator
         # First-boot iOS migration can consume several minutes on a fresh runner.
         # Keep this separate from the app's test timeout and compiler processes.
