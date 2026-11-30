@@ -12,7 +12,11 @@ public partial class App : Application
 {
     public static Window MainWindow { get; private set; } = null!;
     private AppInstance? registeredInstance;
-    public App() => InitializeComponent();
+    public App()
+    {
+        StarfleetLibrary.Controls.AppAppearance.Initialize(Path.Combine(UnoLibraryStore.DefaultRoot, "appearance.txt"));
+        InitializeComponent();
+    }
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         // One window per catalog prevents two stale snapshots from overwriting each other.

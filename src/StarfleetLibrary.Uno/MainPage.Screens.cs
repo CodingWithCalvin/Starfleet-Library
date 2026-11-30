@@ -1,3 +1,4 @@
+using StarfleetLibrary.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using StarfleetLibrary.Core;
@@ -21,12 +22,12 @@ public sealed partial class MainPage
         hero.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         hero.Children.Add(CoverImage(book, 148, 220));
         var title = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
-        title.Children.Add(Text(book.CatalogLabel(), 12, "#147D83", true));
-        title.Children.Add(Text(book.Title, 26, "#17243B", true));
+        title.Children.Add(Text(book.CatalogLabel(), 12, "Accent", true));
+        title.Children.Add(Text(book.Title, 26, "Text", true));
         title.Children.Add(Text(book.Authors, 16));
-        if (StoryArcs.Label(book) is { Length: > 0 } arcLabel) title.Children.Add(Text(arcLabel, 13, "#147D83"));
+        if (StoryArcs.Label(book) is { Length: > 0 } arcLabel) title.Children.Add(Text(arcLabel, 13, "Accent"));
         title.Children.Add(Text(Row(book).EditionLine, 13));
-        title.Children.Add(Text($"{book.Ownership.DisplayName()}  ·  {book.ReadingStatus.DisplayName()}", 13, "#147D83"));
+        title.Children.Add(Text($"{book.Ownership.DisplayName()}  ·  {book.ReadingStatus.DisplayName()}", 13, "Accent"));
         var copies = CoverGroups.CopiesOf(book, store.Books).OrderBy(copy => copy.AddedAt).ThenBy(copy => copy.Id).ToArray();
         if (copies.Length > 1)
         {
@@ -38,6 +39,7 @@ public sealed partial class MainPage
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
             AutomationProperties.SetName(copyPicker, "View a copy");
+            AppAppearance.StylePicker(copyPicker);
             copyPicker.SelectionChanged += (_, _) => { if (copyPicker.SelectedIndex >= 0) ShowDetail(copies[copyPicker.SelectedIndex]); };
             title.Children.Add(copyPicker);
         }
@@ -60,9 +62,9 @@ public sealed partial class MainPage
         stack.Children.Add(Surface(hero));
 
         var reading = new StackPanel { Spacing = 14 };
-        reading.Children.Add(Text("Your reading journey", 20, "#17243B", true));
+        reading.Children.Add(Text("Your reading journey", 20, "Text", true));
         reading.Children.Add(Text(book.FinishedAt is { } date ? $"Finished {date.LocalDateTime:MMMM d, yyyy}" : book.ReadingStatus == ReadingStatus.Finished ? "Finished · date not recorded" : book.PageCount > 0 ? $"Page {book.CurrentPage:N0} of {book.PageCount:N0} · {book.Progress:P0}" : "Total page count is not recorded."));
-        reading.Children.Add(new ProgressBar { Value = book.Progress * 100, Maximum = 100, Height = 5, Foreground = Brush("#147D83") });
+        reading.Children.Add(new ProgressBar { Value = book.Progress * 100, Maximum = 100, Height = 5, Foreground = Brush("Accent") });
         var progress = new NumberBox { Header = "Current page", Value = book.CurrentPage, Minimum = 0, Maximum = book.PageCount > 0 ? book.PageCount : int.MaxValue, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, Width = 160, HorizontalAlignment = HorizontalAlignment.Left };
         AutomationProperties.SetAutomationId(progress, "ProgressPage");
         reading.Children.Add(progress);
@@ -78,25 +80,25 @@ public sealed partial class MainPage
                 : book with { ReadingStatus = ReadingStatus.Finished, CurrentPage = book.PageCount > 0 ? book.PageCount : book.CurrentPage, FinishedAt = DateTimeOffset.Now }, book));
         save.IsEnabled = finish.IsEnabled = !store.IsReadOnly;
         actions.Children.Add(save); actions.Children.Add(finish); reading.Children.Add(actions);
-        if (book.Rating > 0) reading.Children.Add(Text(new string('★', book.Rating) + new string('☆', 5 - book.Rating), 22, "#B97A18"));
+        if (book.Rating > 0) reading.Children.Add(Text(new string('★', book.Rating) + new string('☆', 5 - book.Rating), 22, "Warning"));
         stack.Children.Add(Surface(reading));
 
         var edition = new StackPanel { Spacing = 12 };
-        edition.Children.Add(Text("About this edition", 20, "#17243B", true));
+        edition.Children.Add(Text("About this edition", 20, "Text", true));
         foreach (var pair in new[] { ("Main series", BookClassification.MainSeries(book).DisplayName()), ("Type", book.Kind == BookKind.Comic ? "COMIC" : "Book"), ("Book number", book.BookNumber), ("ISBN", book.Isbn), ("Publisher", book.Publisher), ("Year", book.PublicationYear), ("Edition", book.Edition), ("Added", book.AddedAt.LocalDateTime.ToString("MMMM d, yyyy")) })
             if (!string.IsNullOrWhiteSpace(pair.Item2))
             {
                 var line = new Grid { ColumnSpacing = 16 };
                 line.ColumnDefinitions.Add(new() { Width = new(110) }); line.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
                 line.Children.Add(Text(pair.Item1, 13));
-                var value = Text(pair.Item2, 14, "#17243B"); value.IsTextSelectionEnabled = true;
+                var value = Text(pair.Item2, 14, "Text"); value.IsTextSelectionEnabled = true;
                 Grid.SetColumn(value, 1); line.Children.Add(value); edition.Children.Add(line);
             }
         stack.Children.Add(Surface(edition));
         if (!string.IsNullOrWhiteSpace(book.Notes))
         {
             var notes = new StackPanel { Spacing = 12 };
-            notes.Children.Add(Text("Notes", 20, "#17243B", true));
+            notes.Children.Add(Text("Notes", 20, "Text", true));
             var noteText = Text(book.Notes); noteText.IsTextSelectionEnabled = true;
             notes.Children.Add(noteText); stack.Children.Add(Surface(notes));
         }
@@ -113,8 +115,8 @@ public sealed partial class MainPage
 
     private UIElement CoverImage(Book book, double width, double height)
     {
-        var panel = new Grid { Width = width, Height = height, CornerRadius = new(6), Background = Brush("#E4E9EF"), VerticalAlignment = VerticalAlignment.Top };
-        panel.Children.Add(new FontIcon { Glyph = "\uE8F1", FontSize = 36, Foreground = Brush("#8B99AA") });
+        var panel = new Grid { Width = width, Height = height, CornerRadius = new(6), Background = Brush("SurfaceMuted"), VerticalAlignment = VerticalAlignment.Top };
+        panel.Children.Add(new FontIcon { Glyph = "\uE8F1", FontSize = 36, Foreground = Brush("Faint") });
         var row = Row(book);
         var image = new Image { DataContext = row, Stretch = Microsoft.UI.Xaml.Media.Stretch.Uniform };
         image.SetBinding(Image.SourceProperty, new Microsoft.UI.Xaml.Data.Binding { Path = new("Cover") });
@@ -131,7 +133,7 @@ public sealed partial class MainPage
 
     private async Task<bool> ConfirmAsync(string title, string message, string action)
     {
-        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = Text(message, 14, "#17243B"), PrimaryButtonText = action, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, RequestedTheme = ElementTheme.Light };
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = title, Content = Text(message, 14, "Text"), PrimaryButtonText = action, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, RequestedTheme = AppAppearance.Theme };
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
@@ -139,7 +141,7 @@ public sealed partial class MainPage
     {
         var stack = new StackPanel { Spacing = 20 };
         var form = new StackPanel { Spacing = 16 };
-        form.Children.Add(Text("An ISBN is all you need", 22, "#17243B", true));
+        form.Children.Add(Text("An ISBN is all you need", 22, "Text", true));
         form.Children.Add(Text("Find edition details from Open Library, or see whether you already own a copy."));
         var isbn = new TextBox { Header = "ISBN-10 or ISBN-13", PlaceholderText = "978…", MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(isbn, "LookupIsbn");
@@ -196,28 +198,28 @@ public sealed partial class MainPage
         for (int i = 0; i < values.Length; i++)
         {
             var stat = new StackPanel { Spacing = 8 };
-            stat.Children.Add(Text(values[i].Item1, 10, "#147D83", true)); stat.Children.Add(Text(values[i].Item2.ToString("N0"), 36, "#17243B", true)); stat.Children.Add(Text(values[i].Item3, 12));
+            stat.Children.Add(Text(values[i].Item1, 10, "Accent", true)); stat.Children.Add(Text(values[i].Item2.ToString("N0"), 36, "Text", true)); stat.Children.Add(Text(values[i].Item3, 12));
             var card = Surface(stat); Grid.SetColumn(card, i % 2); Grid.SetRow(card, i / 2); stats.Children.Add(card);
         }
         stack.Children.Add(stats);
         var series = new StackPanel { Spacing = 16 };
-        series.Children.Add(Text("Explore your universe", 22, "#17243B", true));
+        series.Children.Add(Text("Explore your universe", 22, "Text", true));
         series.Children.Add(Text($"{owned.Count(b => b.Kind == BookKind.Book)} books  ·  {owned.Count(b => b.Kind == BookKind.Comic)} comics  ·  {owned.Count(b => b.Format == BookFormat.Ebook)} e-books"));
         foreach (var group in owned.GroupBy(b => b.Series).OrderByDescending(g => g.Count()))
         {
             var row = new StackPanel { Spacing = 7 };
-            row.Children.Add(Text($"{group.Key.DisplayName()}  ·  {group.Count()} editions / {group.Count(b => b.ReadingStatus == ReadingStatus.Finished)} finished", 13, "#17243B"));
-            row.Children.Add(new ProgressBar { Value = group.Count(), Maximum = Math.Max(1, owned.Length), Height = 5, Foreground = Brush("#147D83") });
+            row.Children.Add(Text($"{group.Key.DisplayName()}  ·  {group.Count()} editions / {group.Count(b => b.ReadingStatus == ReadingStatus.Finished)} finished", 13, "Text"));
+            row.Children.Add(new ProgressBar { Value = group.Count(), Maximum = Math.Max(1, owned.Length), Height = 5, Foreground = Brush("Accent") });
             series.Children.Add(row);
         }
         stack.Children.Add(Surface(series));
         var finished = new StackPanel { Spacing = 12 };
-        finished.Children.Add(Text("Finished stories", 22, "#17243B", true));
+        finished.Children.Add(Text("Finished stories", 22, "Text", true));
         foreach (var book in owned.Where(b => b.ReadingStatus == ReadingStatus.Finished).OrderByDescending(b => b.FinishedAt))
         {
             var button = ActionButton($"{book.Title}  ·  {(book.FinishedAt?.LocalDateTime.ToString("MMM d, yyyy") ?? "Date not recorded")}", (_, _) => ShowDetail(book));
             button.HorizontalAlignment = HorizontalAlignment.Stretch; button.HorizontalContentAlignment = HorizontalAlignment.Left;
-            button.Content = Text((string)button.Content, 14, "#17243B"); finished.Children.Add(button);
+            button.Content = Text((string)button.Content, 14, "Text"); finished.Children.Add(button);
         }
         if (!owned.Any(b => b.ReadingStatus == ReadingStatus.Finished)) finished.Children.Add(Text("Your completed books will appear here."));
         stack.Children.Add(Surface(finished));
@@ -227,8 +229,19 @@ public sealed partial class MainPage
     private void ShowSettings()
     {
         var stack = new StackPanel { Spacing = 20 };
+        var appearance = new StackPanel { Spacing = 12 };
+        appearance.Children.Add(Text("Appearance", 22, "Text", true));
+        appearance.Children.Add(Text("Choose light or dark, or follow this device's system setting."));
+        var theme = Picker("Appearance", ["System", "Light", "Dark"], (int)AppAppearance.Mode);
+        theme.SelectionChanged += (_, _) =>
+        {
+            if (theme.SelectedIndex < 0) return;
+            try { AppAppearance.Save((AppearanceMode)theme.SelectedIndex); }
+            catch { ShowNotice("Your appearance preference could not be saved. Please try again.", true); }
+        };
+        appearance.Children.Add(theme); stack.Children.Add(Surface(appearance));
         var backup = new StackPanel { Spacing = 14 };
-        backup.Children.Add(Text("Keep your library safe", 22, "#17243B", true));
+        backup.Children.Add(Text("Keep your library safe", 22, "Text", true));
         backup.Children.Add(Text("Export a backup of every edition, note and reading log. Image files are stored separately; backups include cover URLs, but do not embed local artwork."));
         var export = ActionButton("Export catalog backup", async (_, _) => await ExportAsync(), true);
         export.IsEnabled = !store.IsReadOnly; backup.Children.Add(export);
@@ -237,7 +250,7 @@ public sealed partial class MainPage
         stack.Children.Add(Surface(backup));
         stack.Children.Add(Surface(SyncSettings()));
         var local = new StackPanel { Spacing = 14 };
-        local.Children.Add(Text("A library of your own", 22, "#17243B", true));
+        local.Children.Add(Text("A library of your own", 22, "Text", true));
         local.Children.Add(Text($"{store.Books.Count} editions stored on this PC. Private sync keeps your collection and wishlist available on your connected devices."));
         local.Children.Add(ActionButton("Open library folder", async (_, _) =>
         {
@@ -246,14 +259,14 @@ public sealed partial class MainPage
         }));
         stack.Children.Add(Surface(local));
         var about = new StackPanel { Spacing = 12 };
-        about.Children.Add(Text("Starfleet Library", 22, "#17243B", true));
+        about.Children.Add(Text("Starfleet Library", 22, "Text", true));
         about.Children.Add(Text("Your personal Star Trek library"));
         about.Children.Add(Text("A local copy stays on this device. When private sync is connected, editions and cover images are shared with your iPhone."));
         stack.Children.Add(Surface(about));
         var danger = new StackPanel { Spacing = 12 };
-        danger.Children.Add(Text("Delete Library", 22, "#B42318", true));
-        danger.Children.Add(Text("Warning: this removes every book and comic from your collection and wishlist, including notes and reading history.", 14, "#B42318", true));
-        danger.Children.Add(Text("When sync is connected, these deletions also reach your other devices and the web library. A local backup is saved first; restoring it is a separate action.", 14, "#8A1C13"));
+        danger.Children.Add(Text("Delete Library", 22, "Danger", true));
+        danger.Children.Add(Text("Warning: this removes every book and comic from your collection and wishlist, including notes and reading history.", 14, "Danger", true));
+        danger.Children.Add(Text("When sync is connected, these deletions also reach your other devices and the web library. A local backup is saved first; restoring it is a separate action.", 14, "Danger"));
         var clear = ActionButton("Delete Library", async (_, _) =>
         {
             if (!await ConfirmDeleteLibraryAsync()) return;
@@ -261,10 +274,10 @@ public sealed partial class MainPage
             catch (Exception ex) { ShowNotice(ex.Message, true); }
         });
         clear.Style = DeleteButtonStyle();
-        clear.Background = Brush("#B42318"); clear.Foreground = Brush("#FFFFFF"); clear.BorderBrush = Brush("#B42318");
+        clear.Background = Brush("DangerFill"); clear.Foreground = Brush("OnFill"); clear.BorderBrush = Brush("Danger");
         AutomationProperties.SetAutomationId(clear, "DeleteLibrary");
         clear.IsEnabled = !store.IsReadOnly && store.Books.Count > 0; danger.Children.Add(clear);
-        var dangerCard = Surface(danger); dangerCard.Background = Brush("#FFF3F2"); dangerCard.BorderBrush = Brush("#B42318"); dangerCard.BorderThickness = new Thickness(2);
+        var dangerCard = Surface(danger); dangerCard.Background = Brush("DangerSurface"); dangerCard.BorderBrush = Brush("Danger"); dangerCard.BorderThickness = new Thickness(2);
         stack.Children.Add(dangerCard);
         ScrollBody(stack);
     }
@@ -272,23 +285,23 @@ public sealed partial class MainPage
     private static Style DeleteButtonStyle()
     {
         var style = new Style(typeof(Button));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, Brush("#B42318")));
-        style.Setters.Add(new Setter(Control.ForegroundProperty, Brush("#FFFFFF")));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, Brush("#B42318")));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Brush("DangerFill")));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, Brush("OnFill")));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Brush("Danger")));
         return style;
     }
 
     private async Task<bool> ConfirmDeleteLibraryAsync()
     {
         var panel = new StackPanel { Spacing = 14, MaxWidth = 440 };
-        panel.Children.Add(Text($"Delete all {store.Books.Count} editions?", 20, "#B42318", true));
-        panel.Children.Add(Text("Your collection, wishlist, notes and reading history will be removed. When sync is connected, the deletions also apply to your other devices and the web library.", 14, "#B42318", true));
+        panel.Children.Add(Text($"Delete all {store.Books.Count} editions?", 20, "Danger", true));
+        panel.Children.Add(Text("Your collection, wishlist, notes and reading history will be removed. When sync is connected, the deletions also apply to your other devices and the web library.", 14, "Danger", true));
         panel.Children.Add(Text("A backup is saved on this PC before deletion. You would need to restore that backup to recover the library.", 14));
         var input = new TextBox { Header = "Type DELETE to confirm", PlaceholderText = "DELETE", MaxLength = 6 };
         panel.Children.Add(input);
         var dialog = new ContentDialog
         {
-            XamlRoot = XamlRoot, Title = "Warning: Delete Library", RequestedTheme = ElementTheme.Light,
+            XamlRoot = XamlRoot, Title = "Warning: Delete Library", RequestedTheme = AppAppearance.Theme,
             Content = panel, PrimaryButtonText = "Delete Library", PrimaryButtonStyle = DeleteButtonStyle(),
             CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false
         };

@@ -1,3 +1,4 @@
+using StarfleetLibrary.Controls;
 using StarfleetLibrary.Core;
 
 namespace StarfleetLibrary.Mobile;
@@ -37,13 +38,13 @@ public sealed partial class MainPage
         var matches=CatalogMatcher.ExactMatches(code,store.Books);
         detail=true;editing=false;Heading.Text="ISBN found";
         var panel=PagePanel("Back to library",(_,_)=>ShowShelf());
-        panel.Children.Add(Txt(code,14,"#147077",true));
+        panel.Children.Add(Txt(code,14,"Accent",true));
         if(matches.Count>0)
         {
-            panel.Children.Add(Txt(matches.Any(b=>b.Ownership==OwnershipStatus.Owned) ? "Already in your collection" : "On your wishlist",24,"#17243B",true));
+            panel.Children.Add(Txt(matches.Any(b=>b.Ownership==OwnershipStatus.Owned) ? "Already in your collection" : "On your wishlist",24,"Text",true));
             foreach(var book in matches)panel.Children.Add(Btn($"{book.Title}\n{book.Format.DisplayName()} · {book.Ownership.DisplayName()}",(_,_)=>ShowDetail(book)));
         }
-        else panel.Children.Add(Txt("This ISBN isn't in your library yet.",22,"#17243B",true));
+        else panel.Children.Add(Txt("This ISBN isn't in your library yet.",22,"Text",true));
         panel.Children.Add(Btn(matches.Count>0 ? "Add another edition" : "Look up and add",async (_,_)=>
         {
             var book=new Book { Isbn=code,Ownership=shelf };

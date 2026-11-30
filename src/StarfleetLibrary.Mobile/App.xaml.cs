@@ -12,6 +12,7 @@ public partial class App : Application
     /// </summary>
     public App()
     {
+        StarfleetLibrary.Controls.AppAppearance.Initialize(Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "appearance.txt"));
         this.InitializeComponent();
     }
 

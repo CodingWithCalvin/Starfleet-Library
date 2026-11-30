@@ -192,7 +192,7 @@ public static class CoverSearchDialog
     public static async Task<string?> ChooseAsync(XamlRoot root, HttpClient http, CoverImageCache cache, Book book)
     {
         string? selected = null;
-        var dialog = new ContentDialog { XamlRoot = root, Title = "Find a cover", PrimaryButtonText = "Save cover", CloseButtonText = "Cancel", IsPrimaryButtonEnabled = false, RequestedTheme = ElementTheme.Light };
+        var dialog = new ContentDialog { XamlRoot = root, Title = "Find a cover", PrimaryButtonText = "Save cover", CloseButtonText = "Cancel", IsPrimaryButtonEnabled = false, RequestedTheme = AppAppearance.Theme };
         var panel = new EditionSearchPanel(http, cache, book, false, candidate => { selected = candidate.ImageUrl; dialog.IsPrimaryButtonEnabled = true; });
         var scroll = new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         void Resize() { panel.Width = Math.Max(240, Math.Min(620, root.Size.Width - 100)); scroll.MaxHeight = Math.Max(220, root.Size.Height - 200); }

@@ -1,3 +1,4 @@
+using StarfleetLibrary.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.ApplicationModel.DataTransfer;
 using StarfleetLibrary.Core;
@@ -86,18 +87,18 @@ public sealed partial class MainPage
         if (NumberedBooks.ParseNumber(firstNumber) is not { } first || NumberedBooks.ParseNumber(lastNumber) is not { } last || last < first)
         { numberedResults.Children.Add(Txt("Choose a whole-number range between 1 and 1000. Some series have no standard numbered run.")); return; }
         var report = NumberedBooks.Analyze(store.Books, (TrekSeries)numberedSeries, numberedFormat <= 1 ? null : (BookFormat)(numberedFormat - 2), first, last, physicalOnly: numberedFormat == 0, arcId: NumberedArc);
-        numberedResults.Children.Add(Txt($"{report.MissingCount} missing · {report.OwnedCount} of {report.Slots.Length} numbers recorded as owned", 20, "#17243B", true));
+        numberedResults.Children.Add(Txt($"{report.MissingCount} missing · {report.OwnedCount} of {report.Slots.Length} numbers recorded as owned", 20, "Text", true));
         if (report.NeedsNumber.Length > 0)
-            numberedResults.Children.Add(Txt($"{report.NeedsNumber.Length} owned editions have blank or invalid numbers. Review these below before treating this as a complete shopping list.", 13, "#9B552B"));
+            numberedResults.Children.Add(Txt($"{report.NeedsNumber.Length} owned editions have blank or invalid numbers. Review these below before treating this as a complete shopping list.", 13, "Warning"));
         if (report.OutsideRange.Length > 0) numberedResults.Children.Add(Txt($"{report.OutsideRange.Length} numbered copies are outside this range.", 12));
-        var missing = Txt(report.Slots.Length == 0 ? "No numbered volumes match this series, arc and range." : report.MissingCount > 0 ? report.MissingNumbers : "Every matching number in this range is recorded as owned.", 16, "#17243B");
+        var missing = Txt(report.Slots.Length == 0 ? "No numbered volumes match this series, arc and range." : report.MissingCount > 0 ? report.MissingNumbers : "Every matching number in this range is recorded as owned.", 16, "Text");
         missing.IsTextSelectionEnabled = true; numberedResults.Children.Add(missing);
         if (!onlyMissingNumbers || report.Slots.Any(slot => slot.Missing && (slot.Wishlist.Length > 0 || slot.OtherFormats.Length > 0)))
             foreach (var slot in report.Slots.Where(slot => !onlyMissingNumbers || slot.Missing && (slot.Wishlist.Length > 0 || slot.OtherFormats.Length > 0)))
-                numberedResults.Children.Add(Txt($"#{slot.Number} · {slot.Status}" + (slot.OtherFormats.Length > 0 ? " · Owned in another format" : ""), 14, slot.Missing ? "#9B552B" : "#147077"));
+                numberedResults.Children.Add(Txt($"#{slot.Number} · {slot.Status}" + (slot.OtherFormats.Length > 0 ? " · Owned in another format" : ""), 14, slot.Missing ? "Warning" : "Accent"));
         if (report.NeedsNumber.Length > 0)
         {
-            numberedResults.Children.Add(Txt("Review numbering", 20, "#17243B", true));
+            numberedResults.Children.Add(Txt("Review numbering", 20, "Text", true));
             numberedResults.Children.Add(Txt("Tap an edition to fill its number, or use ISBN lookup. Leave unnumbered releases blank.", 12));
             foreach (var book in report.NeedsNumber.OrderBy(book => book.Title))
                 numberedResults.Children.Add(Btn($"{book.Title}\n{book.Format.DisplayName()} · {book.Isbn}", (_, _) => ShowEditor(book, false)));
@@ -111,16 +112,16 @@ public sealed partial class MainPage
     private void ShowBuyingGuide()
     {
         var report = BuildBuyingGuide();
-        numberedResults!.Children.Add(Txt($"{report.Items.Length} books to look for", 20, "#17243B", true));
-        if (report.Warnings.Length > 0) numberedResults.Children.Add(new Expander { Header = "Matching notes", Content = Txt(string.Join("\n", report.Warnings), 12, "#9B552B"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+        numberedResults!.Children.Add(Txt($"{report.Items.Length} books to look for", 20, "Text", true));
+        if (report.Warnings.Length > 0) numberedResults.Children.Add(new Expander { Header = "Matching notes", Content = Txt(string.Join("\n", report.Warnings), 12, "Warning"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         if (report.Items.Length == 0) numberedResults.Children.Add(Txt("No books needed for these filters."));
         foreach (var item in report.Items)
         {
             var row = new StackPanel { Spacing = 4 };
-            row.Children.Add(Txt(item.Title, 16, "#17243B", true));
-            row.Children.Add(Txt(item.Identification + " · " + item.FormatLabel, 12, "#147077"));
+            row.Children.Add(Txt(item.Title, 16, "Text", true));
+            row.Children.Add(Txt(item.Identification + " · " + item.FormatLabel, 12, "Accent"));
             if (item.Isbn.Length > 0) { var isbn = Txt("ISBN " + item.Isbn, 12); isbn.IsTextSelectionEnabled = true; row.Children.Add(isbn); }
-            numberedResults.Children.Add(new Border { Child = row, Padding = new(0, 0, 0, 12), BorderThickness = new(0, 0, 0, 1), BorderBrush = Brush("#DCE3E8") });
+            numberedResults.Children.Add(new Border { Child = row, Padding = new(0, 0, 0, 12), BorderThickness = new(0, 0, 0, 1), BorderBrush = Brush("Border") });
         }
     }
 
@@ -130,19 +131,19 @@ public sealed partial class MainPage
             .Select(arc => StoryArcs.Analyze(store.Books, arc, numberedFormat <= 1 ? null : (BookFormat)(numberedFormat - 2), physicalOnly: numberedFormat == 0, series: NumberedSeries))
             .Where(report => report.Slots.Length > 0 && (NumberedArc is not null || !startedArcsOnly || report.OwnedCount > 0 || report.Unmatched.Length > 0)).ToArray();
         var missing = reports.Sum(report => report.Slots.Count(slot => slot.Missing));
-        numberedResults!.Children.Add(Txt($"{missing} missing {(missing == 1 ? "part" : "parts")} across {reports.Length} story {(reports.Length == 1 ? "arc" : "arcs")}", 20, "#17243B", true));
+        numberedResults!.Children.Add(Txt($"{missing} missing {(missing == 1 ? "part" : "parts")} across {reports.Length} story {(reports.Length == 1 ? "arc" : "arcs")}", 20, "Text", true));
         numberedResults.Children.Add(Txt("Matches use saved arc assignments, known ISBNs or exact title variants.", 12));
         if (reports.Length == 0) numberedResults.Children.Add(Txt("No supported sets match these filters. Turn off 'Only sets I own in this format' or change the series or format."));
         foreach (var report in reports)
         {
-            numberedResults.Children.Add(Txt($"{report.Arc.Name} · {report.OwnedCount} of {report.Slots.Length} parts owned", 19, "#17243B", true));
+            numberedResults.Children.Add(Txt($"{report.Arc.Name} · {report.OwnedCount} of {report.Slots.Length} parts owned", 19, "Text", true));
             foreach (var slot in report.Slots.Where(slot => !onlyMissingNumbers || slot.Missing))
             {
-                numberedResults.Children.Add(Txt($"{StoryArcs.PartLabel(slot.Part)}: {slot.Part.Title}", 16, "#17243B", true));
-                numberedResults.Children.Add(Txt(slot.Status + (slot.OtherFormats.Length > 0 ? " · Also owned in " + string.Join(", ", slot.OtherFormats.Select(book => book.Format.DisplayName()).Distinct()) : ""), 12, slot.Missing ? "#9B552B" : "#147077"));
+                numberedResults.Children.Add(Txt($"{StoryArcs.PartLabel(slot.Part)}: {slot.Part.Title}", 16, "Text", true));
+                numberedResults.Children.Add(Txt(slot.Status + (slot.OtherFormats.Length > 0 ? " · Also owned in " + string.Join(", ", slot.OtherFormats.Select(book => book.Format.DisplayName()).Distinct()) : ""), 12, slot.Missing ? "Warning" : "Accent"));
             }
-            if (report.OwnedCount == report.Slots.Length) numberedResults.Children.Add(Txt("Complete in this format.", 14, "#147077"));
-            if (report.Unmatched.Length > 0) numberedResults.Children.Add(Txt("Review unmatched titles: " + string.Join(" · ", report.Unmatched.Select(book => book.Title)), 12, "#9B552B"));
+            if (report.OwnedCount == report.Slots.Length) numberedResults.Children.Add(Txt("Complete in this format.", 14, "Accent"));
+            if (report.Unmatched.Length > 0) numberedResults.Children.Add(Txt("Review unmatched titles: " + string.Join(" · ", report.Unmatched.Select(book => book.Title)), 12, "Warning"));
         }
     }
 }

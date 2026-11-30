@@ -1,3 +1,4 @@
+using StarfleetLibrary.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using StarfleetLibrary.Sync;
@@ -17,7 +18,7 @@ public sealed partial class MainPage
             if (settings is null) { ShowNotice("Connect your private library service first."); return; }
             var code = ConnectionCode.Encode(settings);
             var panel = new StackPanel { Spacing = 12, MaxWidth = 440 };
-            panel.Children.Add(Text("On your iPhone, tap Connect your library, then Scan QR code. Point the camera at this screen.", 14, "#17243B"));
+            panel.Children.Add(Text("On your iPhone, tap Connect your library, then Scan QR code. Point the camera at this screen.", 14, "Text"));
             var bitmap = new BitmapImage();
             using (var stream = new InMemoryRandomAccessStream())
             {
@@ -30,7 +31,7 @@ public sealed partial class MainPage
             AutomationProperties.SetName(qr, "Private library pairing QR code");
             panel.Children.Add(qr);
             panel.Children.Add(Text("Library service: " + settings.Validate().Host, 12));
-            panel.Children.Add(Text("Keep this QR code private. It gives access to your library.", 12, "#83520A", true));
+            panel.Children.Add(Text("Keep this QR code private. It gives access to your library.", 12, "Warning", true));
             var manual = new StackPanel { Spacing = 10 };
             var field = new TextBox { Text = code, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 110, Header = "Private connection code" };
             manual.Children.Add(field);
@@ -48,7 +49,7 @@ public sealed partial class MainPage
             panel.Children.Add(new Expander { Header = "Copy or show the connection code", Content = manual, HorizontalAlignment = HorizontalAlignment.Stretch });
             await new ContentDialog
             {
-                XamlRoot = XamlRoot, Title = "Connect iPhone", RequestedTheme = ElementTheme.Light,
+                XamlRoot = XamlRoot, Title = "Connect iPhone", RequestedTheme = AppAppearance.Theme,
                 Content = new ScrollViewer { Content = panel, MaxHeight = Math.Max(280, ActualHeight - 200), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled },
                 CloseButtonText = "Done"
             }.ShowAsync();

@@ -73,10 +73,10 @@ public sealed partial class MainPage
         form.Children.Add(Pair(series, kind)); form.Children.Add(ownership);
         form.Children.Add(arcEditor);
         form.Children.Add(Pair(publisher, edition));
-        form.Children.Add(Text("Reading log", 20, "#17243B", true));
+        form.Children.Add(Text("Reading log", 20, "Text", true));
         form.Children.Add(Pair(status, rating)); form.Children.Add(Pair(pages, current)); form.Children.Add(finished);
         var clearDate = ActionButton("Clear finished date", (_, _) => finished.Date = null); form.Children.Add(clearDate);
-        form.Children.Add(Text("Artwork & notes", 20, "#17243B", true));
+        form.Children.Add(Text("Artwork & notes", 20, "Text", true));
         form.Children.Add(cover);
         form.Children.Add(Text("Search by title even without an ISBN, or paste a direct image URL. A saved URL takes priority over Calibre artwork; the Calibre library is unchanged.", 12));
         var preview = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Left };
@@ -103,7 +103,7 @@ public sealed partial class MainPage
         {
             XamlRoot = XamlRoot, Title = isNew ? "Add an edition" : "Edit edition", Content = scroll,
             PrimaryButtonText = isNew ? "Add to library" : "Save changes", CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.None, RequestedTheme = ElementTheme.Light
+            DefaultButton = ContentDialogButton.None, RequestedTheme = AppAppearance.Theme
         };
         dialog.Resources["ContentDialogMaxWidth"] = 740d;
         string? acknowledgedDuplicate = null;

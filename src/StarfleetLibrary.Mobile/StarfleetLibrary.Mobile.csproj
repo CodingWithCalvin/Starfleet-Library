@@ -44,6 +44,9 @@
     <Compile Include="..\StarfleetLibrary.Uno\Services\ISBNLookup.cs" Link="ISBNLookup.cs" />
     <Compile Include="..\StarfleetLibrary.Uno\Controls\EditionSearchPanel.cs" Link="Controls\EditionSearchPanel.cs" />
     <Compile Include="..\StarfleetLibrary.Uno\Controls\StoryArcEditor.cs" Link="Controls\StoryArcEditor.cs" />
+    <Compile Include="..\StarfleetLibrary.Uno\Controls\LibraryPalette.cs" Link="Controls\LibraryPalette.cs" />
+    <Compile Include="..\StarfleetLibrary.Uno\Controls\LibraryThemeResources.cs" Link="Controls\LibraryThemeResources.cs" />
+    <Compile Include="..\StarfleetLibrary.Uno\Controls\Appearance.cs" Link="Controls\Appearance.cs" />
     <Compile Include="..\StarfleetLibrary.Uno\Controls\CoverFormatBadge.cs" Link="Controls\CoverFormatBadge.cs" />
     <Compile Include="..\StarfleetLibrary.Uno\Controls\ShoppingPrinter.cs" Link="Controls\ShoppingPrinter.cs" />
   </ItemGroup>

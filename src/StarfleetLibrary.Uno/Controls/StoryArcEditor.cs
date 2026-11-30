@@ -20,6 +20,7 @@ public sealed partial class StoryArcEditor : StackPanel
         if (!ids.Contains(book.StoryArcId)) ids = ids.Append(book.StoryArcId).ToArray();
         arc = new() { Header = "Story arc / collection", ItemsSource = ids.Select(id => id == "" ? "Automatic from ISBN / title" : id == "none" ? "No story arc" : StoryArcs.Reference.FirstOrDefault(a => a.Id == id)?.Name ?? id).ToArray(), SelectedIndex = Array.IndexOf(ids, book.StoryArcId), HorizontalAlignment = HorizontalAlignment.Stretch };
         part = new() { Header = "Arc book / part", HorizontalAlignment = HorizontalAlignment.Stretch };
+        AppAppearance.StylePicker(arc); AppAppearance.StylePicker(part);
         Children.Add(arc); Children.Add(part); Children.Add(hint);
         FillParts(book.StoryArcPart); UpdateSuggestion(book);
         arc.SelectionChanged += (_, _) => FillParts(null);

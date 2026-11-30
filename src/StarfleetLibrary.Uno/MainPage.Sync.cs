@@ -61,7 +61,7 @@ public sealed partial class MainPage
     private StackPanel SyncSettings()
     {
         var panel=new StackPanel { Spacing=14 };
-        panel.Children.Add(Text("Your library, wherever you explore",22,"#17243B",true));
+        panel.Children.Add(Text("Your library, wherever you explore",22,"Text",true));
         panel.Children.Add(Text("Your catalog and covers are encrypted on your devices before syncing to your Cloudflare account. Local copies keep your books available offline."));
         syncStatus=Text(syncMessage);panel.Children.Add(syncStatus);
         panel.Children.Add(ActionButton("Sync now",async (_,_)=>await SyncLibraryAsync(true),true));

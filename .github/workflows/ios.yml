@@ -92,7 +92,7 @@ jobs:
           collect_diagnostics() {
             RESULT=$?
             set +e
-            cat artifacts/simulator/app-stdout.log artifacts/simulator/app-stderr.log 2>/dev/null
+            cat artifacts/simulator/*-stdout.log artifacts/simulator/*-stderr.log 2>/dev/null
             xcrun simctl io "$DEVICE" screenshot artifacts/iPhone-simulator.png
             if [ "$RESULT" -ne 0 ]; then
               xcrun simctl spawn "$DEVICE" log show --last 5m --style compact --predicate 'process == "StarfleetLibrary.Mobile" OR eventMessage CONTAINS "StarfleetLibrary.Mobile"' > artifacts/simulator/system.log 2>&1
@@ -103,25 +103,31 @@ jobs:
           trap collect_diagnostics EXIT
           APP=$(find src/StarfleetLibrary.Mobile/bin/Release/net10.0-ios/iossimulator-arm64 -maxdepth 1 -name '*.app' -print -quit)
           xcrun simctl install "$DEVICE" "$APP"
-          LAUNCH=$(SIMCTL_CHILD_STARFLEET_CI_SMOKE=1 xcrun simctl launch --stdout="$PWD/artifacts/simulator/app-stdout.log" --stderr="$PWD/artifacts/simulator/app-stderr.log" "$DEVICE" com.calvin.starfleetlibrary.mobile)
-          echo "$LAUNCH"
-          APP_PID="${LAUNCH##*: }"
-          UI_READY=false
-          for attempt in {1..60}; do
-            kill -0 "$APP_PID"
-            # .NET iOS can route Console.WriteLine through NSLog/stderr.
-            if grep -q 'STARFLEET_UI_READY' artifacts/simulator/app-stdout.log artifacts/simulator/app-stderr.log; then
-              UI_READY=true
-              break
+          for THEME in system light dark; do
+            OS_THEME=dark
+            if [ "$THEME" = dark ]; then OS_THEME=light; fi
+            xcrun simctl ui "$DEVICE" appearance "$OS_THEME"
+            LAUNCH=$(SIMCTL_CHILD_STARFLEET_CI_SMOKE=1 SIMCTL_CHILD_STARFLEET_CI_APPEARANCE="$THEME" xcrun simctl launch --terminate-running-process --stdout="$PWD/artifacts/simulator/$THEME-stdout.log" --stderr="$PWD/artifacts/simulator/$THEME-stderr.log" "$DEVICE" com.calvin.starfleetlibrary.mobile)
+            echo "$LAUNCH"
+            APP_PID="${LAUNCH##*: }"
+            UI_READY=false
+            for attempt in {1..60}; do
+              kill -0 "$APP_PID"
+              # .NET iOS can route Console.WriteLine through NSLog/stderr.
+              if grep -q 'STARFLEET_UI_READY' "artifacts/simulator/$THEME-stdout.log" "artifacts/simulator/$THEME-stderr.log"; then
+                UI_READY=true
+                break
+              fi
+              sleep 2
+            done
+            if [ "$UI_READY" != true ]; then
+              echo "The collection page did not finish loading in $THEME mode." >&2
+              exit 1
             fi
-            sleep 2
+            sleep 5
+            kill -0 "$APP_PID"
+            xcrun simctl io "$DEVICE" screenshot "artifacts/simulator/iPhone-$THEME.png"
           done
-          if [ "$UI_READY" != true ]; then
-            echo 'The collection page did not finish loading.' >&2
-            exit 1
-          fi
-          sleep 5
-          kill -0 "$APP_PID"
       - uses: actions/upload-artifact@v4
         if: ${{ always() && !inputs.signed }}
         with:

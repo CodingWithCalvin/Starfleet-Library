@@ -25,6 +25,7 @@ public sealed partial class MainPage : Page
     public MainPage()
     {
         InitializeComponent();
+        AppAppearance.Attach(this);
         store = new();
         http = new() { Timeout = TimeSpan.FromSeconds(25) };
         coverCache = new(http, store.CoverCacheDirectory);
@@ -65,7 +66,7 @@ public sealed partial class MainPage : Page
         {
             var local = conflict.Local is { } l ? $"{l.Title} · {l.Ownership.DisplayName()} · {l.Format.DisplayName()}\n{l.Notes}" : "Removed on this phone";
             var remote = conflict.Remote.Book is { } r ? $"{r.Title} · {r.Ownership.DisplayName()} · {r.Format.DisplayName()}\n{r.Notes}" : "Removed on another device";
-            var dialog = new ContentDialog { XamlRoot=XamlRoot,Title="Both devices changed this edition",Content=Txt($"THIS PHONE\n{local}\n\nOTHER DEVICE\n{remote}"),PrimaryButtonText="Keep phone version",SecondaryButtonText="Use other version",CloseButtonText="Later" };
+            var dialog = new ContentDialog { RequestedTheme=AppAppearance.Theme, XamlRoot=XamlRoot,Title="Both devices changed this edition",Content=Txt($"THIS PHONE\n{local}\n\nOTHER DEVICE\n{remote}"),PrimaryButtonText="Keep phone version",SecondaryButtonText="Use other version",CloseButtonText="Later" };
             var answer = await dialog.ShowAsync();
             if (answer == ContentDialogResult.None) return;
             await store.ResolveAsync(conflict,answer == ContentDialogResult.Primary);
@@ -81,8 +82,8 @@ public sealed partial class MainPage : Page
     {
         editing=detail=numbering=false;
         Heading.Text=shelf == OwnershipStatus.Owned ? "Your collection" : "Your wishlist";
-        CollectionNav.Background=Brush(shelf == OwnershipStatus.Owned ? "#E5F1F0" : "#FFFFFF");
-        WishlistNav.Background=Brush(shelf == OwnershipStatus.Wishlist ? "#E5F1F0" : "#FFFFFF");
+        CollectionNav.Background=Brush(shelf == OwnershipStatus.Owned ? "AccentSubtle" : "Surface");
+        WishlistNav.Background=Brush(shelf == OwnershipStatus.Wishlist ? "AccentSubtle" : "Surface");
         Body.Children.Clear();Body.RowDefinitions.Clear();
         Body.RowDefinitions.Add(new() { Height=GridLength.Auto });Body.RowDefinitions.Add(new() { Height=new(1,GridUnitType.Star) });
         var controls=new StackPanel { Spacing=12,Margin=new(0,0,0,12) };
@@ -108,7 +109,7 @@ public sealed partial class MainPage : Page
         arcPicker.SelectionChanged += (_, _) => { shelfArc = arcPicker.SelectedIndex; Refresh(); };
         classifications.Children.Add(Btn("Reset series and arc filters", (_, _) => { seriesPicker.SelectedIndex = arcPicker.SelectedIndex = 0; }));
         controls.Children.Add(new Expander { Header = "Series & story arc filters", Content = classifications, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
-        count=Txt("",12,"#596A7C");controls.Children.Add(count);Body.Children.Add(controls);
+        count=Txt("",12,"Muted");controls.Children.Add(count);Body.Children.Add(controls);
         var content=new Grid();Grid.SetRow(content,1);Body.Children.Add(content);
         list=covers ? new GridView() : new ListView();
         list.SelectionMode=ListViewSelectionMode.None;list.IsItemClickEnabled=true;
@@ -120,7 +121,7 @@ public sealed partial class MainPage : Page
         list.ItemContainerStyle=style;
         list.ItemClick+=(_,e)=>ShowDetail(((MobileRow)e.ClickedItem).Book);
         content.Children.Add(list);
-        empty=Txt("",18,"#596A7C");empty.Margin=new(10,32,10,0);empty.TextAlignment=TextAlignment.Center;empty.IsHitTestVisible=false;content.Children.Add(empty);
+        empty=Txt("",18,"Muted");empty.Margin=new(10,32,10,0);empty.TextAlignment=TextAlignment.Center;empty.IsHitTestVisible=false;content.Children.Add(empty);
         Refresh();
     }
     private void Refresh()
@@ -146,9 +147,9 @@ public sealed partial class MainPage : Page
         var panel=PagePanel("Back to "+(numbering ? "missing books" : shelf==OwnershipStatus.Owned ? "collection" : "wishlist"),(_,_)=>ReturnToShelf());
         var image=new Image { Height=240,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center };
         if (CoverUrl(book) is { } cover) image.Source=new BitmapImage(new Uri(cover));panel.Children.Add(image);
-        panel.Children.Add(Txt(book.CatalogLabel()+(book.BookNumber.Length>0 ? " · #"+book.BookNumber.TrimStart('#') : ""),12,"#147077",true));panel.Children.Add(Txt(book.Title,26,"#17243B",true));panel.Children.Add(Txt(book.Authors,16));
-        if (StoryArcs.Label(book) is { Length: > 0 } arcLabel) panel.Children.Add(Txt(arcLabel,13,"#147077"));
-        panel.Children.Add(Txt($"{book.Format.DisplayName()} · {book.Ownership.DisplayName()}",16,"#147077",true));
+        panel.Children.Add(Txt(book.CatalogLabel()+(book.BookNumber.Length>0 ? " · #"+book.BookNumber.TrimStart('#') : ""),12,"Accent",true));panel.Children.Add(Txt(book.Title,26,"Text",true));panel.Children.Add(Txt(book.Authors,16));
+        if (StoryArcs.Label(book) is { Length: > 0 } arcLabel) panel.Children.Add(Txt(arcLabel,13,"Accent"));
+        panel.Children.Add(Txt($"{book.Format.DisplayName()} · {book.Ownership.DisplayName()}",16,"Accent",true));
         var copies=CoverGroups.CopiesOf(book,store.Books).OrderBy(copy=>copy.AddedAt).ThenBy(copy=>copy.Id).ToArray();
         if(copies.Length>1)
         {
@@ -166,7 +167,7 @@ public sealed partial class MainPage : Page
             if (url is not null && await Save(book with { CoverUrl = url }, book)) ShowDetail(book with { CoverUrl = url });
         }));
         panel.Children.Add(Txt(string.Join("\n",new[]{book.Isbn.Length>0 ? "ISBN "+book.Isbn : "",book.Publisher,book.PublicationYear,book.Edition}.Where(x=>x.Length>0))));
-        if(book.Notes.Length>0) {panel.Children.Add(Txt("Notes",16,"#17243B",true));panel.Children.Add(Txt(book.Notes));}
+        if(book.Notes.Length>0) {panel.Children.Add(Txt("Notes",16,"Text",true));panel.Children.Add(Txt(book.Notes));}
         panel.Children.Add(Btn("Remove this edition",async (_,_)=>{if(await Confirm("Remove this edition?",book.Title,"Remove")){try{await store.DeleteAsync(book.Id,book);ShowShelf();await SyncAsync();}catch(Exception ex){await Message(ex.Message);}}}));
     }
     private void ShowEditor(Book original,bool isNew)
@@ -185,7 +186,7 @@ public sealed partial class MainPage : Page
         series.SelectionChanged += (_, _) => UpdateArcHint(); kind.SelectionChanged += (_, _) => UpdateArcHint();
         var ownership=Pick(["Collection","Wishlist"],(int)original.Ownership);Label(panel,"Save to",ownership);
         var notes=Field(panel,"Notes",original.Notes);notes.AcceptsReturn=true;notes.TextWrapping=TextWrapping.Wrap;notes.MinHeight=90;
-        var status=Txt("",13,"#9B452C");panel.Children.Insert(3,status);
+        var status=Txt("",13,"Danger");panel.Children.Insert(3,status);
         var cover = Field(panel, "Cover image URL (optional)", original.CoverUrl ?? "");
         Book SearchDraft() => original with { Title = title.Text, Authors = authors.Text, Isbn = isbn.Text, Format = (BookFormat)formatPicker.SelectedIndex };
         var coverSearch = new EditionSearchPanel(http, coverCache, original, false, candidate => cover.Text = candidate.ImageUrl);
@@ -210,7 +211,7 @@ public sealed partial class MainPage : Page
             }
             catch(Exception ex){status.Text=ex.Message;}
         });panel.Children.Insert(3,lookup);
-        panel.Children.Insert(3, Txt("Your copy's format",13,"#526376",true)); panel.Children.Insert(4,formatPicker);
+        panel.Children.Insert(3, Txt("Your copy's format",13,"Muted",true)); panel.Children.Insert(4,formatPicker);
         panel.Children.Add(Btn("Save edition",async (_,_)=>
         {
             if (!string.IsNullOrWhiteSpace(cover.Text) && !BookCover.IsWebUrl(cover.Text)) { status.Text = "Use an http or https cover image URL, or leave it empty."; return; }
@@ -226,14 +227,14 @@ public sealed partial class MainPage : Page
     {
         Body.Children.Clear();Body.RowDefinitions.Clear();var panel=new StackPanel { Spacing=14,Margin=new(0,0,0,24) };panel.Children.Add(Btn("‹  "+back,action));var scroll=new ScrollViewer { Content=panel,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };global::Uno.Toolkit.UI.SafeArea.SetInsets(scroll,global::Uno.Toolkit.UI.SafeArea.InsetMask.SoftInput);Body.Children.Add(scroll);return panel;
     }
-    private async Task<bool> Confirm(string title,string text,string action)=>await new ContentDialog { XamlRoot=XamlRoot,Title=title,Content=Txt(text),PrimaryButtonText=action,CloseButtonText="Cancel" }.ShowAsync()==ContentDialogResult.Primary;
-    private async Task Message(string text)=>await new ContentDialog { XamlRoot=XamlRoot,Title="Could not save",Content=Txt(text),CloseButtonText="OK" }.ShowAsync();
+    private async Task<bool> Confirm(string title,string text,string action)=>await new ContentDialog { RequestedTheme=AppAppearance.Theme, XamlRoot=XamlRoot,Title=title,Content=Txt(text),PrimaryButtonText=action,CloseButtonText="Cancel" }.ShowAsync()==ContentDialogResult.Primary;
+    private async Task Message(string text)=>await new ContentDialog { RequestedTheme=AppAppearance.Theme, XamlRoot=XamlRoot,Title="Could not save",Content=Txt(text),CloseButtonText="OK" }.ShowAsync();
     private static TextBox Field(StackPanel panel,string name,string value){var box=new TextBox { Text=value,MinHeight=44 };AutomationProperties.SetName(box,name);Label(panel,name,box);return box;}
-    private static void Label(StackPanel panel,string name,UIElement control){panel.Children.Add(Txt(name,13,"#526376",true));panel.Children.Add(control);}
-    private static ComboBox Pick(string[] values,int selected)=>new(){ItemsSource=values,SelectedIndex=selected,MinHeight=44,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Stretch};
-    private static Button Btn(string text,RoutedEventHandler click,bool primary=false){var button=new Button{Content=Txt(text,14,primary ? "#FFFFFF" : "#17243B",true),MinHeight=46,Padding=new(14,10,14,10),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Center,Background=Brush(primary ? "#147077" : "#FFFFFF"),BorderBrush=Brush("#DEE6EC"),CornerRadius=new(8)};button.Click+=click;return button;}
-    private static TextBlock Txt(string value,double size=14,string color="#596A7C",bool bold=false)=>new(){Text=value,FontSize=size,Foreground=Brush(color),TextWrapping=TextWrapping.Wrap,FontWeight=bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal};
-    internal static SolidColorBrush Brush(string color)=>new(Windows.UI.Color.FromArgb(255,Convert.ToByte(color.Substring(1,2),16),Convert.ToByte(color.Substring(3,2),16),Convert.ToByte(color.Substring(5,2),16)));
+    private static void Label(StackPanel panel,string name,UIElement control){panel.Children.Add(Txt(name,13,"Muted",true));panel.Children.Add(control);}
+    private static ComboBox Pick(string[] values,int selected)=>AppAppearance.StylePicker(new(){ItemsSource=values,SelectedIndex=selected,MinHeight=44,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Stretch});
+    private static Button Btn(string text,RoutedEventHandler click,bool primary=false){var button=new Button{Content=Txt(text,14,primary ? "OnFill" : "Text",true),MinHeight=46,Padding=new(14,10,14,10),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Center,Background=Brush(primary ? "AccentFill" : "Surface"),BorderBrush=Brush("Border"),CornerRadius=new(8)};button.Click+=click;return button;}
+    private static TextBlock Txt(string value,double size=14,string color="Muted",bool bold=false)=>new(){Text=value,FontSize=size,Foreground=Brush(color),TextWrapping=TextWrapping.Wrap,FontWeight=bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal};
+    internal static SolidColorBrush Brush(string role) => AppAppearance.Brush(role);
 }
 
 public sealed class MobileRow(Book book,string? cover,Book[] copies)

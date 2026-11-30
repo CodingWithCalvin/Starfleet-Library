@@ -6,6 +6,7 @@ The repository includes the desktop app, mobile app, shared library code, sync s
 
 ## Features
 
+- Light and dark appearance across Windows, iPhone and the browser, following the device by default. Choose **Settings → Appearance** on Windows, the **◐** button on iPhone, or **Appearance** in the browser. Preferences stay on each device. A manual iPhone appearance change applies after closing and reopening the app; System follows iOS automatically. Printable shopping pages remain black on white.
 - Responsive cover gallery with corner ribbons identifying each edition’s format, wide cards and a scrollable table.
 - Cover tiles combine all formats of the same work, with corner badges such as **Paperback ×2** and **E-book ×1**. Matching handles punctuation, Trek branding, known story-arc title variants and equivalent ISBNs. Different volumes, comics and novels stay separate. Details let you choose each copy by format; card, table and list layouts retain separate records. Counts follow the current filters and keep Collection and Wishlist separate; grouping never rewrites saved titles or merges edition records.
 - Search and combined **Main series**, **Story arc / collection**, format and books/comics filters across Windows, iPhone and the browser. Main series include Titan, New Frontier, Vanguard, Seekers, Starfleet Corps of Engineers, Department of Temporal Investigations, Lower Decks, Prodigy and The Animated Series, alongside the existing TV series. Native apps also track reading status; COMIC and SNW labels remain supported.

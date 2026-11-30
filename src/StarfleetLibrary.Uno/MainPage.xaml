@@ -1,11 +1,8 @@
 <Page x:Class="StarfleetLibrary.Uno.MainPage"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- RequestedTheme="Light" Background="#F4F6F9">
+  Background="{ThemeResource LibraryBackgroundBrush}">
  <Page.Resources>
-  <SolidColorBrush x:Key="Ink" Color="#17243B" />
-  <SolidColorBrush x:Key="Muted" Color="#617087" />
-  <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#147D83" />
   <Style x:Key="NavButton" TargetType="Button">
    <Setter Property="HorizontalAlignment" Value="Stretch" />
    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -16,9 +13,9 @@
    <Setter Property="CornerRadius" Value="8" />
   </Style>
   <DataTemplate x:Key="CoverTemplate">
-   <Grid Width="156" Height="232" Background="#E4E9EF" CornerRadius="5"
+   <Grid Width="156" Height="232" Background="{ThemeResource LibrarySurfaceMutedBrush}" CornerRadius="5"
      AutomationProperties.Name="{Binding AccessibleName}" ToolTipService.ToolTip="{Binding Title}">
-    <FontIcon Glyph="&#xE8F1;" FontSize="34" Foreground="#8B99AA" />
+    <FontIcon Glyph="&#xE8F1;" FontSize="34" Foreground="{ThemeResource LibraryFaintBrush}" />
     <Image Loaded="CoverLoaded" DataContextChanged="CoverContextChanged" Stretch="Uniform" Source="{Binding Cover}" />
     <ItemsControl ItemsSource="{Binding FormatBadges}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" IsHitTestVisible="False">
      <ItemsControl.ItemTemplate>
@@ -32,37 +29,37 @@
    </Grid>
   </DataTemplate>
   <DataTemplate x:Key="CardTemplate">
-   <Grid Padding="16" ColumnSpacing="20" Background="White" CornerRadius="10" MinHeight="148" AutomationProperties.Name="{Binding AccessibleName}">
+   <Grid Padding="16" ColumnSpacing="20" Background="{ThemeResource LibrarySurfaceBrush}" CornerRadius="10" MinHeight="148" AutomationProperties.Name="{Binding AccessibleName}">
     <Grid.ColumnDefinitions><ColumnDefinition Width="76"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <Grid Width="76" Height="112" Background="#E4E9EF" CornerRadius="3">
-     <FontIcon Glyph="&#xE8F1;" Foreground="#8B99AA" />
+    <Grid Width="76" Height="112" Background="{ThemeResource LibrarySurfaceMutedBrush}" CornerRadius="3">
+     <FontIcon Glyph="&#xE8F1;" Foreground="{ThemeResource LibraryFaintBrush}" />
      <Image Loaded="CoverLoaded" DataContextChanged="CoverContextChanged" Stretch="Uniform" Source="{Binding Cover}" />
     </Grid>
     <StackPanel Grid.Column="1" Spacing="7" VerticalAlignment="Center">
-     <TextBlock Text="{Binding Label}" Foreground="#147D83" FontWeight="SemiBold" FontSize="11" CharacterSpacing="100" />
-     <TextBlock Text="{Binding Title}" Foreground="{StaticResource Ink}" FontWeight="SemiBold" FontSize="18" TextTrimming="CharacterEllipsis" />
-     <TextBlock Text="{Binding Authors}" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
-     <TextBlock Text="{Binding EditionLine}" Foreground="{StaticResource Muted}" FontSize="12" TextTrimming="CharacterEllipsis" />
+     <TextBlock Text="{Binding Label}" Foreground="{ThemeResource LibraryAccentBrush}" FontWeight="SemiBold" FontSize="11" CharacterSpacing="100" />
+     <TextBlock Text="{Binding Title}" Foreground="{ThemeResource LibraryTextBrush}" FontWeight="SemiBold" FontSize="18" TextTrimming="CharacterEllipsis" />
+     <TextBlock Text="{Binding Authors}" Foreground="{ThemeResource LibraryMutedBrush}" TextTrimming="CharacterEllipsis" />
+     <TextBlock Text="{Binding EditionLine}" Foreground="{ThemeResource LibraryMutedBrush}" FontSize="12" TextTrimming="CharacterEllipsis" />
     </StackPanel>
     <StackPanel Grid.Column="2" Spacing="10" VerticalAlignment="Center" Width="94">
-     <TextBlock Text="{Binding Status}" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" FontSize="12" />
-     <ProgressBar Value="{Binding Progress}" Maximum="100" Foreground="#147D83" Height="3" />
+     <TextBlock Text="{Binding Status}" Foreground="{ThemeResource LibraryMutedBrush}" HorizontalAlignment="Right" FontSize="12" />
+     <ProgressBar Value="{Binding Progress}" Maximum="100" Foreground="{ThemeResource LibraryAccentBrush}" Height="3" />
     </StackPanel>
    </Grid>
   </DataTemplate>
   <DataTemplate x:Key="TableTemplate">
-   <Grid Height="58" ColumnSpacing="16" Padding="16,0" BorderBrush="#E9EDF2" BorderThickness="0,0,0,1" AutomationProperties.Name="{Binding AccessibleName}">
+   <Grid Height="58" ColumnSpacing="16" Padding="16,0" BorderBrush="{ThemeResource LibraryBorderBrush}" BorderThickness="0,0,0,1" AutomationProperties.Name="{Binding AccessibleName}">
     <Grid.ColumnDefinitions>
      <ColumnDefinition Width="*"/><ColumnDefinition Width="190"/><ColumnDefinition Width="80"/><ColumnDefinition Width="65"/>
      <ColumnDefinition Width="90"/><ColumnDefinition Width="50"/><ColumnDefinition Width="90"/>
     </Grid.ColumnDefinitions>
-    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{StaticResource Ink}" />
-    <TextBlock Grid.Column="1" Text="{Binding Authors}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
-    <TextBlock Grid.Column="2" Text="{Binding Series}" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
-    <TextBlock Grid.Column="3" Text="{Binding Kind}" VerticalAlignment="Center" FontSize="11" Foreground="#147D83" />
-    <TextBlock Grid.Column="4" Text="{Binding Format}" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
-    <TextBlock Grid.Column="5" Text="{Binding Year}" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
-    <TextBlock Grid.Column="6" Text="{Binding Status}" VerticalAlignment="Center" Foreground="{StaticResource Muted}" />
+    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{ThemeResource LibraryTextBrush}" />
+    <TextBlock Grid.Column="1" Text="{Binding Authors}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{ThemeResource LibraryMutedBrush}" />
+    <TextBlock Grid.Column="2" Text="{Binding Series}" VerticalAlignment="Center" Foreground="{ThemeResource LibraryMutedBrush}" />
+    <TextBlock Grid.Column="3" Text="{Binding Kind}" VerticalAlignment="Center" FontSize="11" Foreground="{ThemeResource LibraryAccentBrush}" />
+    <TextBlock Grid.Column="4" Text="{Binding Format}" VerticalAlignment="Center" Foreground="{ThemeResource LibraryMutedBrush}" />
+    <TextBlock Grid.Column="5" Text="{Binding Year}" VerticalAlignment="Center" Foreground="{ThemeResource LibraryMutedBrush}" />
+    <TextBlock Grid.Column="6" Text="{Binding Status}" VerticalAlignment="Center" Foreground="{ThemeResource LibraryMutedBrush}" />
    </Grid>
   </DataTemplate>
  </Page.Resources>
@@ -94,9 +91,9 @@
     <Grid ColumnSpacing="12">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <StackPanel Spacing="5">
-     <TextBlock Text="THE CAPTAIN’S SHELF" FontSize="10" FontWeight="SemiBold" CharacterSpacing="180" Foreground="#147D83" />
-     <TextBlock x:Name="PageTitle" Text="Your collection" FontSize="32" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextTrimming="CharacterEllipsis" />
-     <TextBlock x:Name="PageSubtitle" Text="Every edition. Every adventure." Foreground="{StaticResource Muted}" TextWrapping="Wrap" />
+     <TextBlock Text="THE CAPTAIN’S SHELF" FontSize="10" FontWeight="SemiBold" CharacterSpacing="180" Foreground="{ThemeResource LibraryAccentBrush}" />
+     <TextBlock x:Name="PageTitle" Text="Your collection" FontSize="32" FontWeight="SemiBold" Foreground="{ThemeResource LibraryTextBrush}" TextTrimming="CharacterEllipsis" />
+     <TextBlock x:Name="PageSubtitle" Text="Every edition. Every adventure." Foreground="{ThemeResource LibraryMutedBrush}" TextWrapping="Wrap" />
     </StackPanel>
     <Button x:Name="AddBookButton" Grid.Column="1" Content="+  Add book" Style="{StaticResource AccentButtonStyle}" Padding="18,11" CornerRadius="8" VerticalAlignment="Center" Click="AddClicked" AutomationProperties.AutomationId="AddBook" />
     </Grid>

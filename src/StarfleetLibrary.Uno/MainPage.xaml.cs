@@ -1,3 +1,4 @@
+using StarfleetLibrary.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
@@ -33,13 +34,14 @@ public sealed partial class MainPage : Page
     public MainPage()
     {
         InitializeComponent();
+        AppAppearance.Attach(this);
         covers = new CoverImageCache(http, store.CacheDirectory, store.CoverDirectory);
         lookup = new ISBNLookup(http);
         AddNavigation("Collection", "\uE8F1");
         AddNavigation("Reading now", "\uE736");
         AddNavigation("Wishlist", "\uEB51");
         AddNavigation("Missing books", "\uE9D9");
-        NavItems.Children.Add(new Border { Height = 1, Background = Brush("#2A3A50"), Margin = new(10, 20, 10, 20) });
+        NavItems.Children.Add(new Border { Height = 1, Background = Brush("SidebarLine"), Margin = new(10, 20, 10, 20) });
         AddNavigation("Find by ISBN", "\uE721");
         AddNavigation("Insights", "\uE9D9");
         SizeChanged += (_, _) => Responsive();
@@ -58,7 +60,7 @@ public sealed partial class MainPage : Page
 
     private void AddNavigation(string name, string glyph)
     {
-        var label = Text(name, 14, "#E7EDF7");
+        var label = Text(name, 14, "SidebarText");
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
         content.Children.Add(new FontIcon { Glyph = glyph, FontSize = 18 });
         content.Children.Add(label);
@@ -89,8 +91,8 @@ public sealed partial class MainPage : Page
         section = destination;
         CloseDetails();
         Notice.IsOpen = false;
-        foreach (var nav in navigation) nav.Button.Background = Brush(nav.Key == section ? "#293C55" : "#00101D32");
-        SettingsNav.Background = Brush(section == "Settings" ? "#293C55" : "#00101D32");
+        foreach (var nav in navigation) nav.Button.Background = Brush(nav.Key == section ? "SidebarSelected" : "Transparent");
+        SettingsNav.Background = Brush(section == "Settings" ? "SidebarSelected" : "Transparent");
         PageTitle.Text = section switch { "Missing books" => "Fill the gaps", "Collection" => "Your collection", "Reading now" => "On your nightstand", "Wishlist" => "The next adventure", "Find by ISBN" => "Find your next story", "Insights" => "Your reading universe", _ => "Make yourself at home" };
         PageSubtitle.Text = section switch { "Missing books" => "Numbered series and multi-part stories.", "Collection" => "Every edition. Every adventure.", "Reading now" => "Pick up where you left off.", "Wishlist" => "A little space for the stories still to come.", "Find by ISBN" => "Check your shelves before adding another edition.", "Insights" => "A closer look at the stories on your shelves.", _ => "Your library, stored locally and under your control." };
         Body.Children.Clear();
@@ -200,7 +202,7 @@ public sealed partial class MainPage : Page
     private Flyout BuildFilters()
     {
         var content = new StackPanel { Spacing = 14, Width = 260 };
-        content.Children.Add(Text("Refine your shelf", 20, "#17243B", true));
+        content.Children.Add(Text("Refine your shelf", 20, "Text", true));
         var series = Picker("SeriesFilter", new[] { "All series" }.Concat(Enum.GetValues<TrekSeries>().Select(v => v.DisplayName())), seriesFilter, "Series");
         var format = Picker("FormatFilter", new[] { "All formats" }.Concat(Enum.GetValues<BookFormat>().Select(v => v.DisplayName())), formatFilter, "Format");
         var status = Picker("StatusFilter", new[] { "All reading statuses" }.Concat(Enum.GetValues<ReadingStatus>().Select(v => v.DisplayName())), statusFilter, "Reading status");
@@ -235,16 +237,16 @@ public sealed partial class MainPage : Page
         AutomationProperties.SetAutomationId(itemView, "BookResults");
         if (layout == 0)
         {
-            tableGrid = new Grid { Background = Brush("#FFFFFF"), CornerRadius = new(10), Width = Math.Max(1080, results.ActualWidth - 4) };
+            tableGrid = new Grid { Background = Brush("Surface"), CornerRadius = new(10), Width = Math.Max(1080, results.ActualWidth - 4) };
             tableGrid.RowDefinitions.Add(new() { Height = GridLength.Auto });
             tableGrid.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
-            var header = new Grid { Padding = new(16, 14, 16, 14), ColumnSpacing = 16, Background = Brush("#E9EEF4") };
+            var header = new Grid { Padding = new(16, 14, 16, 14), ColumnSpacing = 16, Background = Brush("SurfaceMuted") };
             var widths = new double[] { 0, 190, 80, 65, 90, 50, 90 };
             var names = new[] { "TITLE", "AUTHOR", "SERIES", "TYPE", "FORMAT", "YEAR", "READING" };
             for (int i = 0; i < names.Length; i++)
             {
                 header.ColumnDefinitions.Add(new() { Width = i == 0 ? new(1, GridUnitType.Star) : new(widths[i]) });
-                var text = Text(names[i], 10, "#617087", true);
+                var text = Text(names[i], 10, "Muted", true);
                 Grid.SetColumn(text, i); header.Children.Add(text);
             }
             tableGrid.Children.Add(header);
@@ -290,8 +292,8 @@ public sealed partial class MainPage : Page
         if (visible.Length == 0)
         {
             var emptyState = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 320 };
-            emptyState.Children.Add(new FontIcon { Glyph = "\uE8F1", FontSize = 40, Foreground = Brush("#92A5B7"), Margin = new(0, 0, 0, 8) });
-            emptyState.Children.Add(Text(total == 0 ? "A new chapter starts here" : "No titles on this shelf", 20, "#17243B", true));
+            emptyState.Children.Add(new FontIcon { Glyph = "\uE8F1", FontSize = 40, Foreground = Brush("Faint"), Margin = new(0, 0, 0, 8) });
+            emptyState.Children.Add(Text(total == 0 ? "A new chapter starts here" : "No titles on this shelf", 20, "Text", true));
             emptyState.Children.Add(Text(total == 0 ? "Add a title, or change its reading status to see it here." : "Try a different search or clear your filters.", 14));
             emptyState.Children.Add(ActionButton("Clear search and filters", (_, _) => { search = ""; seriesFilter = arcFilter = formatFilter = statusFilter = 0; store.Preferences.Type = 0; Navigate(section); }));
             results.Children.Add(emptyState);
@@ -319,14 +321,8 @@ public sealed partial class MainPage : Page
         Notice.IsOpen = true;
     }
 
-    private static SolidColorBrush Brush(string hex)
-    {
-        hex = hex.TrimStart('#');
-        var alpha = hex.Length == 8 ? Convert.ToByte(hex[..2], 16) : (byte)255;
-        if (hex.Length == 8) hex = hex[2..];
-        return new(Windows.UI.Color.FromArgb(alpha, Convert.ToByte(hex[..2], 16), Convert.ToByte(hex[2..4], 16), Convert.ToByte(hex[4..6], 16)));
-    }
-    private static TextBlock Text(string text, double size = 14, string color = "#617087", bool bold = false) => new() { Text = text, FontSize = size, Foreground = Brush(color), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap };
+    private static SolidColorBrush Brush(string role) => AppAppearance.Brush(role);
+    private static TextBlock Text(string text, double size = 14, string color = "Muted", bool bold = false) => new() { Text = text, FontSize = size, Foreground = Brush(color), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap };
     private static Button ActionButton(string label, RoutedEventHandler handler, bool accent = false)
     {
         var button = new Button { Content = label, Padding = new(16, 10, 16, 10), CornerRadius = new(7) };
@@ -339,8 +335,8 @@ public sealed partial class MainPage : Page
         var picker = new ComboBox { ItemsSource = options.ToArray(), SelectedIndex = selected, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
         if (header is not null) picker.Header = header;
         AutomationProperties.SetAutomationId(picker, id);
-        return picker;
+        return AppAppearance.StylePicker(picker);
     }
-    private static Border Surface(UIElement content, double padding = 24) => new() { Child = content, Background = Brush("#FFFFFF"), Padding = new(padding), CornerRadius = new(12), BorderBrush = Brush("#E3E8EF"), BorderThickness = new(1) };
+    private static Border Surface(UIElement content, double padding = 24) => new() { Child = content, Background = Brush("Surface"), Padding = new(padding), CornerRadius = new(12), BorderBrush = Brush("Border"), BorderThickness = new(1) };
     private void ScrollBody(UIElement content) => Body.Children.Add(new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch });
 }
