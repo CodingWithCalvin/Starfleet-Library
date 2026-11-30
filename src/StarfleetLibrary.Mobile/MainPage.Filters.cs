@@ -82,10 +82,11 @@ public sealed partial class MainPage
         first.InputScope = new() { Names = { new InputScopeName { NameValue = InputScopeNameValue.Number } } };
         last.InputScope = new() { Names = { new InputScopeName { NameValue = InputScopeNameValue.Number } } };
         if (!storyArcView) panel.Children.Add(ActionRow(firstPanel, lastPanel));
-        var missing = new CheckBox { Content = Txt(storyArcView ? "Only missing parts" : "Only missing numbers", 14, "Text"), IsChecked = onlyMissingNumbers };
-        if (!buyingGuideView) panel.Children.Add(missing);
-        var started = new CheckBox { Content = Txt("Only sets I own in this format (all-arcs view)", 14, "Text"), IsChecked = startedArcsOnly, IsEnabled = numberedArc == 0 };
-        if (storyArcView || buyingGuideView) panel.Children.Add(started);
+        var missing = Pick(storyArcView ? ["Only missing parts", "All parts"] : ["Only missing numbers", "All numbers"], onlyMissingNumbers ? 0 : 1);
+        if (!buyingGuideView) Label(panel, "Show", missing);
+        var started = Pick(["Sets I own in this format", "All sets"], startedArcsOnly ? 0 : 1);
+        started.IsEnabled = numberedArc == 0;
+        if (storyArcView || buyingGuideView) Label(panel, "Story arc coverage", started);
         panel.Children.Add(Txt(buyingGuideView ? "Wishlist + missing numbers + story-arc parts. All series checks numbered runs you have started; choose a main series to set its range. Selecting an arc includes it even if unstarted. ISBNs are edition references; reprints may differ." : storyArcView ? "Print books counts paperbacks and hardcovers; an ebook omnibus won't fill a print gap." : "Classic Pocket Books ranges are suggested; adjust for your numbering scheme. Only saved book numbers count; comics are excluded.", 12));
         series.SelectionChanged += (_, _) =>
         {
@@ -98,12 +99,12 @@ public sealed partial class MainPage
         {
             numberedSeries = series.SelectedIndex - 1; numberedArc = arc.SelectedIndex; numberedFormat = formats.SelectedIndex;
             firstNumber = first.Text; lastNumber = last.Text;
-            onlyMissingNumbers = missing.IsChecked == true; startedArcsOnly = started.IsChecked == true;
+            onlyMissingNumbers = missing.SelectedIndex == 0; startedArcsOnly = started.SelectedIndex == 0;
             UpdateNumberedFilterButton(); RefreshNumbering();
         }, () =>
         {
             series.SelectedIndex = arc.SelectedIndex = formats.SelectedIndex = 0;
-            first.Text = "1"; last.Text = "63"; missing.IsChecked = started.IsChecked = true;
+            first.Text = "1"; last.Text = "63"; missing.SelectedIndex = started.SelectedIndex = 0;
         }, "Reset");
     }
 

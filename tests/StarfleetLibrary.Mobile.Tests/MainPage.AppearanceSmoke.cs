@@ -91,7 +91,8 @@ public sealed partial class MainPage
                     while (filterDialog?.IsLoaded != true && DateTime.UtcNow < deadline) await Task.Delay(100);
                     Check(filterDialog?.IsLoaded == true, "Filter popup did not open");
                     var popupPickers = Visuals(filterDialog!).OfType<ComboBox>().ToArray();
-                    Check(popupPickers.Length == (numbering ? 3 : 4), "Filter popup is missing selectors");
+                    var expectedPickers = numbering ? 3 + (buyingGuideView ? 0 : 1) + (storyArcView || buyingGuideView ? 1 : 0) : 4;
+                    Check(popupPickers.Length == expectedPickers, "Filter popup is missing selectors");
                     foreach (var picker in popupPickers)
                     {
                         CheckColor(picker.Foreground, "Text", dark);
