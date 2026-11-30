@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml.Automation;
 using StarfleetLibrary.Core;
+using StarfleetLibrary.Controls;
 
 namespace StarfleetLibrary.Uno;
 
@@ -11,7 +12,7 @@ public sealed partial class MainPage
         var form = new StackPanel { Spacing = 16, Width = Math.Max(280, Math.Min(640, ActualWidth - 160)) };
         var title = Field("Title", "BookTitle", original.Title);
         var authors = Field("Authors", "BookAuthors", original.Authors);
-        var isbn = Field("ISBN", "BookIsbn", original.Isbn);
+        var isbn = Field("ISBN (optional)", "BookIsbn", original.Isbn);
         var year = Field("Publication year", "BookYear", original.PublicationYear);
         var publisher = Field("Publisher", "BookPublisher", original.Publisher);
         var edition = Field("Edition", "BookEdition", original.Edition);
@@ -19,9 +20,13 @@ public sealed partial class MainPage
         var cover = Field("Cover image URL (optional)", "BookCoverUrl", original.CoverUrl ?? "");
         var notes = Field("Notes", "BookNotes", original.Notes); notes.AcceptsReturn = true; notes.TextWrapping = TextWrapping.Wrap; notes.Height = 120;
         var seriesValues = Enum.GetValues<TrekSeries>();
-        var series = Picker("BookSeries", seriesValues.Select(v => v.DisplayName()), Array.IndexOf(seriesValues, original.Series), "Series");
+        var series = Picker("BookSeries", seriesValues.Select(v => v.DisplayName()), Array.IndexOf(seriesValues, BookClassification.MainSeries(original)), "Main series");
+        var arcEditor = new StoryArcEditor(original);
         var kind = Picker("BookKind", ["Book", "COMIC"], (int)original.Kind, "Type");
-        var format = Picker("BookFormat", Enum.GetValues<BookFormat>().Select(v => v.DisplayName()), (int)original.Format, "Format");
+        void UpdateArcHint() => arcEditor.UpdateSuggestion(original with { Title = title.Text, Isbn = isbn.Text, Series = seriesValues[series.SelectedIndex], Kind = (BookKind)kind.SelectedIndex });
+        title.TextChanged += (_, _) => UpdateArcHint(); isbn.TextChanged += (_, _) => UpdateArcHint();
+        series.SelectionChanged += (_, _) => UpdateArcHint(); kind.SelectionChanged += (_, _) => UpdateArcHint();
+        var format = Picker("BookFormat", Enum.GetValues<BookFormat>().Select(v => v.DisplayName()), (int)original.Format, "Your copy's format");
         var ownership = Picker("BookOwnership", ["Owned", "Wishlist"], (int)original.Ownership, "Collection");
         var status = Picker("BookStatus", Enum.GetValues<ReadingStatus>().Select(v => v.DisplayName()), (int)original.ReadingStatus, "Reading status");
         var rating = Picker("BookRating", ["Not rated", "★", "★★", "★★★", "★★★★", "★★★★★"], original.Rating, "Rating");
@@ -33,6 +38,7 @@ public sealed partial class MainPage
         form.Children.Add(Text(isNew ? "Make room for a new adventure." : "Update this edition and its reading log.", 14));
         form.Children.Add(feedback);
         form.Children.Add(isbn);
+        form.Children.Add(format);
         var lookupButton = ActionButton("Fill details from ISBN", (_, _) => { });
         lookupButton.Click += async (_, _) =>
         {
@@ -52,18 +58,38 @@ public sealed partial class MainPage
             finally { lookupButton.IsEnabled = true; }
         };
         form.Children.Add(lookupButton);
+        Book SearchDraft() => original with { Title = title.Text, Authors = authors.Text, Isbn = isbn.Text, Format = (BookFormat)format.SelectedIndex, Publisher = publisher.Text, PublicationYear = year.Text };
+        var isbnSearch = new EditionSearchPanel(http, covers, original, true, candidate =>
+        {
+            isbn.Text = candidate.Isbn;
+            feedback.Severity = InfoBarSeverity.Informational; feedback.Message = "ISBN selected. Review the edition and save; use Fill details from ISBN if you also want metadata."; feedback.IsOpen = true;
+        });
+        var isbnExpander = new Expander { Header = "Find ISBN by title / author", Content = isbnSearch, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        format.SelectionChanged += (_, _) => isbnSearch.SetQuery(SearchDraft());
+        isbnExpander.Expanding += (_, _) => isbnSearch.SetQuery(SearchDraft());
+        form.Children.Add(isbnExpander);
         form.Children.Add(title); form.Children.Add(authors);
         form.Children.Add(Pair(year, number));
-        form.Children.Add(Pair(series, kind)); form.Children.Add(Pair(format, ownership));
+        form.Children.Add(Pair(series, kind)); form.Children.Add(ownership);
+        form.Children.Add(arcEditor);
         form.Children.Add(Pair(publisher, edition));
         form.Children.Add(Text("Reading log", 20, "#17243B", true));
         form.Children.Add(Pair(status, rating)); form.Children.Add(Pair(pages, current)); form.Children.Add(finished);
         var clearDate = ActionButton("Clear finished date", (_, _) => finished.Date = null); form.Children.Add(clearDate);
         form.Children.Add(Text("Artwork & notes", 20, "#17243B", true));
         form.Children.Add(cover);
-        form.Children.Add(Text("To replace an imported title page, paste a direct cover image URL from the publisher or Open Library, then preview it. A saved URL takes priority over imported artwork.", 12));
+        form.Children.Add(Text("Search by title even without an ISBN, or paste a direct image URL. A saved URL takes priority over Calibre artwork; the Calibre library is unchanged.", 12));
         var preview = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Left };
         preview.Content = CoverImage(original, 90, 134);
+        var coverSearch = new EditionSearchPanel(http, covers, original, false, candidate =>
+        {
+            cover.Text = candidate.ImageUrl;
+            preview.Content = CoverImage(SearchDraft() with { CoverUrl = candidate.ImageUrl }, 90, 134);
+        });
+        var coverExpander = new Expander { Header = "Find a replacement cover", Content = coverSearch, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        format.SelectionChanged += (_, _) => coverSearch.SetQuery(SearchDraft());
+        coverExpander.Expanding += (_, _) => coverSearch.SetQuery(SearchDraft());
+        form.Children.Add(coverExpander);
         form.Children.Add(ActionButton("Preview cover", (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(cover.Text) && !BookCover.IsWebUrl(cover.Text))
@@ -97,6 +123,7 @@ public sealed partial class MainPage
                     Title = title.Text.Trim(), Authors = authors.Text.Trim(), Isbn = IsbnUtility.Normalize(isbn.Text),
                     PublicationYear = year.Text.Trim(), Publisher = publisher.Text.Trim(), Edition = edition.Text.Trim(), BookNumber = number.Text.Trim(),
                     Series = seriesValues[series.SelectedIndex], Kind = (BookKind)kind.SelectedIndex, Format = (BookFormat)format.SelectedIndex,
+                    StoryArcId = arcEditor.ArcId, StoryArcPart = arcEditor.Part,
                     Ownership = (OwnershipStatus)ownership.SelectedIndex, ReadingStatus = readingStatus,
                     PageCount = (int)pages.Value, CurrentPage = (int)current.Value, Rating = rating.SelectedIndex,
                     FinishedAt = readingStatus == ReadingStatus.Finished ? finished.Date : null,
@@ -133,7 +160,7 @@ public sealed partial class MainPage
         };
         SizeChanged += resized;
         try { await dialog.ShowAsync(); }
-        finally { SizeChanged -= resized; }
+        finally { SizeChanged -= resized; isbnSearch.CancelSearch(); coverSearch.CancelSearch(); }
         if (saved is not null) { rows.Remove(saved.Id); ShowDetail(saved); ShowNotice(isNew ? "Edition added to your library." : "Edition updated."); }
     }
 

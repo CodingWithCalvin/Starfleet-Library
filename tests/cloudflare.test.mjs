@@ -197,6 +197,20 @@ const seedPublic=async env=>{
  return edition;
 };
 
+test('public catalog accepts new series and optional arc metadata while validating assignments',async()=>{
+ const env={...await fixture(),PUBLIC_READER_ENABLED:'true'};const edition=await seedPublic(env);
+ const post=book=>worker.fetch(request('/v1/public/entries','POST',JSON.stringify({...edition,book})),env);
+ const next={...publicBook,series:9,storyArcId:'destiny',storyArcPart:3};
+ assert.equal((await post(next)).status,200);
+ const rows=await (await worker.fetch(new Request('https://vault.test/public/entries'),env)).json();
+ assert.deepEqual(rows[0].book,next);
+ for(const series of [10,11,12,13,14,15,16,17])assert.equal((await post({...next,series})).status,200);
+ for(const extra of [{series:18},{storyArcId:null},{storyArcId:'invalid id'},{storyArcPart:-1},{storyArcPart:1.5},{storyArcPart:1001},{storyArcId:'none',storyArcPart:0},{storyArcId:'',storyArcPart:3}])
+  assert.equal((await post({...next,...extra})).status,400);
+ assert.equal((await post({...publicBook,storyArcPart:3})).status,400);
+ assert.equal((await post(publicBook)).status,200); // Unupgraded clients still publish.
+});
+
 test('public viewing serves only the separately published book fields and covers, with no credentials',async()=>{
  const env={...await fixture(),PUBLIC_READER_ENABLED:'true'};
  const edition=await seedPublic(env);

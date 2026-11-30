@@ -8,6 +8,7 @@
   <title>Starfleet Library</title>
   <link rel="icon" href="/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/print.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -85,29 +86,32 @@
         <div class="layouts" role="group" aria-label="Layout"><button data-layout="covers" aria-pressed="true">Covers</button><button data-layout="cards" aria-pressed="false">Cards</button><button data-layout="table" aria-pressed="false">Table</button></div>
       </div>
       <div class="filters" id="filters">
-        <label>Series<select id="series"><option value="">All series</option></select></label>
+        <label>Main series<select id="series"><option value="">All series</option></select></label>
+        <label>Story arc / collection<select id="arc" disabled><option value="">All story arcs</option></select></label>
         <label>Format<select id="format"><option value="">All formats</option></select></label>
         <label>Type<select id="kind"><option value="">Books &amp; comics</option><option value="0">Books only</option><option value="1">Comics only</option></select></label>
         <label id="reading-filter">Reading<select id="reading"><option value="">All statuses</option></select></label>
         <label>Sort by<select id="sort"><option value="title">Title A–Z</option><option value="author">Author</option><option value="series">Series / number</option><option id="newest-sort" value="newest">Recently added</option></select></label>
         <button id="clear" class="text-button">Reset filters</button>
       </div>
-      <div class="result-summary"><p id="result-count" aria-live="polite"></p><p id="updated"></p></div>
+      <div class="result-summary"><p id="result-count" aria-live="polite"></p><button id="wishlist-print" class="quiet" hidden>Print wishlist</button><p id="updated"></p></div>
       <div id="results" class="covers" aria-label="Books"></div>
       <div id="empty" class="empty" hidden><span aria-hidden="true">✧</span><h2 id="empty-title">No editions here yet.</h2><p id="empty-description"></p></div>
       </section>
       <section id="numbered-view" hidden aria-label="Missing books and story arcs">
         <div class="numbered-controls">
           <label class="missing-mode">View<select id="missing-view-mode"><option value="buying">Buying guide</option><option value="numbers">Numbered series</option><option value="arcs">Story arcs</option></select></label>
-          <label>Series<select id="numbered-series"></select></label>
+          <label>Main series<select id="numbered-series"></select></label>
+          <label>Story arc / collection<select id="numbered-arc" disabled><option value="">All story arcs</option></select></label>
           <label>Format<select id="numbered-format"><option value="print">Print books</option><option value="">Any format</option></select></label>
           <label>First number<input id="numbered-first" type="number" min="1" max="1000" step="1" value="1" inputmode="numeric"></label>
           <label>Last number<input id="numbered-last" type="number" min="1" max="1000" step="1" value="63" inputmode="numeric"></label>
         </div>
         <details id="buying-options" hidden><summary>Range &amp; options</summary><div id="buying-range" class="numbered-controls"></div><div id="buying-option-notes"></div></details>
         <p id="numbered-hint" class="hint">Print books counts paperbacks and hardcovers. Classic Pocket Books ranges are suggested; adjust for your numbering scheme. Only saved book numbers count; comics are excluded.</p>
-        <div class="numbered-actions"><label><input id="numbered-only-missing" type="checkbox" checked> <span id="numbered-only-label">Only missing numbers</span></label><label id="arc-started-label" hidden><input id="arc-started" type="checkbox" checked> Only sets I own in this format</label><button id="numbered-copy" class="quiet">Copy missing numbers</button></div>
+        <div class="numbered-actions"><label><input id="numbered-only-missing" type="checkbox" checked> <span id="numbered-only-label">Only missing numbers</span></label><label id="arc-started-label" hidden><input id="arc-started" type="checkbox" checked> Only sets I own in this format (all-arcs view)</label><button id="numbered-copy" class="quiet">Copy missing numbers</button></div>
         <div id="numbered-summary" aria-live="polite"></div>
+        <button id="missing-print" class="quiet">Print missing books</button>
         <p id="numbered-list" class="numbered-list"></p>
         <div id="numbered-tiles" class="numbered-tiles"></div>
         <details id="numbered-review"><summary id="numbered-review-title">Review incomplete numbering</summary><p class="hint">Fill in these numbers in the Windows or iPhone app, then refresh here. Leave unnumbered releases blank.</p><div id="numbered-review-list"></div></details>
@@ -115,6 +119,10 @@
       <footer class="page-footer"><span>STARFLEET LIBRARY</span><button id="forget" class="text-button">Forget this browser</button></footer>
     </main>
   </div>
+  <section id="print-preview" hidden aria-label="Printable shopping list">
+    <nav class="print-tools"><button id="print-back">← Back to library</button><button id="print-now">Print / Save as PDF</button><span>Choose a printer or Save as PDF.</span></nav>
+    <main id="print-page" class="shopping-print"></main>
+  </section>
   <dialog id="details" aria-labelledby="detail-title">
     <div class="dialog-toolbar"><button id="back" class="quiet">← Back to collection</button><span class="pill">READ ONLY</span></div>
     <div id="detail-content"></div>

@@ -9,5 +9,6 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\cloudflare\public\numbered-novels.tsv" LogicalName="StarfleetLibrary.NumberedNovels.tsv" />
     <EmbeddedResource Include="..\..\cloudflare\public\story-arcs.json" LogicalName="StarfleetLibrary.StoryArcs.json" />
+    <EmbeddedResource Include="..\..\cloudflare\public\print.css" LogicalName="StarfleetLibrary.Print.css" />
   </ItemGroup>
 </Project>

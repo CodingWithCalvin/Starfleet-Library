@@ -6,7 +6,7 @@ namespace StarfleetLibrary.Uno;
 
 public sealed partial class MainPage
 {
-    private int gapSeries = (int)TrekSeries.NextGeneration, gapFormat, gapFirst = 1, gapLast = 63;
+    private int gapSeries = -1, gapArc, gapFormat, gapFirst = 1, gapLast = 63;
     private bool gapMissingOnly = true, reviewNumbers, reviewBlanksOnly = true, storyArcView, startedArcsOnly = true;
     private string numberingSearch = "";
     private bool buyingGuideView = true;
@@ -21,9 +21,13 @@ public sealed partial class MainPage
         var view = Picker("MissingView", ["Buying guide", "Numbered series", "Story arcs"], buyingGuideView ? 0 : storyArcView ? 2 : 1, "View");
         view.SelectionChanged += (_, _) => { buyingGuideView = view.SelectedIndex == 0; storyArcView = view.SelectedIndex == 2; reviewNumbers = false; Body.Children.Clear(); ShowMissingBooks(); };
         controls.Children.Add(view);
-        var series = Picker("GapSeries", Enum.GetValues<TrekSeries>().Select(value => value.DisplayName()), gapSeries, "Series");
+        var series = Picker("GapSeries", new[] { "All series" }.Concat(Enum.GetValues<TrekSeries>().Select(value => value.DisplayName())), gapSeries + 1, "Main series");
         var format = Picker("GapFormat", new[] { "Print books", "Any format" }.Concat(Enum.GetValues<BookFormat>().Select(value => value.DisplayName())), gapFormat, "Format");
         controls.Children.Add(Pair(series, format));
+        var arcPicker = Picker("GapArc", new[] { "All story arcs" }.Concat(StoryArcs.Reference.Select(a => a.Name)), gapArc, "Story arc / collection");
+        controls.Children.Add(arcPicker);
+        CheckBox? startedToggle = null;
+        arcPicker.SelectionChanged += (_, _) => { gapArc = arcPicker.SelectedIndex; if (startedToggle is not null) startedToggle.IsEnabled = gapArc == 0; RefreshNumberedBooks(); };
         var options = new StackPanel { Spacing = 12 };
         var optionParent = buyingGuideView ? options : controls;
         if (buyingGuideView) controls.Children.Add(new Expander { Header = "Range & options", Content = options, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
@@ -31,8 +35,9 @@ public sealed partial class MainPage
         var last = Number("Last number", "GapLast", gapLast);
         first.Minimum = last.Minimum = 1; first.Maximum = last.Maximum = NumberedBooks.MaximumNumber;
         if (gapLast == 0) last.Value = double.NaN;
+        first.IsEnabled = last.IsEnabled = gapSeries >= 0;
         if (!storyArcView) optionParent.Children.Add(Pair(first, last));
-        optionParent.Children.Add(Text(buyingGuideView ? "Wishlist + missing numbers + story-arc parts. ISBNs are edition references; reprints may differ." : storyArcView ? "Complete your multi-part stories. Print books counts paperbacks and hardcovers; an ebook omnibus won't fill a print gap." : "Print books counts paperbacks and hardcovers. Classic Pocket Books ranges are suggested; adjust for your numbering scheme. Only saved book numbers count; comics are excluded.", 12));
+        optionParent.Children.Add(Text(buyingGuideView ? "Wishlist + missing numbers + story-arc parts. All series checks numbered runs you have started; choose a main series to set its range. Selecting an arc includes it even if unstarted. ISBNs are edition references; reprints may differ." : storyArcView ? "Complete your multi-part stories. Print books counts paperbacks and hardcovers; an ebook omnibus won't fill a print gap." : "Print books counts paperbacks and hardcovers. Classic Pocket Books ranges are suggested; adjust for your numbering scheme. Only saved book numbers count; comics are excluded.", 12));
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         var mode = ActionButton(reviewNumbers ? "Show missing numbers" : "Review numbering", (_, _) =>
         {
@@ -46,7 +51,7 @@ public sealed partial class MainPage
                 if (buyingGuideView)
                 {
                     var guide = BuildBuyingGuide(); var copied = new DataPackage();
-                    copied.SetText($"{((TrekSeries)gapSeries).DisplayName()} · {(gapFormat == 0 ? "Print books" : GapFormat?.DisplayName() ?? "Any format")}\n\n" + guide.ShoppingList + "\n\n" + string.Join("\n", guide.Warnings));
+                    copied.SetText($"{(GapSeries?.DisplayName() ?? "All series")} · {(gapFormat == 0 ? "Print books" : GapFormat?.DisplayName() ?? "Any format")}\n\n" + guide.ShoppingList + "\n\n" + string.Join("\n", guide.Warnings));
                     Clipboard.SetContent(copied); ShowNotice("Buying guide copied."); return;
                 }
                 if (storyArcView)
@@ -54,19 +59,22 @@ public sealed partial class MainPage
                     var arcData = new DataPackage(); arcData.SetText(string.Join("\n\n", ArcReports().Select(report => report.Arc.Name + "\n" + (report.MissingTitles.Length > 0 ? report.MissingTitles : "Complete"))));
                     Clipboard.SetContent(arcData); ShowNotice("Missing titles copied."); return;
                 }
-                var report = NumberedBooks.Analyze(store.Books, (TrekSeries)gapSeries, GapFormat, gapFirst, gapLast, physicalOnly: gapFormat == 0);
-                var text = $"{((TrekSeries)gapSeries).DisplayName()} · {(gapFormat == 0 ? "Print books" : GapFormat?.DisplayName() ?? "Any format")} · #{gapFirst}–#{gapLast}\nNot recorded as owned: {report.MissingNumbers}\nBased on saved book numbers; {report.NeedsNumber.Length} editions have blank or invalid numbers.";
+                if (GapSeries is null) { ShowNotice("Choose a main series to review its numbered run.", true); return; }
+                var report = NumberedBooks.Analyze(store.Books, (TrekSeries)gapSeries, GapFormat, gapFirst, gapLast, physicalOnly: gapFormat == 0, arcId: GapArc);
+                var text = $"{(GapSeries?.DisplayName() ?? "All series")} · {(gapFormat == 0 ? "Print books" : GapFormat?.DisplayName() ?? "Any format")} · #{gapFirst}–#{gapLast}\nNot recorded as owned: {report.MissingNumbers}\nBased on saved book numbers; {report.NeedsNumber.Length} editions have blank or invalid numbers.";
                 var data = new DataPackage(); data.SetText(text); Clipboard.SetContent(data); ShowNotice("Missing numbers copied.");
             }
             catch (Exception error) { ShowNotice(error.Message, true); }
         }));
         controls.Children.Add(actions);
+        controls.Children.Add(ActionButton(buyingGuideView ? "Print buying guide" : "Print missing books", async (_, _) => await PrintShoppingAsync(() =>
+            ShoppingPrint.Missing(store.Books, buyingGuideView ? "buying" : storyArcView ? "arcs" : "numbers", GapSeries, GapFormat, gapFirst, gapLast, gapFormat == 0, startedArcsOnly, GapArc))));
         var toggle = new CheckBox { Content = storyArcView ? "Only missing parts" : reviewNumbers ? "Only blank or invalid numbers" : "Only missing numbers", IsChecked = reviewNumbers ? reviewBlanksOnly : gapMissingOnly };
         toggle.Click += (_, _) => { if (reviewNumbers) reviewBlanksOnly = toggle.IsChecked == true; else gapMissingOnly = toggle.IsChecked == true; RefreshNumberedBooks(); };
         if (!buyingGuideView) controls.Children.Add(toggle);
         if (storyArcView || buyingGuideView)
         {
-            var started = new CheckBox { Content = "Only sets I own in this format", IsChecked = startedArcsOnly };
+            var started = new CheckBox { Content = "Only sets I own in this format (all-arcs view)", IsChecked = startedArcsOnly, IsEnabled = gapArc == 0 }; startedToggle = started;
             started.Click += (_, _) => { startedArcsOnly = started.IsChecked == true; RefreshNumberedBooks(); }; optionParent.Children.Add(started);
         }
         if (reviewNumbers)
@@ -78,7 +86,8 @@ public sealed partial class MainPage
         }
         series.SelectionChanged += (_, _) =>
         {
-            gapSeries = series.SelectedIndex; gapFirst = 1; gapLast = NumberedBooks.SuggestedEnd(store.Books, (TrekSeries)gapSeries);
+            gapSeries = series.SelectedIndex - 1; gapFirst = 1; gapLast = gapSeries < 0 ? 0 : NumberedBooks.SuggestedEnd(store.Books, (TrekSeries)gapSeries);
+            first.IsEnabled = last.IsEnabled = gapSeries >= 0;
             first.Value = gapFirst; last.Value = gapLast == 0 ? double.NaN : gapLast; RefreshNumberedBooks();
         };
         format.SelectionChanged += (_, _) => { gapFormat = format.SelectedIndex; RefreshNumberedBooks(); };
@@ -91,6 +100,8 @@ public sealed partial class MainPage
         RefreshNumberedBooks();
     }
 
+    private TrekSeries? GapSeries => gapSeries < 0 ? null : (TrekSeries)gapSeries;
+    private string? GapArc => gapArc == 0 ? null : StoryArcs.Reference[gapArc - 1].Id;
     private BookFormat? GapFormat => gapFormat <= 1 ? null : (BookFormat)(gapFormat - 2);
     private void RefreshNumberedBooks()
     {
@@ -98,9 +109,10 @@ public sealed partial class MainPage
         gapResults.Children.Clear();
         if (buyingGuideView) { ShowBuyingGuide(); return; }
         if (storyArcView) { ShowArcResults(); return; }
+        if (gapSeries < 0) { gapResults.Children.Add(Text("Choose a main series to review its numbered run. All series is available in Buying guide and Story arcs.")); return; }
         if (reviewNumbers)
         {
-            var books = store.Books.Where(book => book.Series == (TrekSeries)gapSeries && book.Kind == BookKind.Book &&
+            var books = store.Books.Where(book => BookClassification.Matches(book, GapSeries, GapArc) && book.Kind == BookKind.Book &&
                 book.Ownership == OwnershipStatus.Owned && (GapFormat is null || book.Format == GapFormat) &&
                 (gapFormat != 0 || book.Format is BookFormat.Paperback or BookFormat.Hardcover) &&
                 (!reviewBlanksOnly || NumberedBooks.ParseNumber(book.BookNumber) is null) &&
@@ -123,11 +135,12 @@ public sealed partial class MainPage
         {
             gapResults.Children.Add(Text("Choose a whole-number range between 1 and 1000 to see the gaps. Some series have no standard numbered run.")); return;
         }
-        var report = NumberedBooks.Analyze(store.Books, (TrekSeries)gapSeries, GapFormat, gapFirst, gapLast, physicalOnly: gapFormat == 0);
+        var report = NumberedBooks.Analyze(store.Books, (TrekSeries)gapSeries, GapFormat, gapFirst, gapLast, physicalOnly: gapFormat == 0, arcId: GapArc);
         gapResults.Children.Add(Text($"{report.MissingCount} missing · {report.OwnedCount} of {report.Slots.Length} numbers recorded as owned", 20, "#17243B", true));
         if (report.NeedsNumber.Length > 0) gapResults.Children.Add(Text($"{report.NeedsNumber.Length} owned editions have blank or invalid numbers. Review numbering before treating this as a complete shopping list.", 13, "#9B552B"));
         if (report.OutsideRange.Length > 0) gapResults.Children.Add(Text($"{report.OutsideRange.Length} numbered copies are outside this range.", 12));
-        if (report.MissingCount == 0) gapResults.Children.Add(Text("Every number in this range is recorded as owned.", 16, "#147D83", true));
+        if (report.Slots.Length == 0) gapResults.Children.Add(Text("No numbered volumes match this series, arc and range."));
+        else if (report.MissingCount == 0) gapResults.Children.Add(Text("Every matching number in this range is recorded as owned.", 16, "#147D83", true));
         var missing = Text(report.MissingNumbers.Length > 0 ? report.MissingNumbers : "No missing numbers", 15, "#17243B");
         missing.IsTextSelectionEnabled = true; gapResults.Children.Add(Surface(missing, 16));
         var tiles = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, ItemWidth = 136, ItemHeight = 82 };
@@ -144,7 +157,7 @@ public sealed partial class MainPage
         gapResults.Children.Add(tiles);
     }
 
-    private BuyingGuideReport BuildBuyingGuide() => BuyingGuide.Build(store.Books, (TrekSeries)gapSeries, GapFormat, gapFirst, gapLast, gapFormat == 0, startedArcsOnly);
+    private BuyingGuideReport BuildBuyingGuide() => BuyingGuide.Build(store.Books, GapSeries, GapFormat, gapFirst, gapLast, gapFormat == 0, startedArcsOnly, GapArc);
 
     private void ShowBuyingGuide()
     {
@@ -165,16 +178,16 @@ public sealed partial class MainPage
         }
     }
 
-    private StoryArcReport[] ArcReports() => StoryArcs.Reference.Where(arc => arc.Series.Contains((TrekSeries)gapSeries))
-        .Select(arc => StoryArcs.Analyze(store.Books, arc, GapFormat, physicalOnly: gapFormat == 0))
-        .Where(report => !startedArcsOnly || report.OwnedCount > 0 || report.Unmatched.Length > 0).ToArray();
+    private StoryArcReport[] ArcReports() => StoryArcs.Reference.Where(arc => (GapSeries is null || arc.Series.Contains(GapSeries.Value)) && (GapArc is null || arc.Id == GapArc))
+        .Select(arc => StoryArcs.Analyze(store.Books, arc, GapFormat, physicalOnly: gapFormat == 0, series: GapSeries))
+        .Where(report => report.Slots.Length > 0 && (GapArc is not null || !startedArcsOnly || report.OwnedCount > 0 || report.Unmatched.Length > 0)).ToArray();
 
     private void ShowArcResults()
     {
         var reports = ArcReports();
         var missing = reports.Sum(report => report.Slots.Count(slot => slot.Missing));
         gapResults!.Children.Add(Text($"{missing} missing {(missing == 1 ? "part" : "parts")} across {reports.Length} story {(reports.Length == 1 ? "arc" : "arcs")}", 20, "#17243B", true));
-        gapResults.Children.Add(Text("Matches use known ISBNs or exact title variants. Reference coverage currently includes seven sets; unmatched editions are shown for review.", 12));
+        gapResults.Children.Add(Text("Matches use saved arc assignments, known ISBNs or exact title variants. Unmatched editions are shown for review.", 12));
         if (reports.Length == 0) gapResults.Children.Add(Text("No supported sets match these filters. Turn off 'Only sets I own in this format' or choose another series or format."));
         foreach (var report in reports)
         {
@@ -183,7 +196,7 @@ public sealed partial class MainPage
             panel.Children.Add(Text($"{report.OwnedCount} of {report.Slots.Length} parts owned · {report.Slots.Length - report.OwnedCount} missing", 14, "#147077", true));
             foreach (var slot in report.Slots.Where(slot => !gapMissingOnly || slot.Missing))
             {
-                panel.Children.Add(Text($"Part {slot.Part.Number}: {slot.Part.Title}", 16, "#17243B", true));
+                panel.Children.Add(Text($"{StoryArcs.PartLabel(slot.Part)}: {slot.Part.Title}", 16, "#17243B", true));
                 panel.Children.Add(Text(slot.Status + (slot.OtherFormats.Length > 0 ? " · Also owned in " + string.Join(", ", slot.OtherFormats.Select(book => book.Format.DisplayName()).Distinct()) : ""), 12, slot.Missing ? "#9B552B" : "#147077"));
             }
             if (report.OwnedCount == report.Slots.Length) panel.Children.Add(Text("Complete in this format.", 14, "#147077"));

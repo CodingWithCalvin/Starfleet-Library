@@ -8,6 +8,7 @@ using StarfleetLibrary.Core;
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("ISBN checksums and formatting", () => Run(IsbnChecksums)),
+    ("Printable shopping lists preserve filters, edition details and safe HTML", () => Run(ShoppingPrintChecks.Documents)),
     ("Malformed ISBNs never validate", () => Run(InvalidIsbns)),
     ("Equivalent ISBN-10 and ISBN-13 keys", () => Run(IsbnCanonicalization)),
     ("Numbered reference ISBNs and series ranges are consistent", () => Run(NumberingChecks.Reference)),
@@ -18,13 +19,19 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Buying guide respects physical formats and specific edition wishes", () => Run(BuyingGuideChecks.Formats)),
     ("Buying guide handles invalid ranges, unknown titles and comics", () => Run(BuyingGuideChecks.Boundaries)),
     ("Story-arc matching respects exact ISBNs, titles, comics and incomplete records", () => Run(StoryArcChecks.Matching)),
+    ("Dominion War parts recognize imported titles and TNG/DS9 print gaps", () => Run(StoryArcChecks.DominionWar)),
+    ("Cover groups recognize title variants and ISBNs without combining distinct volumes", () => Run(CoverGroupingChecks.Variants)),
+    ("ISBN search distinguishes ebook, print and unknown formats", () => Run(CoverSearchChecks.Formats)),
+    ("New series and story arc classification respect explicit assignments", () => Run(SeriesArcChecks.Classification)),
+    ("Buying guide combines main series, arc and format filters", () => Run(SeriesArcChecks.Shopping)),
+    ("Arc assignments round-trip and legacy backups remain compatible", () => Run(SeriesArcChecks.Persistence)),
     ("Book validation and progress boundaries", () => Run(BookValidation)),
     ("Backup preserves edition and reading metadata", () => Run(BackupRoundTrip)),
     ("Legacy Swift version-1 backup imports", () => Run(LegacySwiftImport)),
     ("Invalid and unsupported backups are rejected", () => Run(InvalidBackups)),
     ("Exact matches include owned and wished equivalent ISBNs", () => Run(ExactMatching)),
     ("Other-edition hints are conservative", () => Run(OtherEditionHints)),
-    ("Cover groups count matching title and format copies without merging records", () => Run(CoverGrouping)),
+    ("Cover groups count each format without merging edition records", () => Run(CoverGrouping)),
     ("Missing repository starts empty", MissingRepository),
     ("Atomic persistence round-trips full catalog", PersistenceRoundTrip),
     ("Rejected writes preserve the active catalog", RejectedSavePreservesCatalog),
@@ -35,6 +42,8 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Cover downloads coalesce and survive offline through disk cache", CoverChecks.Cache),
     ("Missing, invalid, oversized and offline covers fail gracefully", CoverChecks.Failures),
     ("Imported covers work offline and custom URLs override them", CoverChecks.Imported),
+    ("Title search finds edition ISBNs without artwork and distinct cover choices", CoverSearchChecks.EditionsAndCovers),
+    ("Cover search handles exact ISBNs, partial outages, bad responses and cancellation", CoverSearchChecks.IsbnAndFailures),
     ("Comic type and SNW survive backups while legacy entries default to books", () => Run(BookClassification))
 };
 
@@ -224,7 +233,7 @@ static void OtherEditionHints()
     var noIsbn = ebook with { Id = Guid.NewGuid(), Isbn = "", Format = BookFormat.Paperback };
     var exact = candidate with { Id = Guid.NewGuid(), Isbn = "0306406152" };
     var differentAuthor = ebook with { Id = Guid.NewGuid(), Authors = "Another Author" };
-    var differentTitle = ebook with { Id = Guid.NewGuid(), Title = "Q Squared: Part Two" };
+    var differentTitle = ebook with { Id = Guid.NewGuid(), Title = "Q Squared: Part Two", Isbn = "" };
     var missingAuthor = ebook with { Id = Guid.NewGuid(), Authors = "" };
     var matches = CatalogMatcher.PossibleOtherEditions(candidate, new[] { candidate, ebook, noIsbn, exact, differentAuthor, differentTitle, missingAuthor });
     Check.Equal(new[] { ebook.Id, noIsbn.Id }, matches.Select(b => b.Id).ToArray(), sequence: true);
@@ -238,24 +247,27 @@ static void CoverGrouping()
     var second = first with { Id = Guid.NewGuid(), Title = "  q   SQUARED\t", Isbn = "9780804429573", Notes = "Another physical copy", ReadingStatus = ReadingStatus.Unread };
     var ebook = first with { Id = Guid.NewGuid(), Format = BookFormat.Ebook };
     var wished = first with { Id = Guid.NewGuid(), Ownership = OwnershipStatus.Wishlist };
-    var sequel = first with { Id = Guid.NewGuid(), Title = "Q Squared: Part Two" };
+    var sequel = first with { Id = Guid.NewGuid(), Title = "Q Squared: Part Two", Isbn = "" };
     var books = new[] { first, ebook, second, wished, sequel };
     var before = CatalogBackup.Encode(books);
     var groups = CoverGroups.Group(books);
-    Check.Equal(4, groups.Length);
-    Check.Equal(new[] { first.Id, second.Id }, groups[0].Select(book => book.Id).ToArray(), sequence: true);
-    Check.Equal(ebook.Id, groups[1][0].Id);
-    Check.Equal(wished.Id, groups[2][0].Id);
-    Check.Equal(sequel.Id, groups[3][0].Id);
+    Check.Equal(3, groups.Length);
+    Check.Equal(new[] { first.Id, ebook.Id, second.Id }, groups[0].Select(book => book.Id).ToArray(), sequence: true);
+    Check.Equal(wished.Id, groups[1][0].Id);
+    Check.Equal(sequel.Id, groups[2][0].Id);
+    Check.Equal(new[] { "Paperback ×2", "E-book ×1" }, CoverGroups.FormatCounts(groups[0]).Select(count => count.Label).ToArray(), sequence: true);
     Check.Equal(5, groups.Sum(group => group.Length));
     Check.Equal(before, CatalogBackup.Encode(books), sequence: true);
     Check.Equal(1, CoverGroups.Group(books.Where(book => book.Isbn == second.Isbn))[0].Length);
     Check.Equal(1, CoverGroups.Group(new[] { first })[0].Length);
     Check.Equal(0, CoverGroups.Group([]).Length);
-    Check.False(CoverGroups.SameGroup(first, ebook));
+    Check.True(CoverGroups.SameGroup(first, ebook));
+    var printGroup = CoverGroups.Group(books.Where(book => book.Format == BookFormat.Paperback))[0];
+    Check.Equal(new[] { "Paperback ×2" }, CoverGroups.FormatCounts(printGroup).Select(count => count.Label).ToArray(), sequence: true);
+    Check.True(CoverGroups.CopyLabel(ebook, 0).Contains("E-book"));
     Check.False(CoverGroups.SameGroup(first, wished));
     Check.True(CoverGroups.SameGroup(first with { Title = "Café" }, second with { Title = "CAFE\u0301" }));
-    Check.False(CoverGroups.SameGroup(first, second with { Title = "Q-Squared" }));
+    Check.True(CoverGroups.SameGroup(first, second with { Title = "Q-Squared" }));
 }
 
 static async Task MissingRepository()

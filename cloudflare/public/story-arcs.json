@@ -327,7 +327,8 @@
       2,
       3,
       4,
-      7
+      7,
+      9
     ],
     "parts": [
       {
@@ -365,6 +366,449 @@
     "sources": [
       "https://www.simonandschuster.net/books/Star-Trek-Destiny/David-Mack/Star-Trek-The-Next-Generation/9781451657241",
       "https://en.wikipedia.org/wiki/List_of_Star_Trek_novels"
+    ]
+  },
+  {
+    "id": "section-31",
+    "name": "Section 31",
+    "series": [
+      0,
+      1,
+      2,
+      3,
+      7
+    ],
+    "parts": [
+      {
+        "number": 1,
+        "title": "Cloak",
+        "isbns": [
+          "0671774719",
+          "9780743423328"
+        ],
+        "aliases": [],
+        "series": [
+          0,
+          7
+        ],
+        "label": "Novel"
+      },
+      {
+        "number": 2,
+        "title": "Rogue",
+        "isbns": [
+          "0671774778",
+          "9780743423335"
+        ],
+        "aliases": [],
+        "series": [
+          1,
+          7
+        ],
+        "label": "Novel"
+      },
+      {
+        "number": 3,
+        "title": "Shadow",
+        "isbns": [
+          "0671774786",
+          "9780743423359"
+        ],
+        "aliases": [],
+        "series": [
+          3,
+          7
+        ],
+        "label": "Novel"
+      },
+      {
+        "number": 4,
+        "title": "Abyss",
+        "isbns": [
+          "0671774832",
+          "9780743423342"
+        ],
+        "aliases": [],
+        "series": [
+          2,
+          7
+        ],
+        "label": "Novel"
+      },
+      {
+        "number": 5,
+        "title": "Disavowed",
+        "isbns": [
+          "9781476753089",
+          "9781476753133"
+        ],
+        "aliases": [],
+        "series": [
+          2,
+          7
+        ],
+        "label": "Novel"
+      },
+      {
+        "number": 6,
+        "title": "Control",
+        "isbns": [
+          "9781501151705",
+          "9781501151996"
+        ],
+        "aliases": [],
+        "series": [
+          1,
+          2,
+          7
+        ],
+        "label": "Novel"
+      }
+    ],
+    "omnibusTitles": [],
+    "omnibusIsbns": [],
+    "sources": [
+      "https://www.simonandschuster.com/search/books/_/N-/Ntt-section%2B31",
+      "https://en.wikipedia.org/wiki/Star_Trek:_Section_31_(novel_series)",
+      "https://www.simonandschuster.com/books/Section-31-Control/David-Mack/Star-Trek/9781501151705",
+      "https://www.simonandschuster.com/books/Shadow-Section-31/Dean-Wesley-Smith/Star-Trek-Voyager/9780743423359",
+      "https://www.simonandschuster.com/books/Abyss-Section-31/Dean-Weddle/Star-Trek-Deep-Space-Nine/9780743423342"
+    ]
+  },
+  {
+    "id": "typhon-pact",
+    "name": "Typhon Pact",
+    "series": [
+      1,
+      2,
+      7,
+      9
+    ],
+    "parts": [
+      {
+        "number": 1,
+        "title": "Zero Sum Game",
+        "isbns": [
+          "9781439160794"
+        ],
+        "aliases": [],
+        "series": [
+          2,
+          7
+        ],
+        "label": "Book 1"
+      },
+      {
+        "number": 2,
+        "title": "Seize the Fire",
+        "isbns": [
+          "9781439167823"
+        ],
+        "aliases": [],
+        "series": [
+          9,
+          7
+        ],
+        "label": "Book 2"
+      },
+      {
+        "number": 3,
+        "title": "Rough Beasts of Empire",
+        "isbns": [
+          "9781439160817"
+        ],
+        "aliases": [],
+        "series": [
+          2,
+          7
+        ],
+        "label": "Book 3"
+      },
+      {
+        "number": 4,
+        "title": "Paths of Disharmony",
+        "isbns": [
+          "9781439160831"
+        ],
+        "aliases": [],
+        "series": [
+          1,
+          7
+        ],
+        "label": "Book 4"
+      },
+      {
+        "number": 5,
+        "title": "Plagues of Night",
+        "isbns": [
+          "9781451649550"
+        ],
+        "aliases": [],
+        "series": [
+          1,
+          2,
+          7
+        ],
+        "label": "Book 5"
+      },
+      {
+        "number": 6,
+        "title": "Raise the Dawn",
+        "isbns": [
+          "9781451649567"
+        ],
+        "aliases": [],
+        "series": [
+          1,
+          2,
+          7
+        ],
+        "label": "Book 6"
+      },
+      {
+        "number": 7,
+        "title": "Brinkmanship",
+        "isbns": [
+          "9781451687828"
+        ],
+        "aliases": [],
+        "series": [
+          1,
+          2,
+          7
+        ],
+        "label": "Book 7"
+      },
+      {
+        "number": 8,
+        "title": "The Struggle Within",
+        "isbns": [
+          "9781451651423"
+        ],
+        "aliases": [],
+        "series": [
+          1,
+          7
+        ],
+        "label": "Ebook novella",
+        "formats": [
+          2
+        ]
+      }
+    ],
+    "omnibusTitles": [],
+    "omnibusIsbns": [],
+    "sources": [
+      "https://en.wikipedia.org/wiki/Star_Trek:_Typhon_Pact",
+      "https://www.simonandschuster.com/books/Typhon-Pact-Plagues-of-Night/David-R-George-III/Star-Trek/9781501130205",
+      "https://www.simonandschuster.com/books/Typhon-Pact-The-Struggle-Within/Christopher-L-Bennett/Star-Trek/9781451651423"
+    ]
+  },
+  {
+    "id": "the-fall",
+    "name": "The Fall",
+    "series": [
+      1,
+      2,
+      7,
+      9
+    ],
+    "parts": [
+      {
+        "number": 1,
+        "title": "Revelation and Dust",
+        "isbns": [
+          "9781476722177",
+          "9781476722306"
+        ],
+        "aliases": [],
+        "series": [
+          2,
+          7
+        ]
+      },
+      {
+        "number": 2,
+        "title": "The Crimson Shadow",
+        "isbns": [
+          "9781476722207"
+        ],
+        "aliases": [],
+        "series": [
+          1,
+          2,
+          7
+        ]
+      },
+      {
+        "number": 3,
+        "title": "A Ceremony of Losses",
+        "isbns": [
+          "9781476722245"
+        ],
+        "aliases": [],
+        "series": [
+          2,
+          7
+        ]
+      },
+      {
+        "number": 4,
+        "title": "The Poisoned Chalice",
+        "isbns": [
+          "9781476722221"
+        ],
+        "aliases": [],
+        "series": [
+          9,
+          7
+        ]
+      },
+      {
+        "number": 5,
+        "title": "Peaceable Kingdoms",
+        "isbns": [
+          "9781476718996"
+        ],
+        "aliases": [],
+        "series": [
+          1,
+          7
+        ]
+      }
+    ],
+    "omnibusTitles": [],
+    "omnibusIsbns": [],
+    "sources": [
+      "https://en.wikipedia.org/wiki/List_of_Star_Trek_novels#The_Fall_(2013)",
+      "https://www.simonandschuster.com/books/The-Fall-Revelation-and-Dust/David-R-George-III/Star-Trek/9781476722177"
+    ]
+  },
+  {
+    "id": "coda",
+    "name": "Coda",
+    "series": [
+      1,
+      2,
+      3,
+      7,
+      9
+    ],
+    "parts": [
+      {
+        "number": 1,
+        "title": "Moments Asunder",
+        "isbns": [
+          "9781982158521"
+        ],
+        "aliases": []
+      },
+      {
+        "number": 2,
+        "title": "The Ashes of Tomorrow",
+        "isbns": [
+          "9781982158545"
+        ],
+        "aliases": []
+      },
+      {
+        "number": 3,
+        "title": "Oblivion's Gate",
+        "isbns": [
+          "9781982159672"
+        ],
+        "aliases": []
+      }
+    ],
+    "omnibusTitles": [],
+    "omnibusIsbns": [],
+    "sources": [
+      "https://en.wikipedia.org/wiki/List_of_Star_Trek_novels#Coda_(2021)"
+    ]
+  },
+  {
+    "id": "dominion-war",
+    "name": "The Dominion War",
+    "series": [
+      1,
+      2,
+      7
+    ],
+    "parts": [
+      {
+        "number": 1,
+        "title": "Behind Enemy Lines",
+        "isbns": [
+          "067102499X",
+          "9780671041045"
+        ],
+        "aliases": [
+          "The Dominion War: Book 1",
+          "The Dominion War: Book One"
+        ],
+        "series": [
+          1,
+          7
+        ]
+      },
+      {
+        "number": 2,
+        "title": "Call to Arms",
+        "isbns": [
+          "0671024973",
+          "9780671041052"
+        ],
+        "aliases": [
+          "The Dominion War: Book 2",
+          "The Dominion War: Book Two",
+          "The Dominion Wars: Call to Action"
+        ],
+        "series": [
+          2,
+          7
+        ]
+      },
+      {
+        "number": 3,
+        "title": "Tunnel Through the Stars",
+        "isbns": [
+          "0671025007",
+          "9780671041069"
+        ],
+        "aliases": [
+          "The Dominion War: Book 3",
+          "The Dominion War: Book Three"
+        ],
+        "series": [
+          1,
+          7
+        ]
+      },
+      {
+        "number": 4,
+        "title": "Sacrifice of Angels",
+        "isbns": [
+          "0671024981",
+          "9780671041076"
+        ],
+        "aliases": [
+          "The Dominion War: Book 4",
+          "The Dominion War: Book Four"
+        ],
+        "series": [
+          2,
+          7
+        ]
+      }
+    ],
+    "omnibusTitles": [],
+    "omnibusIsbns": [],
+    "sources": [
+      "https://en.wikipedia.org/wiki/List_of_Star_Trek_novels#Dominion_War_(1998)",
+      "https://www.simonandschuster.com/books/The-Dominion-War-Book-1/John-Vornholt/Star-Trek-The-Next-Generation/9780671041045",
+      "https://www.simonandschuster.com/books/The-Dominion-War-Book-2/Diane-Carey/Star-Trek-The-Next-Generation/9780671041052",
+      "https://www.simonandschuster.com/books/The-Dominion-War-Book-3/Esther-Friesner/Star-Trek-The-Next-Generation/9780671041069",
+      "https://www.simonandschuster.com/books/Star-Trek-The-Dominion-War-Book-4/Diane-Carey/Star-Trek-The-Next-Generation/9780671041076"
     ]
   }
 ]

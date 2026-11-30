@@ -108,7 +108,7 @@ public sealed class ISBNLookup(HttpClient client)
         if (title.Contains("picard")) return TrekSeries.Picard;
         if (title.Contains("enterprise")) return TrekSeries.Enterprise;
         if (title.Contains("original series")) return TrekSeries.OriginalSeries;
-        return TrekSeries.Other;
+        return BookClassification.MainSeries(new Book { Title = value });
     }
 }
 

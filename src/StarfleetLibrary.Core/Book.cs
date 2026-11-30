@@ -2,7 +2,8 @@ using System.Text.Json.Serialization;
 
 namespace StarfleetLibrary.Core;
 
-public enum TrekSeries { OriginalSeries, NextGeneration, DeepSpaceNine, Voyager, Enterprise, Discovery, Picard, Other, StrangeNewWorlds }
+// Append values: numeric identities are shared with existing synced catalogs and the reader.
+public enum TrekSeries { OriginalSeries, NextGeneration, DeepSpaceNine, Voyager, Enterprise, Discovery, Picard, Other, StrangeNewWorlds, Titan, NewFrontier, Vanguard, Seekers, CorpsOfEngineers, TemporalInvestigations, LowerDecks, Prodigy, AnimatedSeries }
 public enum BookKind { Book, Comic }
 public enum BookFormat { Paperback, Hardcover, Ebook, Audiobook }
 public enum OwnershipStatus { Owned, Wishlist }
@@ -32,6 +33,10 @@ public sealed record Book
     [JsonRequired] public DateTimeOffset AddedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? FinishedAt { get; set; }
     public string? CoverUrl { get; set; }
+    // Empty uses reference matching; "none" explicitly excludes inferred arc membership.
+    public string StoryArcId { get; set; } = string.Empty;
+    // Null means unknown/inferred; zero is a complete-arc omnibus. This is not BookNumber.
+    public int? StoryArcPart { get; set; }
 
     [JsonIgnore]
     public double Progress => ReadingStatus == global::StarfleetLibrary.Core.ReadingStatus.Finished ? 1 :
@@ -47,6 +52,9 @@ public sealed record Book
                 PublicationYear is null || Edition is null || Notes is null)
                 return "Text fields cannot be null.";
             if (string.IsNullOrWhiteSpace(Title)) return "Enter a book title.";
+            if (StoryArcId is null || StoryArcId.Length > 100 || StoryArcId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')) return "Choose a valid story arc.";
+            if (StoryArcPart is < 0 or > 1000 || StoryArcPart is not null && (StoryArcId.Length == 0 || StoryArcId == "none")) return "Choose a story arc before setting its part.";
+            if (StoryArcPart is > 0 && StoryArcs.Reference.FirstOrDefault(a => a.Id == StoryArcId) is { } arc && !arc.Parts.Any(p => p.Number == StoryArcPart)) return "Choose a part from this story arc.";
             if (!Enum.IsDefined(Series) || !Enum.IsDefined(Format) || !Enum.IsDefined(Kind) || !Enum.IsDefined(Ownership) || !Enum.IsDefined(ReadingStatus))
                 return "Choose a recognized series, format, ownership, and reading status.";
             if (PageCount < 0 || CurrentPage < 0) return "Page numbers cannot be negative.";
@@ -74,6 +82,9 @@ public static class BookLabels
         TrekSeries.Discovery => "Discovery",
         TrekSeries.Picard => "Picard",
         TrekSeries.StrangeNewWorlds => "Strange New Worlds",
+        TrekSeries.Titan => "Titan", TrekSeries.NewFrontier => "New Frontier", TrekSeries.Vanguard => "Vanguard", TrekSeries.Seekers => "Seekers",
+        TrekSeries.CorpsOfEngineers => "Starfleet Corps of Engineers", TrekSeries.TemporalInvestigations => "Department of Temporal Investigations",
+        TrekSeries.LowerDecks => "Lower Decks", TrekSeries.Prodigy => "Prodigy", TrekSeries.AnimatedSeries => "The Animated Series",
         _ => "Other / Crossover"
     };
 
@@ -82,14 +93,16 @@ public static class BookLabels
         TrekSeries.OriginalSeries => "TOS", TrekSeries.NextGeneration => "TNG",
         TrekSeries.DeepSpaceNine => "DS9", TrekSeries.Voyager => "VOY",
         TrekSeries.Enterprise => "ENT", TrekSeries.Discovery => "DIS",
-        TrekSeries.Picard => "PIC", TrekSeries.StrangeNewWorlds => "SNW", _ => "OTHER"
+        TrekSeries.Picard => "PIC", TrekSeries.StrangeNewWorlds => "SNW", TrekSeries.Titan => "TITAN", TrekSeries.NewFrontier => "NF",
+        TrekSeries.Vanguard => "VAN", TrekSeries.Seekers => "SEEK", TrekSeries.CorpsOfEngineers => "SCE", TrekSeries.TemporalInvestigations => "DTI",
+        TrekSeries.LowerDecks => "LD", TrekSeries.Prodigy => "PRO", TrekSeries.AnimatedSeries => "TAS", _ => "OTHER"
     };
 
     public static string DisplayName(this BookKind value) => value == BookKind.Comic ? "Comic" : "Book";
 
     public static string CatalogLabel(this Book book) => book.Kind == BookKind.Comic
-        ? book.Series == TrekSeries.Other ? "COMIC" : $"COMIC · {book.Series.ShortName()}"
-        : book.Series.ShortName();
+        ? BookClassification.MainSeries(book) == TrekSeries.Other ? "COMIC" : $"COMIC · {BookClassification.MainSeries(book).ShortName()}"
+        : BookClassification.MainSeries(book).ShortName();
 
     public static string DisplayName(this BookFormat value) => value switch
     {

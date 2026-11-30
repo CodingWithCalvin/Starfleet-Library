@@ -25,7 +25,7 @@ if(args.Length==2 && args[0]=="--browser-fixture")
 
 var settings=new PrivateSyncSettings("https://vault.example/",Guid.NewGuid(),Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
 var server=new VaultServer();using var desktop=settings.CreateClient(server);using var phone=settings.CreateClient(server);
-var book=new Book { Title="A private Star Trek title",Notes="These notes must never reach the service in plaintext" };
+var book=new Book { Title="A private Star Trek title",Series=TrekSeries.Titan,StoryArcId="destiny",StoryArcPart=3,Notes="These notes must never reach the service in plaintext" };
 var pc=await new SyncClient(desktop).SynchronizeAsync([book],[]);
 var firstEntry=server.Entries[book.Id];
 Check(pc.Books.Single()==book,"Encrypted upload returns the original edition");
@@ -61,6 +61,7 @@ var publicSync=new SyncClient(publicClient);
 await publicSync.UploadCoverAsync(hash,image);
 var publicResult=await publicSync.SynchronizeAsync([book],[],new Dictionary<Guid,string>{{book.Id,hash}});
 Check(publicServer.PublicEntries.Count==1 && publicServer.PublicEntries[book.Id].Book!.Title==book.Title,"Public mode publishes book metadata after authenticated sync");
+Check(publicServer.PublicEntries[book.Id].Book!.Series==TrekSeries.Titan && publicServer.PublicEntries[book.Id].Book!.StoryArcId=="destiny" && publicServer.PublicEntries[book.Id].Book!.StoryArcPart==3,"Public projection preserves the main series and story arc assignment");
 Check(publicServer.PublicCovers[hash].SequenceEqual(image),"Public mode publishes a separate plaintext cover copy");
 Check(!publicServer.LastPublicBody.Contains(book.Notes) && !publicServer.LastPublicBody.Contains("readingStatus") && !publicServer.LastPublicBody.Contains("rating") && !publicServer.LastPublicBody.Contains(settings.EncryptionKey),"Public projection excludes notes, reading history, ratings and keys");
 await publicSync.SynchronizeAsync([],publicResult.Baseline);

@@ -10,11 +10,11 @@ namespace StarfleetLibrary.Sync;
 // Explicit projection: never add notes, reading history, ratings, local paths or keys here.
 public sealed record PublicBook(Guid Id, string Title, string Authors, TrekSeries Series,
     string BookNumber, string Isbn, string Publisher, string PublicationYear, string Edition,
-    BookFormat Format, BookKind Kind, OwnershipStatus Ownership, int PageCount)
+    BookFormat Format, BookKind Kind, OwnershipStatus Ownership, int PageCount, string StoryArcId = "", int? StoryArcPart = null)
 {
     public static PublicBook From(Book book) => new(book.Id, book.Title, book.Authors, book.Series,
         book.BookNumber, book.Isbn, book.Publisher, book.PublicationYear, book.Edition,
-        book.Format, book.Kind, book.Ownership, book.PageCount);
+        book.Format, book.Kind, book.Ownership, book.PageCount, book.StoryArcId, book.StoryArcPart);
 }
 public sealed record PublicEdition(Guid Id, long Revision, PublicBook? Book, string? Cover);
 public sealed record PublicRevision(Guid Id, long Revision);

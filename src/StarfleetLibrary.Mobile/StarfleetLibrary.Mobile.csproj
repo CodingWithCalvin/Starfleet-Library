@@ -42,5 +42,9 @@
     <ProjectReference Include="..\StarfleetLibrary.Core\StarfleetLibrary.Core.csproj" />
     <ProjectReference Include="..\StarfleetLibrary.Sync\StarfleetLibrary.Sync.csproj" />
     <Compile Include="..\StarfleetLibrary.Uno\Services\ISBNLookup.cs" Link="ISBNLookup.cs" />
+    <Compile Include="..\StarfleetLibrary.Uno\Controls\EditionSearchPanel.cs" Link="Controls\EditionSearchPanel.cs" />
+    <Compile Include="..\StarfleetLibrary.Uno\Controls\StoryArcEditor.cs" Link="Controls\StoryArcEditor.cs" />
+    <Compile Include="..\StarfleetLibrary.Uno\Controls\CoverFormatBadge.cs" Link="Controls\CoverFormatBadge.cs" />
+    <Compile Include="..\StarfleetLibrary.Uno\Controls\ShoppingPrinter.cs" Link="Controls\ShoppingPrinter.cs" />
   </ItemGroup>
 </Project>

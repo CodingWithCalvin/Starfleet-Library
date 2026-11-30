@@ -24,9 +24,10 @@ public sealed partial class MainPage
         title.Children.Add(Text(book.CatalogLabel(), 12, "#147D83", true));
         title.Children.Add(Text(book.Title, 26, "#17243B", true));
         title.Children.Add(Text(book.Authors, 16));
+        if (StoryArcs.Label(book) is { Length: > 0 } arcLabel) title.Children.Add(Text(arcLabel, 13, "#147D83"));
         title.Children.Add(Text(Row(book).EditionLine, 13));
         title.Children.Add(Text($"{book.Ownership.DisplayName()}  ·  {book.ReadingStatus.DisplayName()}", 13, "#147D83"));
-        var copies = store.Books.Where(copy => CoverGroups.SameGroup(book, copy)).OrderBy(copy => copy.AddedAt).ThenBy(copy => copy.Id).ToArray();
+        var copies = CoverGroups.CopiesOf(book, store.Books).OrderBy(copy => copy.AddedAt).ThenBy(copy => copy.Id).ToArray();
         if (copies.Length > 1)
         {
             var copyPicker = new ComboBox
@@ -43,6 +44,18 @@ public sealed partial class MainPage
         var edit = ActionButton("Edit details", async (_, _) => await EditBookAsync(book, false), true);
         edit.IsEnabled = !store.IsReadOnly;
         title.Children.Add(edit);
+        var findCover = ActionButton("Find a cover", async (_, _) =>
+        {
+            var url = await Controls.CoverSearchDialog.ChooseAsync(XamlRoot, http, covers, book);
+            if (url is null) return;
+            try
+            {
+                var updated = book with { CoverUrl = url };
+                await store.SaveAsync(updated, book); rows.Remove(book.Id); ShowDetail(updated); ShowNotice("Cover updated. It will sync with your library.");
+            }
+            catch (Exception ex) { ShowNotice(ex.Message, true); }
+        });
+        findCover.IsEnabled = !store.IsReadOnly; title.Children.Add(findCover);
         Grid.SetColumn(title, 1); hero.Children.Add(title);
         stack.Children.Add(Surface(hero));
 
@@ -70,7 +83,7 @@ public sealed partial class MainPage
 
         var edition = new StackPanel { Spacing = 12 };
         edition.Children.Add(Text("About this edition", 20, "#17243B", true));
-        foreach (var pair in new[] { ("Series", book.Series.DisplayName()), ("Type", book.Kind == BookKind.Comic ? "COMIC" : "Book"), ("Book number", book.BookNumber), ("ISBN", book.Isbn), ("Publisher", book.Publisher), ("Year", book.PublicationYear), ("Edition", book.Edition), ("Added", book.AddedAt.LocalDateTime.ToString("MMMM d, yyyy")) })
+        foreach (var pair in new[] { ("Main series", BookClassification.MainSeries(book).DisplayName()), ("Type", book.Kind == BookKind.Comic ? "COMIC" : "Book"), ("Book number", book.BookNumber), ("ISBN", book.Isbn), ("Publisher", book.Publisher), ("Year", book.PublicationYear), ("Edition", book.Edition), ("Added", book.AddedAt.LocalDateTime.ToString("MMMM d, yyyy")) })
             if (!string.IsNullOrWhiteSpace(pair.Item2))
             {
                 var line = new Grid { ColumnSpacing = 16 };

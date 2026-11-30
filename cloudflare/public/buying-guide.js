@@ -1,7 +1,6 @@
-import {parseBookNumber, seriesCodes, formats} from './catalog.js';
-import {arcIsbnKey, arcMatches, isArcOmnibus, storyArcReport} from './story-arcs.js';
-const titleKey = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-  .replace(/^(?:star trek\s+)?(?:(?:the\s+)?(?:next generation|original series)|deep space (?:nine|9)|voyager|enterprise)\s+/, '').replace(/^star trek\s+/, '').replace(/^the\s+/, '');
+import {parseBookNumber, seriesCodes, formats, mainSeries, suggestedNumberEnd} from './catalog.js';
+import {arcIsbnKey, arcMatches, isArcOmnibus, storyArcReport, inArc} from './story-arcs.js';
+import {titleKey} from './cover-groups.js';
 export function parseNumberedReference(tsv) {
   return tsv.trim().split(/\r?\n/).map(line => {
     const [series, number, title, isbn] = line.split('\t');
@@ -9,8 +8,8 @@ export function parseNumberedReference(tsv) {
     return {series:Number(series), number:Number(number), title, isbn:arcIsbnKey(isbn)};
   });
 }
-export function buyingGuide(entries, novels, arcs, series, format, first, last, physicalOnly = false, startedArcsOnly = true) {
-  const books = entries.map(entry => entry.book);
+export function buyingGuide(entries, novels, arcs, series, format, first, last, physicalOnly = false, startedArcsOnly = true, arcId = '') {
+  const books = entries.map(entry => ({...entry.book, series:mainSeries(entry.book)}));
   const inFormat = b => (format == null || b.format === format) && (!physicalOnly || b.format === 0 || b.format === 1);
   const findIsbn = isbn => { const key = arcIsbnKey(isbn); return key ? novels.find(n => n.isbn === key) : undefined; };
   const identifyNumber = book => {
@@ -47,33 +46,42 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     if (old) { if (!old.onWishlist) old.title = title; old.reasons = [...new Set([...old.reasons, reason])]; old.formats = [...new Set([...old.formats, formatLabel])]; old.onWishlist ||= onWishlist; old.isbn ||= isbn; }
     else items.set(key, {key, title, isbn, reasons:[reason], formats:[formatLabel], onWishlist});
   };
-  for (const book of books.filter(b => b.series === series && b.ownership === 1 && inFormat(b))) {
+  for (const book of books.filter(b => (series == null || b.series === series) && (!arcId || inArc(arcs, b, arcId)) && b.ownership === 1 && inFormat(b))) {
     const key = keyOf(book);
     if (owned.some(b => b.format === book.format && keyOf(b) === key)) continue;
     const number = identifyNumber(book);
     add(key, book.title, arcIsbnKey(book.isbn) ?? '', book.kind === 1 ? 'Wishlist · COMIC' : 'Wishlist', formats[book.format], true);
     if (number) add(key, book.title, number.isbn, `${seriesCodes[number.series]} #${number.number}`, formats[book.format]);
   }
-  if (Number.isInteger(first) && Number.isInteger(last) && first >= 1 && last >= first && last <= 1000) {
-    for (let number = first; number <= last; number++) {
-      const key = `number:${series}:${number}`;
-      if (covered.has(key)) continue;
-      const novel = novels.find(n => n.series === series && n.number === number);
-      add(key, novel?.title ?? `${seriesCodes[series]} #${number} (title unknown)`, novel?.isbn ?? '', `${seriesCodes[series]} #${number}`, selectedFormat);
+  const numberedSeries = series == null ? [...new Set(owned.filter(inFormat).map(identifyNumber).filter(Boolean).map(n => n.series))] : [series];
+  for (const selectedSeries of numberedSeries) {
+    const start = series == null ? 1 : first, end = series == null ? suggestedNumberEnd(entries, selectedSeries) : last;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > 1000) {
+      if (!arcId) warnings.push('Numbered gaps omitted: choose a valid first and last number. Some series have no standard numbered run.');
+      continue;
     }
-  } else warnings.push('Numbered gaps omitted: choose a valid first and last number. Some series have no standard numbered run.');
-  for (const arc of arcs.filter(a => a.series.includes(series))) {
-    const report = storyArcReport(entries, arcs, arc, format, physicalOnly);
-    if (startedArcsOnly && !report.ownedCount && !report.unmatched.length) continue;
+    for (let number = start; number <= end; number++) {
+      const key = `number:${selectedSeries}:${number}`;
+      if (covered.has(key)) continue;
+      const novel = novels.find(n => n.series === selectedSeries && n.number === number);
+      if (arcId && (!novel || !inArc(arcs, {...novel, kind:0}, arcId))) continue;
+      add(key, novel?.title ?? `${seriesCodes[selectedSeries]} #${number} (title unknown)`, novel?.isbn ?? '', `${seriesCodes[selectedSeries]} #${number}`, selectedFormat);
+    }
+  }
+  for (const arc of arcs.filter(a => (series == null || a.series.includes(series)) && (!arcId || a.id === arcId))) {
+    const report = storyArcReport(entries, arcs, arc, format, physicalOnly, series);
+    if (!arcId && startedArcsOnly && !report.ownedCount && !report.unmatched.length) continue;
     for (const slot of report.slots.filter(s => s.missing)) {
       const isbn = slot.part.isbns.map(arcIsbnKey).find(Boolean) ?? '';
-      const key = identity({title:slot.part.title, isbn, series});
+      const candidate = {title:slot.part.title, isbn, series:series ?? (slot.part.series ?? arc.series)[0], storyArcId:arc.id, storyArcPart:slot.part.number};
+      const key = identity(candidate);
       if (owned.some(b => inFormat(b) && keyOf(b) === key)) continue;
-      add(key, slot.part.title, isbn, `${arc.name} ${slot.part.number}/${arc.parts.length}`, selectedFormat);
+      add(key, slot.part.title, isbn, slot.part.label ? `${arc.name} · ${slot.part.label}` : `${arc.name} ${slot.part.number}/${arc.parts.length}`, selectedFormat);
+      const number = identifyNumber(candidate); if (number) add(key, slot.part.title, isbn, `${seriesCodes[number.series]} #${number.number}`, selectedFormat);
     }
     if (report.unmatched.length) warnings.push(`${arc.name}: review ${report.unmatched.length} unmatched owned titles.`);
   }
-  const uncertain = owned.filter(b => b.series === series && (b.kind ?? 0) === 0 && inFormat(b) && !identifyNumber(b)).length;
+  const uncertain = arcId ? 0 : owned.filter(b => (series == null || b.series === series) && (b.kind ?? 0) === 0 && inFormat(b) && !identifyNumber(b)).length;
   if (uncertain) warnings.push(`${uncertain} owned editions have no recognized series number. Review numbering; some may be unnumbered releases.`);
   for (const item of items.values()) if (item.formats.length > 1 && item.onWishlist && ['Print', 'Any format'].includes(selectedFormat)) item.formats = item.formats.filter(f => f !== selectedFormat);
   return {items:[...items.values()].sort((a,b) => Number(b.onWishlist) - Number(a.onWishlist) || a.title.localeCompare(b.title)), warnings};

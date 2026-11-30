@@ -23,7 +23,8 @@ phone=await client.SynchronizeAsync(phone.Books,phone.Baseline);Check(phone.Book
 var lostAck=await client.SynchronizeAsync([other with { Notes="New note" }],phone.Baseline);
 var retry=await client.SynchronizeAsync(lostAck.Books,phone.Baseline);Check(retry.Conflicts.Length==0 && retry.Baseline.Single(b=>b.Id==other.Id).Revision==lostAck.Baseline.Single(b=>b.Id==other.Id).Revision,"Retry after lost acknowledgement is idempotent");
 server.Entries.Clear();try{await client.SynchronizeAsync(retry.Books,retry.Baseline);throw new Exception("Expected reset detection");}catch(InvalidDataException){Console.WriteLine("PASS server reset does not erase local books");}
-Console.WriteLine("11 sync checks passed.");
+await SelectedCoverChecks.Run();
+Console.WriteLine("11 catalog sync checks and selected-cover sync checks passed.");
 static void Check(bool condition,string name){if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);}
 
 sealed class FakeServer:HttpMessageHandler

@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Sync;
 using StarfleetLibrary.Uno.Services;
+using StarfleetLibrary.Controls;
 
 namespace StarfleetLibrary.Mobile;
 
@@ -11,10 +12,11 @@ public sealed partial class MainPage : Page
 {
     private readonly MobileStore store;
     private readonly HttpClient http;
+    private readonly CoverImageCache coverCache;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(45) };
     private OwnershipStatus shelf;
     private string query = "";
-    private int type = 1, format;
+    private int type = 1, format, shelfSeries, shelfArc;
     private bool covers, syncing, editing, detail;
     private ListViewBase? list;
     private TextBlock? count;
@@ -25,6 +27,7 @@ public sealed partial class MainPage : Page
         InitializeComponent();
         store = new();
         http = new() { Timeout = TimeSpan.FromSeconds(25) };
+        coverCache = new(http, store.CoverCacheDirectory);
         Loaded += async (_,_) =>
         {
             ShowShelf();
@@ -46,7 +49,7 @@ public sealed partial class MainPage : Page
             var settings=await Services.PrivateConnection.ReadAsync();
             if(settings is null){SyncStatus.Content="Pair your private library · Tap to connect";return;}
             using var privateHttp=settings.CreateClient();
-            await store.SyncAsync(privateHttp);
+            await store.SyncAsync(privateHttp, coverCache);
             SyncStatus.Content = store.Conflicts.Length > 0 ? $"{store.Conflicts.Length} changes need review · Tap here" : $"Synced {DateTime.Now:t} · Catalog saved here";
             if (!editing && !detail && !scanning) { if (numbering) RefreshNumbering(); else Refresh(); }
         }
@@ -88,6 +91,7 @@ public sealed partial class MainPage : Page
         search.TextChanged+=(_,_)=>{query=search.Text;Refresh();};controls.Children.Add(search);
         controls.Children.Add(Btn("Scan ISBN / barcode",ScanClicked));
         controls.Children.Add(Btn("Buying guide / missing books",(_,_)=>ShowNumbering()));
+        if (shelf == OwnershipStatus.Wishlist) controls.Children.Add(Btn("Print wishlist", async (_, _) => await PrintShoppingAsync(() => ShoppingPrint.Wishlist(printableWishlist, WishlistPrintScope))));
         var filters=new Grid { ColumnSpacing=8 };
         filters.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});filters.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});filters.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         var types=Pick(["All types","Books","Comics"],type);AutomationProperties.SetName(types,"Book or comic filter");
@@ -95,6 +99,15 @@ public sealed partial class MainPage : Page
         var formats=Pick(["All formats","Paperback","Hardcover","E-book","Audiobook"],format);AutomationProperties.SetName(formats,"Format filter");
         formats.SelectionChanged+=(_,_)=>{format=formats.SelectedIndex;Refresh();};Grid.SetColumn(formats,1);filters.Children.Add(formats);
         var layout=Btn(covers ? "List" : "Covers",(_,_)=>{covers=!covers;ShowShelf();});Grid.SetColumn(layout,2);filters.Children.Add(layout);controls.Children.Add(filters);
+        var classifications = new StackPanel { Spacing = 10 };
+        var seriesPicker = Pick(new[] { "All series" }.Concat(Enum.GetValues<TrekSeries>().Select(s => s.DisplayName())).ToArray(), shelfSeries);
+        Label(classifications, "Main series", seriesPicker);
+        var arcPicker = Pick(new[] { "All story arcs" }.Concat(StoryArcs.Reference.Select(a => a.Name)).ToArray(), shelfArc);
+        Label(classifications, "Story arc / collection", arcPicker);
+        seriesPicker.SelectionChanged += (_, _) => { shelfSeries = seriesPicker.SelectedIndex; Refresh(); };
+        arcPicker.SelectionChanged += (_, _) => { shelfArc = arcPicker.SelectedIndex; Refresh(); };
+        classifications.Children.Add(Btn("Reset series and arc filters", (_, _) => { seriesPicker.SelectedIndex = arcPicker.SelectedIndex = 0; }));
+        controls.Children.Add(new Expander { Header = "Series & story arc filters", Content = classifications, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         count=Txt("",12,"#596A7C");controls.Children.Add(count);Body.Children.Add(controls);
         var content=new Grid();Grid.SetRow(content,1);Body.Children.Add(content);
         list=covers ? new GridView() : new ListView();
@@ -115,14 +128,16 @@ public sealed partial class MainPage : Page
         if (list is null || editing || detail || numbering) return;
         var books=store.Books.Where(b=>b.Ownership==shelf).Where(b=>type==0 || b.Kind==(type==1 ? BookKind.Book : BookKind.Comic))
             .Where(b=>format==0 || (int)b.Format==format-1)
-            .Where(b=>query.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(term=>$"{b.Title} {b.Authors} {b.Isbn} {b.Series.DisplayName()} {b.CatalogLabel()}".Contains(term,StringComparison.OrdinalIgnoreCase)))
+            .Where(b => BookClassification.Matches(b, shelfSeries == 0 ? null : (TrekSeries)(shelfSeries - 1), shelfArc == 0 ? null : StoryArcs.Reference[shelfArc - 1].Id))
+            .Where(b=>query.Split(' ',StringSplitOptions.RemoveEmptyEntries).All(term=>$"{b.Title} {b.Authors} {b.Isbn} {BookClassification.MainSeries(b).DisplayName()} {b.CatalogLabel()} {StoryArcs.Label(b)}".Contains(term,StringComparison.OrdinalIgnoreCase)))
             .OrderBy(b=>b.Title,StringComparer.OrdinalIgnoreCase).ThenBy(b=>b.Format).ToArray();
         var groups=covers ? CoverGroups.Group(books) : books.Select(book=>new[]{book}).ToArray();
-        list.ItemsSource=groups.Select(group=>new MobileRow(group[0],group.Select(CoverUrl).FirstOrDefault(url=>url is not null),group.Length)).ToArray();
+        printableWishlist = books;
+        list.ItemsSource=groups.Select(group=>new MobileRow(group[0],group.Select(CoverUrl).FirstOrDefault(url=>url is not null),group)).ToArray();
         count!.Text=(covers ? $"{groups.Length} {(groups.Length==1 ? "cover" : "covers")} · {books.Length} {(books.Length==1 ? "copy" : "copies")}" : $"{books.Length} {(books.Length==1 ? "edition" : "editions")}") + $" · {(shelf==OwnershipStatus.Owned ? "on your shelves" : "to look out for")}";
-        empty!.Text=books.Length==0 ? query.Length>0 || format>0 ? "No matching editions.\nTry another search or filter." : shelf==OwnershipStatus.Wishlist ? "Your next adventure starts here.\nTap + Add to save a book for later." : store.LastSync is null ? "Your library will appear after the first sync." : "No editions in this view.\nTap + Add or change the filters." : "";
+        empty!.Text=books.Length==0 ? query.Length>0 || format>0 || shelfSeries>0 || shelfArc>0 ? "No matching editions.\nTry another search or filter." : shelf==OwnershipStatus.Wishlist ? "Your next adventure starts here.\nTap + Add to save a book for later." : store.LastSync is null ? "Your library will appear after the first sync." : "No editions in this view.\nTap + Add or change the filters." : "";
     }
-    private string? CoverUrl(Book book) => store.CoverFile(book.Id);
+    private string? CoverUrl(Book book) => coverCache.CachedUrl(book.CoverUrl) is { } path ? new Uri(path).AbsoluteUri : store.CoverFile(book.Id);
     private void ShowDetail(Book stale)
     {
         var book=store.Books.FirstOrDefault(x=>x.Id==stale.Id) ?? stale;
@@ -132,8 +147,9 @@ public sealed partial class MainPage : Page
         var image=new Image { Height=240,Stretch=Stretch.Uniform,HorizontalAlignment=HorizontalAlignment.Center };
         if (CoverUrl(book) is { } cover) image.Source=new BitmapImage(new Uri(cover));panel.Children.Add(image);
         panel.Children.Add(Txt(book.CatalogLabel()+(book.BookNumber.Length>0 ? " · #"+book.BookNumber.TrimStart('#') : ""),12,"#147077",true));panel.Children.Add(Txt(book.Title,26,"#17243B",true));panel.Children.Add(Txt(book.Authors,16));
+        if (StoryArcs.Label(book) is { Length: > 0 } arcLabel) panel.Children.Add(Txt(arcLabel,13,"#147077"));
         panel.Children.Add(Txt($"{book.Format.DisplayName()} · {book.Ownership.DisplayName()}",16,"#147077",true));
-        var copies=store.Books.Where(copy=>CoverGroups.SameGroup(book,copy)).OrderBy(copy=>copy.AddedAt).ThenBy(copy=>copy.Id).ToArray();
+        var copies=CoverGroups.CopiesOf(book,store.Books).OrderBy(copy=>copy.AddedAt).ThenBy(copy=>copy.Id).ToArray();
         if(copies.Length>1)
         {
             var picker=Pick(copies.Select(CoverGroups.CopyLabel).ToArray(),Array.FindIndex(copies,copy=>copy.Id==book.Id));
@@ -143,6 +159,12 @@ public sealed partial class MainPage : Page
         }
         if (book.Ownership==OwnershipStatus.Wishlist) panel.Children.Add(Btn("I bought this · Move to Collection",async (_,_)=>{if(await Save(book with { Ownership=OwnershipStatus.Owned },book)){shelf=OwnershipStatus.Owned;ShowDetail(book with { Ownership=OwnershipStatus.Owned });}},true));
         panel.Children.Add(Btn("Edit edition",(_,_)=>ShowEditor(book,false)));
+        panel.Children.Add(Btn("Find a cover",async (_,_)=>
+        {
+            if (XamlRoot is not { } root) return;
+            var url = await CoverSearchDialog.ChooseAsync(root, http, coverCache, book);
+            if (url is not null && await Save(book with { CoverUrl = url }, book)) ShowDetail(book with { CoverUrl = url });
+        }));
         panel.Children.Add(Txt(string.Join("\n",new[]{book.Isbn.Length>0 ? "ISBN "+book.Isbn : "",book.Publisher,book.PublicationYear,book.Edition}.Where(x=>x.Length>0))));
         if(book.Notes.Length>0) {panel.Children.Add(Txt("Notes",16,"#17243B",true));panel.Children.Add(Txt(book.Notes));}
         panel.Children.Add(Btn("Remove this edition",async (_,_)=>{if(await Confirm("Remove this edition?",book.Title,"Remove")){try{await store.DeleteAsync(book.Id,book);ShowShelf();await SyncAsync();}catch(Exception ex){await Message(ex.Message);}}}));
@@ -154,12 +176,26 @@ public sealed partial class MainPage : Page
         var panel=PagePanel("Cancel",async (_,_)=>{if(await LeaveEditor())ReturnToShelf();});
         var isbn=Field(panel,"ISBN (optional)",original.Isbn);var title=Field(panel,"Title",original.Title);var authors=Field(panel,"Author(s)",original.Authors);
         var number=Field(panel,"Book number (optional)",original.BookNumber);
-        var series=Pick(Enum.GetValues<TrekSeries>().Select(x=>x.DisplayName()).ToArray(),(int)original.Series);Label(panel,"Series",series);
-        var formatPicker=Pick(Enum.GetValues<BookFormat>().Select(x=>x.DisplayName()).ToArray(),(int)original.Format);Label(panel,"Format",formatPicker);
+        var series=Pick(Enum.GetValues<TrekSeries>().Select(x=>x.DisplayName()).ToArray(),(int)BookClassification.MainSeries(original));Label(panel,"Main series",series);
+        var arcEditor = new StoryArcEditor(original); panel.Children.Add(arcEditor);
+        var formatPicker=Pick(Enum.GetValues<BookFormat>().Select(x=>x.DisplayName()).ToArray(),(int)original.Format);
         var kind=Pick(["Book","COMIC"],(int)original.Kind);Label(panel,"Type",kind);
+        void UpdateArcHint() => arcEditor.UpdateSuggestion(original with { Title = title.Text, Isbn = isbn.Text, Series = (TrekSeries)series.SelectedIndex, Kind = (BookKind)kind.SelectedIndex });
+        title.TextChanged += (_, _) => UpdateArcHint(); isbn.TextChanged += (_, _) => UpdateArcHint();
+        series.SelectionChanged += (_, _) => UpdateArcHint(); kind.SelectionChanged += (_, _) => UpdateArcHint();
         var ownership=Pick(["Collection","Wishlist"],(int)original.Ownership);Label(panel,"Save to",ownership);
         var notes=Field(panel,"Notes",original.Notes);notes.AcceptsReturn=true;notes.TextWrapping=TextWrapping.Wrap;notes.MinHeight=90;
         var status=Txt("",13,"#9B452C");panel.Children.Insert(3,status);
+        var cover = Field(panel, "Cover image URL (optional)", original.CoverUrl ?? "");
+        Book SearchDraft() => original with { Title = title.Text, Authors = authors.Text, Isbn = isbn.Text, Format = (BookFormat)formatPicker.SelectedIndex };
+        var coverSearch = new EditionSearchPanel(http, coverCache, original, false, candidate => cover.Text = candidate.ImageUrl);
+        formatPicker.SelectionChanged += (_, _) => coverSearch.SetQuery(SearchDraft());
+        var coverExpander = new Expander { Header = "Find a replacement cover", Content = coverSearch, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        coverExpander.Expanding += (_, _) => coverSearch.SetQuery(SearchDraft()); panel.Children.Add(coverExpander);
+        var isbnSearch = new EditionSearchPanel(http, coverCache, original, true, candidate => { isbn.Text = candidate.Isbn; status.Text = "ISBN selected. Review and save this edition."; });
+        formatPicker.SelectionChanged += (_, _) => isbnSearch.SetQuery(SearchDraft());
+        var isbnExpander = new Expander { Header = "Find ISBN by title / author", Content = isbnSearch, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        isbnExpander.Expanding += (_, _) => isbnSearch.SetQuery(SearchDraft()); panel.Children.Insert(3, isbnExpander);
         var lookup=Btn("Look up ISBN",async (_,_)=>
         {
             try
@@ -169,14 +205,16 @@ public sealed partial class MainPage : Page
                 var found=await new ISBNLookup(http).FindAsync(isbn.Text);
                 title.Text=found.Title;authors.Text=found.Authors;series.SelectedIndex=(int)found.Series;
                 if(found.BookNumber.Length>0)number.Text=found.BookNumber;
-                original=original with { Publisher=found.Publisher,PublicationYear=found.PublicationYear,PageCount=found.PageCount,CoverUrl=found.CoverUrl };
+                original=original with { Publisher=found.Publisher,PublicationYear=found.PublicationYear,PageCount=found.PageCount }; cover.Text = found.CoverUrl ?? "";
                 if(matches.Count==0)status.Text=found.BookNumber.Length>0 ? $"Found {found.Series.ShortName()} #{found.BookNumber}. Check the edition before saving." : "Details found. No reliable book number was found; enter it from the cover if numbered.";
             }
             catch(Exception ex){status.Text=ex.Message;}
         });panel.Children.Insert(3,lookup);
+        panel.Children.Insert(3, Txt("Your copy's format",13,"#526376",true)); panel.Children.Insert(4,formatPicker);
         panel.Children.Add(Btn("Save edition",async (_,_)=>
         {
-            var book=original with { Title=title.Text.Trim(),Authors=authors.Text.Trim(),Isbn=IsbnUtility.Normalize(isbn.Text),BookNumber=number.Text.Trim(),Series=(TrekSeries)series.SelectedIndex,Format=(BookFormat)formatPicker.SelectedIndex,Kind=(BookKind)kind.SelectedIndex,Ownership=(OwnershipStatus)ownership.SelectedIndex,Notes=notes.Text.Trim() };
+            if (!string.IsNullOrWhiteSpace(cover.Text) && !BookCover.IsWebUrl(cover.Text)) { status.Text = "Use an http or https cover image URL, or leave it empty."; return; }
+            var book=original with { Title=title.Text.Trim(),Authors=authors.Text.Trim(),Isbn=IsbnUtility.Normalize(isbn.Text),BookNumber=number.Text.Trim(),Series=(TrekSeries)series.SelectedIndex,StoryArcId=arcEditor.ArcId,StoryArcPart=arcEditor.Part,Format=(BookFormat)formatPicker.SelectedIndex,Kind=(BookKind)kind.SelectedIndex,Ownership=(OwnershipStatus)ownership.SelectedIndex,Notes=notes.Text.Trim(),CoverUrl=string.IsNullOrWhiteSpace(cover.Text) ? null : cover.Text.Trim() };
             if(book.ValidationError is { } error){status.Text=error;return;}
             var duplicates=CatalogMatcher.ExactMatches(book.Isbn,store.Books).Where(b=>b.Id!=book.Id).ToArray();
             if(duplicates.Length>0 && !await Confirm("Another copy is already saved",string.Join("\n",duplicates.Select(b=>$"{b.Title} · {b.Format.DisplayName()} · {b.Ownership.DisplayName()}")),"Save separate copy"))return;
@@ -198,17 +236,14 @@ public sealed partial class MainPage : Page
     internal static SolidColorBrush Brush(string color)=>new(Windows.UI.Color.FromArgb(255,Convert.ToByte(color.Substring(1,2),16),Convert.ToByte(color.Substring(3,2),16),Convert.ToByte(color.Substring(5,2),16)));
 }
 
-public sealed class MobileRow(Book book,string? cover,int copyCount=1)
+public sealed class MobileRow(Book book,string? cover,Book[] copies)
 {
     public Book Book=>book;
     public string Title=>book.Title;
     public string Authors=>book.Authors;
     public string Label=>book.CatalogLabel();
     public string Format=>book.Format.DisplayName();
-    public string FormatCaps=>Format.ToUpperInvariant();
-    public string CopyCountLabel=>$"{copyCount} copies";
-    public Visibility CopyCountVisibility=>copyCount>1 ? Visibility.Visible : Visibility.Collapsed;
-    public string AccessibleName=>$"{Title}, {Format}, {Label}"+(copyCount>1 ? $", {CopyCountLabel}" : "");
+    public CoverFormatBadge[] FormatBadges=>CoverFormatBadge.For(copies);
+    public string AccessibleName=>$"{Title}, {Label}, {string.Join(", ", CoverGroups.FormatCounts(copies).Select(count=>count.Label))}";
     public ImageSource? Cover {get;}=cover is null ? null : new BitmapImage(new Uri(cover));
-    public SolidColorBrush Ribbon=>MainPage.Brush(book.Format switch {BookFormat.Paperback=>"#8C4E22",BookFormat.Hardcover=>"#344B76",BookFormat.Audiobook=>"#6D488F",_=>"#147077"});
 }

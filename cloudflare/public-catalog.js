@@ -1,9 +1,11 @@
+import {seriesNames} from './public/series.js';
 import {json, securityHeaders} from './reader.js';
 
 export const publicEnabled = env => env.PUBLIC_READER_ENABLED === 'true';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const hash = /^[a-f0-9]{64}$/;
 const fields = ['id','title','authors','series','bookNumber','isbn','publisher','publicationYear','edition','format','kind','ownership','pageCount'];
+const optionalFields = ['storyArcId', 'storyArcPart'];
 const current = ' FROM public_editions p JOIN vault_entries v ON p.id=v.id AND p.revision=v.revision ';
 
 function imageType(bytes) {
@@ -44,9 +46,11 @@ export async function publishPublic(request, env, readBounded) {
     if(!data || Object.keys(data).sort().join(',')!=='book,cover,id,revision' || !uuid.test(data.id??'') || !Number.isSafeInteger(data.revision) || data.revision<1 || (data.cover!==null && !hash.test(data.cover??'')))return json({error:'Invalid public edition'},400);
     if(data.book!==null) {
       const book=data.book;
-      if(typeof book!=='object' || Object.keys(book).sort().join(',')!==[...fields].sort().join(',') || book.id!==data.id ||
+      if(typeof book!=='object' || Array.isArray(book) || fields.some(key=>!Object.hasOwn(book,key)) || Object.keys(book).some(key=>!fields.includes(key) && !optionalFields.includes(key)) || book.id!==data.id ||
         ['title','authors','bookNumber','isbn','publisher','publicationYear','edition'].some(key=>typeof book[key]!=='string' || book[key].length>4096) || !book.title.trim() ||
-        ![book.series,book.format,book.kind,book.ownership,book.pageCount].every(Number.isInteger) || book.series<0 || book.series>8 || book.format<0 || book.format>3 || book.kind<0 || book.kind>1 || book.ownership<0 || book.ownership>1 || book.pageCount<0)return json({error:'Invalid public book fields'},400);
+        ![book.series,book.format,book.kind,book.ownership,book.pageCount].every(Number.isInteger) || book.series<0 || book.series>=seriesNames.length || book.format<0 || book.format>3 || book.kind<0 || book.kind>1 || book.ownership<0 || book.ownership>1 || book.pageCount<0)return json({error:'Invalid public book fields'},400);
+      if((Object.hasOwn(book,'storyArcId') && (typeof book.storyArcId!=='string' || book.storyArcId.length>100 || !/^[A-Za-z0-9-]*$/.test(book.storyArcId))) ||
+        (book.storyArcPart!=null && (!Number.isInteger(book.storyArcPart) || book.storyArcPart<0 || book.storyArcPart>1000 || !book.storyArcId || book.storyArcId==='none')))return json({error:'Invalid story arc fields'},400);
     } else if(data.cover!==null)return json({error:'Deleted editions cannot reference a cover'},400);
     const result=await env.DB.prepare('INSERT INTO public_editions(id,revision,book_json,cover) SELECT ?,?,?,? FROM vault_entries WHERE id=? AND revision=? ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,book_json=excluded.book_json,cover=excluded.cover WHERE public_editions.revision<=excluded.revision RETURNING id')
       .bind(data.id,data.revision,data.book===null?null:JSON.stringify(data.book),data.cover,data.id,data.revision).first();

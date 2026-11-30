@@ -4,8 +4,8 @@ internal static class StoryArcChecks
 {
     public static void Coverage()
     {
-        Check.Equal(7, StoryArcs.Reference.Count);
-        Check.Equal(30, StoryArcs.Reference.Sum(arc => arc.Parts.Length));
+        Check.Equal(12, StoryArcs.Reference.Count);
+        Check.Equal(56, StoryArcs.Reference.Sum(arc => arc.Parts.Length));
         foreach (var arc in StoryArcs.Reference)
         {
             Check.Equal(Enumerable.Range(1, arc.Parts.Length).ToArray(), arc.Parts.Select(part => part.Number).ToArray(), true);
@@ -49,5 +49,24 @@ internal static class StoryArcChecks
         Check.True(StoryArcs.Matches(genesis, genesis.Parts[0], new Book { Title = "The Genesis Wave, Book One", Series = TrekSeries.NextGeneration }));
         var millennium = StoryArcs.Reference.Single(arc => arc.Id == "millennium");
         Check.Equal(3, StoryArcs.Analyze([new Book { Title = "Millennium: Fall of Terok Nor/War of the Prophets/Inferno (Star Trek: Deep Space Nine)", Series = TrekSeries.DeepSpaceNine, Format = BookFormat.Ebook }], millennium, null).OwnedCount);
+    }
+    public static void DominionWar()
+    {
+        var arc = StoryArcs.Reference.Single(a => a.Id == "dominion-war");
+        Book[] books = [
+            new() { Title = "The Dominion War, Book One: Behind Enemy Lines", Isbn = "9780671024994", Series = TrekSeries.NextGeneration },
+            new() { Title = "The Dominion War: Book 1", Series = TrekSeries.NextGeneration, Format = BookFormat.Ebook },
+            new() { Title = "Star Trek: The Next Generation: The Dominion War: Tunnel Through the Stars", Series = TrekSeries.NextGeneration, Format = BookFormat.Ebook },
+            new() { Title = "Star Trek: Deep Space Nine: The Dominion Wars: Call to Action", Series = TrekSeries.DeepSpaceNine, Format = BookFormat.Ebook },
+            new() { Title = "Star Trek: The Dominion War: Sacrifice of Angels", Series = TrekSeries.DeepSpaceNine, Format = BookFormat.Ebook }];
+        Check.True(books.All(b => StoryArcs.InArc(b, arc.Id)));
+        Check.Equal(1, StoryArcs.Analyze(books, arc, null, true).OwnedCount);
+        Check.Equal(4, StoryArcs.Analyze(books, arc, BookFormat.Ebook).OwnedCount);
+        Check.Equal(new[] { 1, 3 }, StoryArcs.Analyze([], arc, null, true, TrekSeries.NextGeneration).Slots.Select(s => s.Part.Number).ToArray(), true);
+        Check.Equal(new[] { 2, 4 }, StoryArcs.Analyze([], arc, null, true, TrekSeries.DeepSpaceNine).Slots.Select(s => s.Part.Number).ToArray(), true);
+        Check.Equal(3, BuyingGuide.Build(books, null, null, 1, 63, true, true, arc.Id).Items.Length);
+        Check.Equal("Tunnel Through the Stars", BuyingGuide.Build(books, TrekSeries.NextGeneration, null, 1, 63, true, true, arc.Id).Items.Single().Title);
+        Check.Equal(0, BuyingGuide.Build(books, null, BookFormat.Ebook, 1, 63, false, true, arc.Id).Items.Length);
+        Check.False(StoryArcs.Matches(arc, arc.Parts[0], new Book { Title = "Tales of the Dominion War", Series = TrekSeries.NextGeneration }));
     }
 }

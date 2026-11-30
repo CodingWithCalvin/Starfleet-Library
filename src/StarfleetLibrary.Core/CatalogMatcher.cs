@@ -20,7 +20,7 @@ public static class CatalogMatcher
         var candidateIsbn = IsbnUtility.Canonical(candidate.Isbn);
         return books.Where(book => book.Id != candidate.Id &&
             (candidateIsbn is null || IsbnUtility.Canonical(book.Isbn) != candidateIsbn) &&
-            ComparisonText(book.Title) == title && ComparisonText(book.Authors) == authors).ToArray();
+            CoverGroups.SameWork(candidate, book) && ComparisonText(book.Authors) == authors).ToArray();
     }
 
     private static string ComparisonText(string? value)

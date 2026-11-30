@@ -47,7 +47,7 @@ public static class NumberedBooks
     }
     public static int SuggestedEnd(IEnumerable<Book> books, TrekSeries series) => Math.Max(
         Reference.Where(book => book.Series == series).Select(book => book.Number).DefaultIfEmpty(0).Max(),
-        books.Where(book => book.Series == series && book.Kind == BookKind.Book).Select(book => ParseNumber(book.BookNumber) ?? 0).DefaultIfEmpty(0).Max());
+        books.Where(book => BookClassification.MainSeries(book) == series && book.Kind == BookKind.Book).Select(book => ParseNumber(book.BookNumber) ?? 0).DefaultIfEmpty(0).Max());
 
     // Only explicit series metadata is accepted, never numbers from titles or dates.
     public static (TrekSeries Series, int Number)? FromSeriesMetadata(IEnumerable<string> values)
@@ -63,13 +63,14 @@ public static class NumberedBooks
         return matches.Count == 1 ? matches.Single() : null;
     }
 
-    public static NumberedReport Analyze(IEnumerable<Book> books, TrekSeries series, BookFormat? format, int first, int last, bool physicalOnly = false)
+    public static NumberedReport Analyze(IEnumerable<Book> books, TrekSeries series, BookFormat? format, int first, int last, bool physicalOnly = false, string? arcId = null)
     {
         if (first < 1 || last < first || last > MaximumNumber) throw new ArgumentOutOfRangeException(nameof(last), "Use a whole-number range between 1 and 1000.");
-        var selected = books.Where(book => book.Series == series && book.Kind == BookKind.Book).ToArray();
+        var selected = books.Where(book => BookClassification.Matches(book, series, arcId) && book.Kind == BookKind.Book).ToArray();
         bool InFormat(Book book) => (format is null || book.Format == format) && (!physicalOnly || book.Format is BookFormat.Paperback or BookFormat.Hardcover);
         var owned = selected.Where(book => book.Ownership == OwnershipStatus.Owned && InFormat(book)).ToArray();
-        var slots = Enumerable.Range(first, last - first + 1).Select(number =>
+        var slots = Enumerable.Range(first, last - first + 1).Where(number => string.IsNullOrEmpty(arcId) ||
+            selected.Any(b => ParseNumber(b.BookNumber) == number) || Reference.Any(n => n.Series == series && n.Number == number && StoryArcs.InArc(new Book { Title = n.Title, Isbn = n.Isbn, Series = series }, arcId))).Select(number =>
         {
             var matches = selected.Where(book => ParseNumber(book.BookNumber) == number).ToArray();
             return new NumberedSlot(number, matches.Where(book => book.Ownership == OwnershipStatus.Owned && InFormat(book)).ToArray(),

@@ -1,12 +1,16 @@
 import {parseConnection, vaultCrypto, openConnection} from './crypto.js';
 import {deriveLogin, preparePasswordLogin, unlockPasswordKey} from './password.js';
-import {seriesNames, formats, readingStates, catalogLabel, filterBooks, groupCovers, sameCoverGroup, sameCoverTitle} from './catalog.js';
-import {initializeNumbering, renderNumbering, clearNumbering} from './numbering.js';
+import {seriesNames, mainSeries, formats, readingStates, catalogLabel, filterBooks, groupCovers, sameCoverTitle} from './catalog.js';
+import {arcLabel} from './story-arcs.js';
+import {coverFormatCounts} from './cover-groups.js';
+import {initializeNumbering, renderNumbering, clearNumbering, numberingPrintDocument} from './numbering.js';
+import {initializePrinting, showPrintPreview, closePrintPreview, wishlistPrintDocument} from './printing.js';
 
 const $ = id => document.getElementById(id);
 const storageKey = 'starfleet-reader-connection-v1';
 let active = null;
 let entries = [];
+let arcReference = [];
 let ownership = 0;
 let missingView = false;
 let layout = 'covers';
@@ -202,6 +206,7 @@ $('unlock-form').addEventListener('submit', async event => {
   finally { $('password').value = ''; busy(form, false); }
 });
 function lock(message = '') {
+  closePrintPreview(false);
   active?.controller.abort();
   active = null;
   entries = [];
@@ -216,7 +221,7 @@ function lock(message = '') {
   $('details').close();
   $('library-password').value = $('password').value = $('new-password').value = $('confirm-password').value = $('connection').value = '';
   $('search').value = '';
-  for (const id of ['series', 'format', 'kind', 'reading']) $(id).value = '';
+  for (const id of ['series', 'arc', 'format', 'kind', 'reading']) $(id).value = '';
   history.replaceState(null, '', location.pathname);
   showGate(message);
 }
@@ -241,16 +246,23 @@ for (const [id, values] of [['series', seriesNames], ['format', formats], ['read
   values.forEach((name, value) => $(id).append(new Option(name, value)));
 }
 function filters() {
-  return Object.fromEntries([['ownership', ownership], ...['search', 'series', 'format', 'kind', 'reading', 'sort'].map(id => [id, $(id).value])]);
+  return Object.fromEntries([['ownership', ownership], ...['search', 'series', 'arc', 'format', 'kind', 'reading', 'sort'].map(id => [id, $(id).value])]);
 }
-function cover(entry) {
+function cover(entry, copies = null) {
   const box = element('span', 'cover format-' + entry.book.format);
   const placeholder = element('span', 'placeholder');
   placeholder.append(element('span', 'mark', '✧'), element('strong', '', entry.book.title), element('small', '', entry.cover ? 'LOADING COVER' : 'NO COVER'));
   box.append(placeholder);
-  const ribbon = element('span', 'ribbon');
-  ribbon.append(element('span', '', formats[entry.book.format]?.toUpperCase() ?? 'EDITION'));
-  box.append(ribbon);
+  if (copies) {
+    const badges = element('span', 'format-badges');
+    for (const {format,count} of coverFormatCounts(copies))
+      badges.append(element('span', `format-badge badge-${format}`, `${formats[format].toUpperCase()} ×${count}`));
+    box.append(badges);
+  } else {
+    const ribbon = element('span', 'ribbon');
+    ribbon.append(element('span', '', formats[entry.book.format]?.toUpperCase() ?? 'EDITION'));
+    box.append(ribbon);
+  }
   if (entry.cover) { coverTargets.set(box, entry); observer.observe(box); }
   return box;
 }
@@ -307,10 +319,10 @@ function drainCovers() {
       .finally(() => { coverJobs--; drainCovers(); });
   }
 }
-function bookButton(entry, className = '', copyCount = 1) {
+function bookButton(entry, className = '', copyCount = 1, formatSummary = formats[entry.book.format]) {
   const button = element('button', 'book-button ' + className);
-  button.setAttribute('aria-label', `${entry.book.title}, ${formats[entry.book.format]}, ${catalogLabel(entry.book)}` + (copyCount > 1 ? `, ${copyCount} copies` : ''));
-  button.title = `${entry.book.title} · ${formats[entry.book.format]}` + (copyCount > 1 ? ` · ${copyCount} copies` : '');
+  button.setAttribute('aria-label', `${entry.book.title}, ${formatSummary}, ${catalogLabel(entry.book)}` + (copyCount > 1 ? `, ${copyCount} copies` : ''));
+  button.title = `${entry.book.title} · ${formatSummary}` + (copyCount > 1 ? ` · ${copyCount} copies` : '');
   button.addEventListener('click', () => openDetails(entry));
   return button;
 }
@@ -319,10 +331,10 @@ function render() {
   observer.disconnect();
   coverQueue = [];
   const currentFilters = filters();
-  const filterCount = ['series', 'format', 'kind', 'reading'].filter(id => currentFilters[id] !== '').length;
+  const filterCount = ['series', 'arc', 'format', 'kind', 'reading'].filter(id => currentFilters[id] !== '').length;
   $('filter-toggle').textContent = filterCount ? `Filters (${filterCount})` : 'Filters';
-  const visible = filterBooks(entries, currentFilters);
-  const groups = layout === 'covers' ? groupCovers(visible) : visible.map(entry => [entry]);
+  const visible = filterBooks(entries, currentFilters, arcReference);
+  const groups = layout === 'covers' ? groupCovers(visible, arcReference) : visible.map(entry => [entry]);
   const count = entries.filter(row => row.book.ownership === ownership).length;
   const name = missingView ? 'Missing books' : ownership === 0 ? 'Collection' : 'Wishlist';
   $('collection-count').textContent = entries.filter(row => row.book.ownership === 0).length;
@@ -334,6 +346,7 @@ function render() {
     if (selected) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
   }
   $('catalog-view').hidden = missingView;
+  $('wishlist-print').hidden = ownership !== 1;
   $('numbered-view').hidden = !missingView;
   if (missingView) { renderNumbering(entries); return; }
   $('result-count').textContent = layout === 'covers' ? `${groups.length} ${groups.length === 1 ? 'cover' : 'covers'} · ${visible.length} of ${count} ${count === 1 ? 'copy' : 'copies'}` : `${visible.length} of ${count} editions`;
@@ -364,9 +377,9 @@ function render() {
   } else {
     for (const group of groups) {
       const entry = group[0];
-      const button = bookButton(entry, layout === 'cards' ? 'card' : '', group.length);
-      const artwork = cover(group.find(copy => copy.cover) ?? entry);
-      if (group.length > 1) artwork.append(element('span', 'copy-count', `${group.length} copies`));
+      const button = bookButton(entry, layout === 'cards' ? 'card' : '', group.length,
+        coverFormatCounts(group).map(({format,count}) => `${formats[format]} ×${count}`).join(' · '));
+      const artwork = cover(group.find(copy => copy.cover) ?? entry, layout === 'covers' ? group : null);
       button.append(artwork);
       if (layout === 'cards') {
         const info = element('span');
@@ -379,18 +392,34 @@ function render() {
   }
   target.append(fragment);
 }
-for (const id of ['search', 'series', 'format', 'kind', 'reading', 'sort']) $(id).addEventListener(id === 'search' ? 'input' : 'change', render);
+for (const id of ['search', 'series', 'arc', 'format', 'kind', 'reading', 'sort']) $(id).addEventListener(id === 'search' ? 'input' : 'change', render);
 $('filter-toggle').addEventListener('click', () => {
   const expanded = $('filters').classList.toggle('expanded');
   $('filter-toggle').setAttribute('aria-expanded', String(expanded));
 });
 $('clear').addEventListener('click', () => {
-  for (const id of ['search', 'series', 'format', 'kind', 'reading']) $(id).value = '';
+  for (const id of ['search', 'series', 'arc', 'format', 'kind', 'reading']) $(id).value = '';
   $('sort').value = 'title'; render();
 });
 for (const [id, value] of [['collection-tab', 0], ['wishlist-tab', 1]]) $(id).addEventListener('click', () => { ownership = value; missingView = false; render(); });
 $('numbered-tab').addEventListener('click', () => { missingView = true; render(); });
-initializeNumbering(bookButton);
+initializePrinting();
+$('wishlist-print').addEventListener('click', () => {
+  if (!active || ownership !== 1) return;
+  const scope = ['series','arc','format','kind','reading'].map(id => $(id).closest('label').hidden ? '' : $(id).selectedOptions[0]?.textContent).filter(Boolean);
+  if ($('search').value.trim()) scope.push('Search: ' + $('search').value.trim());
+  showPrintPreview(wishlistPrintDocument(filterBooks(entries, filters(), arcReference), arcReference, scope.join(' · ')));
+});
+$('missing-print').addEventListener('click', () => {
+  if (!active) return;
+  try { showPrintPreview(numberingPrintDocument()); }
+  catch (error) { $('library-status').textContent = error.message; }
+});
+initializeNumbering(bookButton, reference => {
+  arcReference = reference;
+  for (const arc of reference) $('arc').add(new Option(arc.name, arc.id));
+  $('arc').disabled = false; render();
+});
 for (const button of document.querySelectorAll('[data-layout]')) button.addEventListener('click', () => {
   layout = button.dataset.layout;
   for (const item of document.querySelectorAll('[data-layout]')) item.setAttribute('aria-pressed', String(item === button));
@@ -427,13 +456,13 @@ function openDetails(entry, push = true) {
   const title = element('h2', '', book.title); title.id = 'detail-title';
   heading.append(element('span', 'book-label', catalogLabel(book)), title, element('p', 'detail-authors', book.authors), element('span', 'pill', book.ownership === 0 ? 'IN YOUR COLLECTION' : 'ON YOUR WISHLIST'));
   info.append(heading);
-  const copies = entries.filter(row => sameCoverGroup(book, row.book)).sort((a,b) => a.id.localeCompare(b.id));
+  const copies = (groupCovers(entries, arcReference).find(group => group.some(row => row.id === entry.id)) ?? [entry]).sort((a,b) => a.id.localeCompare(b.id));
   if (copies.length > 1) {
     const label = element('label', 'copy-picker', `${copies.length} copies · View a copy`);
     const picker = element('select');
     picker.setAttribute('aria-label', 'View a copy');
     copies.forEach((copy, index) => {
-      const option = element('option', '', [`Copy ${index + 1}`, copy.book.edition, copy.book.isbn].filter(Boolean).join(' · '));
+      const option = element('option', '', [`Copy ${index + 1}`, formats[copy.book.format], copy.book.edition, copy.book.isbn].filter(Boolean).join(' · '));
       option.value = copy.id; picker.append(option);
     });
     picker.value = entry.id;
@@ -446,12 +475,12 @@ function openDetails(entry, push = true) {
     label.append(picker); info.append(label);
   }
   const facts = element('dl', 'detail-facts');
-  for (const [label, value] of [['Format', formats[book.format]], ['Series', seriesNames[book.series]], ['ISBN', book.isbn], ['Book number', book.bookNumber], ['Publisher', book.publisher], ['Published', book.publicationYear], ['Edition', book.edition], ['Reading', readingStates[book.readingStatus]], ['Pages', book.pageCount ? `${book.currentPage} / ${book.pageCount}` : ''], ['Rating', book.rating ? `${book.rating} / 5` : '']]) {
+  for (const [label, value] of [['Format', formats[book.format]], ['Main series', seriesNames[mainSeries(book)]], ['Story arc', arcLabel(arcReference, book)], ['ISBN', book.isbn], ['Book number', book.bookNumber], ['Publisher', book.publisher], ['Published', book.publicationYear], ['Edition', book.edition], ['Reading', readingStates[book.readingStatus]], ['Pages', book.pageCount ? `${book.currentPage} / ${book.pageCount}` : ''], ['Rating', book.rating ? `${book.rating} / 5` : '']]) {
     if (!value || (active.public && ['Reading','Rating'].includes(label))) continue;
     const group = element('div'); group.append(element('dt', '', label), element('dd', '', active.public && label === 'Pages' ? String(book.pageCount) : value)); facts.append(group);
   }
   info.append(facts); content.append(info);
-  const others = entries.filter(row => !sameCoverGroup(book, row.book) && sameCoverTitle(book, row.book));
+  const others = entries.filter(row => !copies.some(copy => copy.id === row.id) && sameCoverTitle(book, row.book, arcReference));
   if (others.length) content.append(element('p', 'detail-other', 'Other editions: ' + others.map(row => `${formats[row.book.format]} (${row.book.ownership === 0 ? 'owned' : 'wishlist'})`).join(' · ')));
   if (book.notes) { const notes = element('div', 'detail-notes'); notes.append(element('h3', '', 'YOUR NOTES'), element('p', '', book.notes)); content.append(notes); }
   $('back').textContent = '← Back to ' + (missingView ? 'missing books' : ownership === 0 ? 'collection' : 'wishlist');

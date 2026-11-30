@@ -1,3 +1,4 @@
+import {mainSeries} from './series.js';
 const words = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const roman = ['', 'i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix'];
 const key = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
@@ -12,33 +13,81 @@ export function arcIsbnKey(value) {
   return /^97[89][0-9]{10}$/.test(isbn) && [...isbn].reduce((sum, digit, i) => sum + Number(digit) * (i % 2 ? 3 : 1), 0) % 10 === 0 ? isbn : null;
 }
 const sameIsbn = (values, isbn) => isbn != null && values.some(value => arcIsbnKey(value) === isbn);
-export const isArcOmnibus = (arc, book) => (book.kind ?? 0) === 0 && (sameIsbn(arc.omnibusIsbns, arcIsbnKey(book.isbn)) || arc.series.includes(book.series) && arc.omnibusTitles.some(title => key(title) === key(book.title)));
+export const partLabel = part => part.label ?? `Part ${part.number}`;
+export const includesSeries = (arc, part, series) => series == null || (part.series ?? arc.series).includes(series);
+export const isArcOmnibus = (arc, book) => (book.kind ?? 0) === 0 &&
+  (book.storyArcId && (book.storyArcId !== arc.id || book.storyArcPart != null) ? book.storyArcId === arc.id && book.storyArcPart === 0 :
+    sameIsbn(arc.omnibusIsbns, arcIsbnKey(book.isbn)) || arc.series.includes(mainSeries(book)) && arc.omnibusTitles.some(title => key(title) === key(book.title)));
+const titleIndexes = new WeakMap();
+const isbnIndexes = new WeakMap();
+function knownIsbn(reference, isbn) {
+  if (!isbnIndexes.has(reference)) {
+    const index = new Map();
+    for (const arc of reference) {
+      for (const part of arc.parts) for (const value of part.isbns) index.set(arcIsbnKey(value), {arc:arc.id, part:part.number});
+      for (const value of arc.omnibusIsbns) index.set(arcIsbnKey(value), {arc:arc.id, part:0});
+    }
+    isbnIndexes.set(reference, index);
+  }
+  return isbnIndexes.get(reference).get(isbn);
+}
+function titleMatches(arc, part, title) {
+  if (!titleIndexes.has(arc)) titleIndexes.set(arc, new Map());
+  const index = titleIndexes.get(arc);
+  if (!index.has(part.number)) {
+    const titles = [part.title, `${arc.name} ${part.title}`, `${part.title} ${arc.name}`, ...part.aliases];
+    for (const number of [String(part.number), words[part.number], roman[part.number]].filter(Boolean)) for (const label of ['', 'book ', 'part '])
+      titles.push(`${arc.name} ${label}${number} ${part.title}`, `${arc.name} ${part.title} ${label}${number}`, `${part.title} ${arc.name} ${label}${number}`);
+    index.set(part.number, new Set(titles.map(key)));
+  }
+  return index.get(part.number).has(title);
+}
 export function arcMatches(reference, arc, part, book) {
   if ((book.kind ?? 0) !== 0) return false;
+  if (book.storyArcId) {
+    if (book.storyArcId !== arc.id) return false;
+    if (book.storyArcPart != null) return book.storyArcPart === 0 || book.storyArcPart === part.number;
+  }
   const isbn = arcIsbnKey(book.isbn);
   if (isbn) {
-    for (const set of reference) for (const volume of set.parts) if (sameIsbn(volume.isbns, isbn)) return set.id === arc.id && volume.number === part.number;
-    const omnibus = reference.find(set => sameIsbn(set.omnibusIsbns, isbn));
-    if (omnibus) return omnibus.id === arc.id;
+    const known = knownIsbn(reference, isbn);
+    if (known) return known.arc === arc.id && (known.part === 0 || known.part === part.number);
   }
-  if (!arc.series.includes(book.series)) return false;
+  if (!book.storyArcId && !includesSeries(arc, part, mainSeries(book)) && mainSeries(book) !== 7) return false;
   if (isArcOmnibus(arc, book)) return true;
   const title = key(book.title);
-  if ([part.title, `${arc.name} ${part.title}`, ...part.aliases].some(candidate => key(candidate) === title)) return true;
-  for (const number of [String(part.number), words[part.number], roman[part.number]].filter(Boolean)) for (const label of ['', 'book ', 'part '])
-    if ([`${arc.name} ${label}${number} ${part.title}`, `${arc.name} ${part.title} ${label}${number}`, `${part.title} ${arc.name} ${label}${number}`].some(candidate => key(candidate) === title)) return true;
-  return false;
+  return titleMatches(arc, part, title) && (mainSeries(book) !== 7 || reference.flatMap(set => set.parts.filter(p => titleMatches(set, p, title))).length === 1);
 }
-export function storyArcReport(entries, reference, arc, format, physicalOnly = false) {
+const memberships = new WeakMap();
+export function inArc(reference, book, arcId) {
+  const signature = JSON.stringify([book.title, book.isbn, book.series, book.kind, book.storyArcId, book.storyArcPart]);
+  let cached = memberships.get(book);
+  if (!cached || cached.reference !== reference || cached.signature !== signature) {
+    let ids = book.storyArcId ? [book.storyArcId] : reference.filter(arc => arc.parts.some(part => arcMatches(reference, arc, part, book))).map(arc => arc.id);
+    if (!ids.length && (book.kind ?? 0) === 0) {
+      const title = ' ' + key(book.title) + ' ', series = mainSeries(book);
+      ids = reference.filter(arc => arc.series.includes(series) && title.includes(' ' + key(arc.name) + ' ')).map(arc => arc.id);
+    }
+    cached = {reference, signature, ids:new Set(ids)}; memberships.set(book, cached);
+  }
+  return cached.ids.has(arcId);
+}
+export function arcLabel(reference, book) {
+  return reference.filter(arc => inArc(reference, book, arc.id)).map(arc => {
+    if (isArcOmnibus(arc, book)) return arc.name + ' · Omnibus';
+    const parts = arc.parts.filter(part => arcMatches(reference, arc, part, book));
+    return parts.length === 1 ? arc.name + ' · ' + partLabel(parts[0]) : arc.name;
+  }).join(' · ');
+}
+export function storyArcReport(entries, reference, arc, format, physicalOnly = false, series = null) {
   const inFormat = ({book}) => (format == null || book.format === format) && (!physicalOnly || book.format === 0 || book.format === 1);
-  const slots = arc.parts.map(part => {
+  const slots = arc.parts.filter(part => includesSeries(arc, part, series) && (!part.formats || (physicalOnly ? part.formats.some(f => f === 0 || f === 1) : format == null || part.formats.includes(format)))).map(part => {
     const matches = entries.filter(({book}) => arcMatches(reference, arc, part, book));
     const owned = matches.filter(entry => entry.book.ownership === 0 && inFormat(entry));
     const wishlist = matches.filter(entry => entry.book.ownership === 1 && inFormat(entry));
     const otherFormats = matches.filter(entry => entry.book.ownership === 0 && !inFormat(entry));
     return {part, owned, wishlist, otherFormats, missing: !owned.length, status: owned.length ? owned.every(({book}) => isArcOmnibus(arc, book)) ? 'Owned via omnibus' : 'Owned' : wishlist.length ? 'On wishlist' : 'Missing'};
   });
-  const matched = new Set(slots.flatMap(slot => slot.owned));
-  const unmatched = entries.filter(entry => (entry.book.kind ?? 0) === 0 && entry.book.ownership === 0 && inFormat(entry) && arc.series.includes(entry.book.series) && (' ' + key(entry.book.title) + ' ').includes(' ' + key(arc.name) + ' ') && !matched.has(entry));
+  const unmatched = entries.filter(entry => (entry.book.kind ?? 0) === 0 && entry.book.ownership === 0 && inFormat(entry) && (series == null || mainSeries(entry.book) === series) && inArc(reference, entry.book, arc.id) && !arc.parts.some(part => arcMatches(reference, arc, part, entry.book)));
   return {arc, slots, unmatched, ownedCount: slots.filter(slot => !slot.missing).length};
 }

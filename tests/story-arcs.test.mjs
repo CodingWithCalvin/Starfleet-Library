@@ -6,8 +6,8 @@ const arcs = JSON.parse(await readFile(new URL('../cloudflare/public/story-arcs.
 const helix = arcs.find(arc => arc.id === 'double-helix');
 const entry = (title, extra = {}) => ({book: {title, isbn:'', series:1, kind:0, format:0, ownership:0, bookNumber:'', ...extra}});
 test('story reference has complete, sourced sets with valid ISBNs', () => {
-  assert.equal(arcs.length,7);
-  assert.equal(arcs.reduce((sum, arc) => sum + arc.parts.length,0),30);
+  assert.equal(arcs.length,12);
+  assert.equal(arcs.reduce((sum, arc) => sum + arc.parts.length,0),56);
   for (const arc of arcs) {
     assert.deepEqual(arc.parts.map(part => part.number), Array.from({length:arc.parts.length},(_,i)=>i+1));
     assert.ok(arc.sources.length && arc.series.length);

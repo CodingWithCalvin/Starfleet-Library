@@ -11,6 +11,17 @@ public sealed class CoverImageCache(HttpClient client, string directory, string?
     private readonly SemaphoreSlim _downloads = new(3);
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _pending = new();
 
+    // A replacement preview must never silently show the old imported image.
+    public Task<string?> GetUrlAsync(string url) => BookCover.IsWebUrl(url)
+        ? GetSourceAsync(new Uri(url.Trim())) : Task.FromResult<string?>(null);
+
+    public string? CachedUrl(string? url)
+    {
+        if (!BookCover.IsWebUrl(url)) return null;
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(new Uri(url!.Trim()).AbsoluteUri)));
+        return new[] { ".jpg", ".png", ".gif" }.Select(extension => Path.Combine(directory, hash + extension)).FirstOrDefault(File.Exists);
+    }
+
     public async Task<string?> GetAsync(Book book)
     {
         if (BookCover.IsWebUrl(book.CoverUrl))

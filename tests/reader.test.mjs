@@ -70,22 +70,22 @@ test('catalog search and filters distinguish comics, SNW, ownership and duplicat
  assert.equal(filterBooks(entries,{...filters,search:'missing'}).length,0);
 });
 
-test('cover groups retain copies, separate formats and ownership, and count only filtered matches',()=>{
+test('cover groups retain copies across formats, separate ownership, and count only filtered matches',()=>{
  const first={id:'a',cover:null,book:{...fixture.book,title:'Q Squared',ownership:0,format:0,isbn:'9780306406157'}};
  const second={id:'b',cover:'test-cover',book:{...first.book,title:'  q   SQUARED\t',isbn:'9780804429573'}};
  const ebook={id:'c',book:{...first.book,format:2}};
  const wish={id:'d',book:{...first.book,ownership:1}};
- const sequel={id:'e',book:{...first.book,title:'Q Squared: Part Two'}};
+ const sequel={id:'e',book:{...first.book,title:'Q Squared: Part Two',isbn:''}};
  const entries=[first,ebook,second,wish,sequel];
  const before=JSON.stringify(entries);
  const groups=groupCovers(entries);
- assert.deepEqual(groups.map(group=>group.map(row=>row.id)),[['a','b'],['c'],['d'],['e']]);
+ assert.deepEqual(groups.map(group=>group.map(row=>row.id)),[['a','c','b'],['d'],['e']]);
  assert.equal(groups.flat().length,entries.length);
  assert.equal(JSON.stringify(entries),before);
- assert.equal(sameCoverGroup(first.book,ebook.book),false);
+ assert.equal(sameCoverGroup(first.book,ebook.book),true);
  assert.equal(sameCoverGroup(first.book,wish.book),false);
  assert.equal(sameCoverGroup({...first.book,title:'Café'},{...first.book,title:'CAFE\u0301'}),true);
- assert.equal(sameCoverGroup(first.book,{...first.book,title:'Q-Squared'}),false);
+ assert.equal(sameCoverGroup(first.book,{...first.book,title:'Q-Squared'}),true);
  const filters={search:second.book.isbn,series:'',format:'',kind:'',reading:'',sort:'title',ownership:0};
  assert.deepEqual(groupCovers(filterBooks(entries,filters)).map(group=>group.map(row=>row.id)),[['b']]);
  assert.equal(groupCovers([first])[0].length,1);

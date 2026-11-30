@@ -9,6 +9,7 @@ public sealed class MobileStore
 {
     private static string Root => Path.Combine(ApplicationData.Current.LocalFolder.Path,"NativeLibrary");
     private static string StatePath => Path.Combine(Root,"catalog-and-sync.json");
+    public string CoverCacheDirectory => Path.Combine(Root, "cover-cache");
     private DeviceState state = new([], [], null);
     private readonly SemaphoreSlim gate = new(1,1);
     public Book[] Books => state.Books.Select(b => b with { }).ToArray();
@@ -56,12 +57,14 @@ public sealed class MobileStore
         }
         finally { gate.Release(); }
     }
-    public async Task SyncAsync(HttpClient http)
+    public async Task SyncAsync(HttpClient http, CoverImageCache covers)
     {
         await gate.WaitAsync();
         try
         {
-            var result = await new SyncClient(http).SynchronizeAsync(state.Books,state.Baseline);
+            var client = new SyncClient(http);
+            var hashes = await SelectedCoverSync.UploadAsync(client, state.Books, state.Baseline, covers);
+            var result = await client.SynchronizeAsync(state.Books,state.Baseline,hashes);
             Persist(new(result.Books,result.Baseline,DateTimeOffset.UtcNow));
             Conflicts = result.Conflicts;
             Directory.CreateDirectory(Path.Combine(Root,"covers"));

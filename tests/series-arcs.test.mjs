@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {seriesNames, seriesCodes, mainSeries, filterBooks, numberedReport} from '../cloudflare/public/catalog.js';
+import {inArc, arcLabel, storyArcReport} from '../cloudflare/public/story-arcs.js';
+import {buyingGuide, parseNumberedReference} from '../cloudflare/public/buying-guide.js';
+const arcs = JSON.parse(await readFile(new URL('../cloudflare/public/story-arcs.json', import.meta.url)));
+const novels = parseNumberedReference(await readFile(new URL('../cloudflare/public/numbered-novels.tsv', import.meta.url), 'utf8'));
+const entry = (title, extra={}) => ({book:{title, series:1, kind:0, format:0, ownership:0, isbn:'', bookNumber:'', ...extra}});
+const guide = (entries, series=null, arc='', format=null, print=true) => buyingGuide(entries,novels,arcs,series,format,1,63,print,true,arc);
+const filters = {ownership:0,search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title'};
+test('Dominion War title variants fill the correct TNG and DS9 parts while ebooks stay out of print gaps',()=>{
+ const arc=arcs.find(a=>a.id==='dominion-war');
+ const books=[entry('The Dominion War, Book One: Behind Enemy Lines',{isbn:'9780671024994'}),entry('The Dominion War: Book 1',{format:2}),entry('Star Trek: The Next Generation: The Dominion War: Tunnel Through the Stars',{format:2}),entry('Star Trek: Deep Space Nine: The Dominion Wars: Call to Action',{series:2,format:2}),entry('Star Trek: The Dominion War: Sacrifice of Angels',{series:2,format:2})];
+ assert.equal(filterBooks(books,{...filters,arc:arc.id},arcs).length,5);
+ assert.equal(storyArcReport(books,arcs,arc,null,true).ownedCount,1);
+ assert.equal(storyArcReport(books,arcs,arc,2).ownedCount,4);
+ assert.deepEqual(storyArcReport([],arcs,arc,null,true,1).slots.map(s=>s.part.number),[1,3]);
+ assert.deepEqual(storyArcReport([],arcs,arc,null,true,2).slots.map(s=>s.part.number),[2,4]);
+ assert.equal(guide(books,null,arc.id).items.length,3);
+ assert.deepEqual(guide(books,1,arc.id).items.map(i=>i.title),['Tunnel Through the Stars']);
+ assert.equal(guide(books,null,arc.id,2,false).items.length,0);
+});
+test('main series retain old IDs and recognize explicitly branded imports without overwriting saved classifications', () => {
+  assert.equal(seriesNames.length,18); assert.equal(seriesCodes[8],'SNW'); assert.equal(seriesCodes[9],'TITAN');
+  assert.equal(mainSeries(entry('Star Trek: Titan: Taking Wing',{series:7}).book),9);
+  assert.equal(mainSeries(entry('Star Trek: New Frontier',{series:7,kind:1}).book),10);
+  assert.equal(mainSeries(entry('Department of Temporal Investigations: Shield of the Gods',{series:7}).book),14);
+  assert.equal(mainSeries(entry('Star Trek: Titan: Taking Wing',{series:1}).book),1);
+});
+test('arc inference is conservative and explicit arc assignments and opt-outs take priority', () => {
+  assert.equal(inArc(arcs,entry('Rogue: Section 31').book,'section-31'),true);
+  assert.equal(inArc(arcs,entry('Star Trek: The Fall: Peaceable Kingdoms',{series:7}).book,'the-fall'),true);
+  assert.equal(inArc(arcs,entry('The Fall of Terok Nor',{series:2}).book,'the-fall'),false);
+  assert.equal(inArc(arcs,entry('Star Trek: Manifest Destiny',{series:7,kind:1}).book,'destiny'),false);
+  assert.equal(inArc(arcs,entry('Rogue: Section 31',{storyArcId:'none'}).book,'section-31'),false);
+  const manual=entry('Custom title',{storyArcId:'destiny',storyArcPart:3});
+  assert.equal(arcLabel(arcs,manual.book),'Destiny · Part 3');
+  manual.book.storyArcId='coda'; assert.equal(inArc(arcs,manual.book,'destiny'),false);
+  manual.book.storyArcId='destiny';
+  const destiny=arcs.find(a=>a.id==='destiny');
+  assert.equal(storyArcReport([manual],arcs,destiny,null,true).ownedCount,1);
+  assert.equal(storyArcReport([entry('Custom title',{storyArcId:'destiny'})],arcs,destiny,null,true).ownedCount,0);
+  assert.equal(storyArcReport([entry('Custom omnibus',{storyArcId:'destiny',storyArcPart:0,format:2})],arcs,destiny,null,true).ownedCount,0);
+  assert.equal(storyArcReport([entry('Custom omnibus',{storyArcId:'destiny',storyArcPart:0,format:2})],arcs,destiny,2).ownedCount,3);
+});
+test('collection and wishlist combine main series, arc, format and text search', () => {
+  const books=[entry('Rogue: Section 31'),entry('Rogue: Section 31',{format:2}),entry('Rogue: Section 31',{ownership:1}),entry('Shadow',{series:3}),entry('A different TNG book')];
+  assert.equal(filterBooks(books,{...filters,series:'1',arc:'section-31',format:'0'},arcs).length,1);
+  assert.equal(filterBooks(books,{...filters,ownership:1,series:'1',arc:'section-31'},arcs).length,1);
+  assert.equal(filterBooks(books,{...filters,search:'Section 31'},arcs).length,3);
+  assert.equal(filterBooks(books,filters,arcs).length,4);
+});
+test('explicitly selected arcs show unstarted gaps and intersect the main series and print format', () => {
+  assert.equal(guide([],null,'section-31').items.length,6);
+  assert.deepEqual(guide([],1,'section-31').items.map(i=>i.title),['Control','Rogue']);
+  assert.equal(guide([entry('Rogue: Section 31')],null,'section-31').items.length,5);
+  assert.equal(guide([entry('Rogue: Section 31',{format:2})],null,'section-31').items.length,6);
+  assert.ok(guide([],null,'section-31').items.every(i=>i.reasons.includes('Section 31 · Novel')));
+  const print=guide([],null,'typhon-pact'), ebooks=guide([],null,'typhon-pact',2,false);
+  assert.equal(print.items.length,7); assert.equal(ebooks.items.length,8);
+  assert.ok(!print.items.some(i=>i.title==='The Struggle Within'));
+  assert.deepEqual(ebooks.items.find(i=>i.title==='The Struggle Within').reasons,['Typhon Pact · Ebook novella']);
+  assert.equal(guide([],null,'destiny').items.length,3);
+  assert.equal(guide([],9,'destiny').items.length,3);
+});
+test('numbered reports restrict arc slots and all-series guide combines started runs and wishes', () => {
+  const report=numberedReport([],1,null,1,63,true,'double-helix',arcs,novels);
+  assert.deepEqual(report.slots.map(s=>s.number),[51,52,53,54,55,56]);
+  const selected=guide([],1,'double-helix');
+  assert.equal(selected.items.length,6); assert.ok(selected.items.every(i=>i.reasons.some(r=>r.startsWith('Double Helix'))));
+  const books=[entry('Ghost ship',{isbn:novels.find(n=>n.series===1 && n.number===1).isbn}),entry('Titan wish',{series:9,ownership:1})];
+  const before=JSON.stringify(books), all=guide(books);
+  assert.equal(all.items.filter(i=>i.key.startsWith('number:1:')).length,62);
+  assert.equal(all.items[0].title,'Titan wish'); assert.equal(JSON.stringify(books),before);
+});

@@ -18,7 +18,7 @@ public sealed partial class MainPage : Page
     private readonly Dictionary<Guid, BookRow> rows = [];
     private string section = "Collection";
     private string search = "";
-    private int seriesFilter, formatFilter, statusFilter, sort;
+    private int arcFilter, seriesFilter, formatFilter, statusFilter, sort;
     private bool ready, detailOpen;
     private Grid? results;
     private TextBlock? resultCount;
@@ -178,8 +178,17 @@ public sealed partial class MainPage : Page
         Grid.SetRow(options, 1);
         grid.Children.Add(options);
         resultCount = Text("", 12);
-        Grid.SetRow(resultCount, 2);
-        grid.Children.Add(resultCount);
+        var summary = new Grid { ColumnSpacing = 12 };
+        summary.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        summary.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        summary.Children.Add(resultCount);
+        if (section == "Wishlist")
+        {
+            var print = ActionButton("Print wishlist", async (_, _) => await PrintShoppingAsync(() => ShoppingPrint.Wishlist(printableWishlist, WishlistPrintScope)));
+            Grid.SetColumn(print, 1); summary.Children.Add(print);
+        }
+        Grid.SetRow(summary, 2);
+        grid.Children.Add(summary);
         results = new Grid();
         Grid.SetRow(results, 3);
         grid.Children.Add(results);
@@ -196,13 +205,15 @@ public sealed partial class MainPage : Page
         var format = Picker("FormatFilter", new[] { "All formats" }.Concat(Enum.GetValues<BookFormat>().Select(v => v.DisplayName())), formatFilter, "Format");
         var status = Picker("StatusFilter", new[] { "All reading statuses" }.Concat(Enum.GetValues<ReadingStatus>().Select(v => v.DisplayName())), statusFilter, "Reading status");
         var order = Picker("SortPicker", ["Title A–Z", "Author A–Z", "Newest added", "Publication year"], sort, "Sort by");
-        foreach (var picker in new[] { series, format, status, order }) content.Children.Add(picker);
+        var arc = Picker("ArcFilter", new[] { "All story arcs" }.Concat(StoryArcs.Reference.Select(a => a.Name)), arcFilter, "Story arc / collection");
+        arc.SelectionChanged += (_, _) => { arcFilter = arc.SelectedIndex; RefreshResults(); };
+        foreach (var picker in new[] { series, arc, format, status, order }) content.Children.Add(picker);
         series.SelectionChanged += (_, _) => { seriesFilter = series.SelectedIndex; RefreshResults(); };
         format.SelectionChanged += (_, _) => { formatFilter = format.SelectedIndex; RefreshResults(); };
         status.SelectionChanged += (_, _) => { statusFilter = status.SelectedIndex; RefreshResults(); };
         order.SelectionChanged += (_, _) => { sort = order.SelectedIndex; RefreshResults(); };
-        content.Children.Add(ActionButton("Reset filters", (_, _) => { series.SelectedIndex = format.SelectedIndex = status.SelectedIndex = order.SelectedIndex = 0; }));
-        return new Flyout { Content = content, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        content.Children.Add(ActionButton("Reset filters", (_, _) => { series.SelectedIndex = arc.SelectedIndex = format.SelectedIndex = status.SelectedIndex = order.SelectedIndex = 0; }));
+        return new Flyout { Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(180, ActualHeight - 180), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
     }
 
     private void CreateItemView()
@@ -251,13 +262,15 @@ public sealed partial class MainPage : Page
         if (section == "Reading now") selection = selection.Where(b => b.ReadingStatus == ReadingStatus.Reading);
         var total = selection.Count();
         if (store.Preferences.Type != 0) selection = selection.Where(b => b.Kind == (store.Preferences.Type == 1 ? BookKind.Book : BookKind.Comic));
-        if (seriesFilter > 0) selection = selection.Where(b => b.Series == Enum.GetValues<TrekSeries>()[seriesFilter - 1]);
+        if (seriesFilter > 0) selection = selection.Where(b => BookClassification.MainSeries(b) == Enum.GetValues<TrekSeries>()[seriesFilter - 1]);
+        if (arcFilter > 0) selection = selection.Where(b => StoryArcs.InArc(b, StoryArcs.Reference[arcFilter - 1].Id));
         if (formatFilter > 0) selection = selection.Where(b => b.Format == Enum.GetValues<BookFormat>()[formatFilter - 1]);
         if (statusFilter > 0) selection = selection.Where(b => b.ReadingStatus == Enum.GetValues<ReadingStatus>()[statusFilter - 1]);
         var terms = search.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (terms.Length > 0) selection = selection.Where(b => terms.All(term => $"{b.Title} {b.Authors} {b.Isbn} {b.Series.DisplayName()} {b.CatalogLabel()}".Contains(term, StringComparison.OrdinalIgnoreCase)));
+        if (terms.Length > 0) selection = selection.Where(b => terms.All(term => $"{b.Title} {b.Authors} {b.Isbn} {BookClassification.MainSeries(b).DisplayName()} {b.CatalogLabel()} {StoryArcs.Label(b)}".Contains(term, StringComparison.OrdinalIgnoreCase)));
         selection = sort switch { 1 => selection.OrderBy(b => b.Authors).ThenBy(b => b.Title), 2 => selection.OrderByDescending(b => b.AddedAt), 3 => selection.OrderByDescending(b => b.PublicationYear).ThenBy(b => b.Title), _ => selection.OrderBy(b => b.Title, StringComparer.CurrentCultureIgnoreCase) };
         var matching = selection.ToArray();
+        printableWishlist = matching;
         var groups = store.Preferences.Layout == 2 ? CoverGroups.Group(matching) : matching.Select(book => new[] { book }).ToArray();
         var visible = groups.Select(group =>
         {
@@ -271,7 +284,7 @@ public sealed partial class MainPage : Page
         resultCount!.Text = store.Preferences.Layout == 2
             ? $"{visible.Length:N0} {(visible.Length == 1 ? "cover" : "covers")} · {matching.Length:N0} of {total:N0} {(total == 1 ? "copy" : "copies") }"
             : $"{matching.Length:N0} of {total:N0} editions";
-        var active = new[] { seriesFilter, formatFilter, statusFilter }.Count(i => i > 0);
+        var active = new[] { seriesFilter, arcFilter, formatFilter, statusFilter }.Count(i => i > 0);
         filterButton!.Content = active > 0 ? $"Filters · {active}" : "Filters";
         if (results!.Children.LastOrDefault() is StackPanel empty) results.Children.Remove(empty);
         if (visible.Length == 0)
@@ -280,7 +293,7 @@ public sealed partial class MainPage : Page
             emptyState.Children.Add(new FontIcon { Glyph = "\uE8F1", FontSize = 40, Foreground = Brush("#92A5B7"), Margin = new(0, 0, 0, 8) });
             emptyState.Children.Add(Text(total == 0 ? "A new chapter starts here" : "No titles on this shelf", 20, "#17243B", true));
             emptyState.Children.Add(Text(total == 0 ? "Add a title, or change its reading status to see it here." : "Try a different search or clear your filters.", 14));
-            emptyState.Children.Add(ActionButton("Clear search and filters", (_, _) => { search = ""; seriesFilter = formatFilter = statusFilter = 0; store.Preferences.Type = 0; Navigate(section); }));
+            emptyState.Children.Add(ActionButton("Clear search and filters", (_, _) => { search = ""; seriesFilter = arcFilter = formatFilter = statusFilter = 0; store.Preferences.Type = 0; Navigate(section); }));
             results.Children.Add(emptyState);
         }
     }

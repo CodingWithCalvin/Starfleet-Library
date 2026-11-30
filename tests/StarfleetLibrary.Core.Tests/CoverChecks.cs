@@ -37,6 +37,8 @@ static class CoverChecks
             Check.Equal(Png, await File.ReadAllBytesAsync(results[0]!), sequence: true);
             using var offline = new HttpClient(new Handler(() => throw new HttpRequestException("Offline")));
             Check.Equal(results[0], await new CoverImageCache(offline, directory).GetAsync(Book));
+            Check.Equal(results[0], cache.CachedUrl(Book.CoverUrl));
+            Check.Equal(results[0], await new CoverImageCache(offline, directory).GetUrlAsync(Book.CoverUrl!));
             Check.Equal(0, Directory.GetFiles(directory, "*.tmp").Length);
         });
     }
@@ -68,6 +70,8 @@ static class CoverChecks
             using var unavailable = new HttpClient(new Handler(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound))));
             var fallback = new CoverImageCache(unavailable, Path.Combine(directory, "offline"), importedDirectory);
             Check.Equal(localPath, await fallback.GetAsync(book with { CoverUrl = "https://example.invalid/gone" }));
+            Check.Equal<string?>(null, await fallback.GetUrlAsync("https://example.invalid/gone")); // Never preview old artwork as a successful replacement.
+            Check.Equal<string?>(null, fallback.CachedUrl("https://example.invalid/gone"));
             var webRequests = 0;
             using var web = new HttpClient(new Handler(() => Task.FromResult(++webRequests == 1
                 ? new HttpResponseMessage(HttpStatusCode.NotFound)

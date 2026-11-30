@@ -20,20 +20,15 @@
      AutomationProperties.Name="{Binding AccessibleName}" ToolTipService.ToolTip="{Binding Title}">
     <FontIcon Glyph="&#xE8F1;" FontSize="34" Foreground="#8B99AA" />
     <Image Loaded="CoverLoaded" DataContextChanged="CoverContextChanged" Stretch="Uniform" Source="{Binding Cover}" />
-    <Canvas Width="94" Height="94" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False">
-     <Canvas.Clip><RectangleGeometry Rect="0,0,94,94" /></Canvas.Clip>
-     <Border Canvas.Left="4" Canvas.Top="18" Width="128" Height="24"
-       Background="{Binding FormatRibbonBackground}" RenderTransformOrigin="0.5,0.5">
-      <Border.RenderTransform><RotateTransform Angle="45" /></Border.RenderTransform>
-      <TextBlock Text="{Binding FormatRibbon}" Foreground="White" FontSize="10.5" FontWeight="SemiBold"
-        HorizontalAlignment="Center" VerticalAlignment="Center" />
-     </Border>
-    </Canvas>
-    <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8" Padding="9,5"
-      Background="#F0101D32" BorderBrush="#E7EDF7" BorderThickness="1" CornerRadius="12"
-      Visibility="{Binding CopyCountVisibility}" IsHitTestVisible="False">
-     <TextBlock Text="{Binding CopyCountLabel}" Foreground="White" FontSize="12" FontWeight="SemiBold" />
-    </Border>
+    <ItemsControl ItemsSource="{Binding FormatBadges}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" IsHitTestVisible="False">
+     <ItemsControl.ItemTemplate>
+      <DataTemplate>
+       <Border Background="{Binding Background}" CornerRadius="4" Padding="7,4" Margin="0,0,0,4" HorizontalAlignment="Right">
+        <TextBlock Text="{Binding Label}" Foreground="White" FontSize="10.5" FontWeight="SemiBold" />
+       </Border>
+      </DataTemplate>
+     </ItemsControl.ItemTemplate>
+    </ItemsControl>
    </Grid>
   </DataTemplate>
   <DataTemplate x:Key="CardTemplate">
