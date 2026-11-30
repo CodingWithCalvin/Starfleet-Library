@@ -42,3 +42,8 @@ check_theme draft-dark Dark Dark
 check_theme draft-system System Dark
 xcrun simctl ui "$DEVICE" appearance light
 check_theme draft-system-light observe Light current Light
+check_theme filters-dark Dark Dark filters
+check_theme filters-light Light Light filters
+check_theme guide Light Light guide
+check_theme guide-filters Dark Dark guidefilters
+check_theme guide-closed Light Light guide

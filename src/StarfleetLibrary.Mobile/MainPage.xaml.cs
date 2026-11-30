@@ -95,27 +95,29 @@ public sealed partial class MainPage : Page
         var controls=new StackPanel { Spacing=12,Margin=new(0,0,0,12) };
         var search=new TextBox { PlaceholderText="Search title, author or ISBN",Text=query,MinHeight=44 };
         AutomationProperties.SetName(search,"Search your library");
-        search.TextChanged+=(_,_)=>{query=search.Text;Refresh();};controls.Children.Add(search);
-        controls.Children.Add(Btn("Scan ISBN / barcode",ScanClicked));
-        controls.Children.Add(Btn("Buying guide / missing books",(_,_)=>ShowNumbering()));
-        if (shelf == OwnershipStatus.Wishlist) controls.Children.Add(Btn("Print wishlist", async (_, _) => await PrintShoppingAsync(() => ShoppingPrint.Wishlist(printableWishlist, WishlistPrintScope))));
-        var filters=new Grid { ColumnSpacing=8 };
-        filters.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});filters.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});filters.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
-        var types=Pick(["All types","Books","Comics"],type);AutomationProperties.SetName(types,"Book or comic filter");
-        types.SelectionChanged+=(_,_)=>{type=types.SelectedIndex;Refresh();};filters.Children.Add(types);
-        var formats=Pick(["All formats","Paperback","Hardcover","E-book","Audiobook"],format);AutomationProperties.SetName(formats,"Format filter");
-        formats.SelectionChanged+=(_,_)=>{format=formats.SelectedIndex;Refresh();};Grid.SetColumn(formats,1);filters.Children.Add(formats);
-        var layout=Btn(covers ? "List" : "Covers",(_,_)=>{covers=!covers;ShowShelf();});Grid.SetColumn(layout,2);filters.Children.Add(layout);controls.Children.Add(filters);
-        var classifications = new StackPanel { Spacing = 10 };
-        var seriesPicker = Pick(new[] { "All series" }.Concat(Enum.GetValues<TrekSeries>().Select(s => s.DisplayName())).ToArray(), shelfSeries);
-        Label(classifications, "Main series", seriesPicker);
-        var arcPicker = Pick(new[] { "All story arcs" }.Concat(StoryArcs.Reference.Select(a => a.Name)).ToArray(), shelfArc);
-        Label(classifications, "Story arc / collection", arcPicker);
-        seriesPicker.SelectionChanged += (_, _) => { shelfSeries = seriesPicker.SelectedIndex; Refresh(); };
-        arcPicker.SelectionChanged += (_, _) => { shelfArc = arcPicker.SelectedIndex; Refresh(); };
-        classifications.Children.Add(Btn("Reset series and arc filters", (_, _) => { seriesPicker.SelectedIndex = arcPicker.SelectedIndex = 0; }));
-        controls.Children.Add(new Expander { Header = "Series & story arc filters", Content = classifications, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
-        count=Txt("",12,"Muted");controls.Children.Add(count);Body.Children.Add(controls);
+        search.TextChanged+=(_,_)=>{query=search.Text;Refresh();};
+        var searchRow = new Grid { ColumnSpacing = 8 };
+        searchRow.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        searchRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        searchRow.Children.Add(search);
+        var scan = Btn("Scan", ScanClicked); AutomationProperties.SetName(scan, "Scan ISBN or barcode");
+        Grid.SetColumn(scan, 1); searchRow.Children.Add(scan); controls.Children.Add(searchRow);
+        shelfFilterButton = Btn("Filters", async (_, _) => await ShowShelfFiltersAsync());
+        var layout = Btn(covers ? "List" : "Covers", (_, _) => { covers = !covers; ShowShelf(); });
+        controls.Children.Add(ActionRow(shelfFilterButton, layout, Btn("Buying guide", (_, _) => ShowNumbering())));
+        count=Txt("",12,"Muted");
+        if (shelf == OwnershipStatus.Wishlist)
+        {
+            var totals = new Grid { ColumnSpacing = 8 };
+            totals.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+            totals.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            count.VerticalAlignment = VerticalAlignment.Center; totals.Children.Add(count);
+            var print = Btn("Print", async (_, _) => await PrintShoppingAsync(() => ShoppingPrint.Wishlist(printableWishlist, WishlistPrintScope)));
+            AutomationProperties.SetName(print, "Print wishlist"); Grid.SetColumn(print, 1); totals.Children.Add(print);
+            controls.Children.Add(totals);
+        }
+        else controls.Children.Add(count);
+        UpdateShelfFilterButton(); Body.Children.Add(controls);
         var content=new Grid();Grid.SetRow(content,1);Body.Children.Add(content);
         list=covers ? new GridView() : new ListView();
         list.SelectionMode=ListViewSelectionMode.None;list.IsItemClickEnabled=true;
@@ -236,7 +238,7 @@ public sealed partial class MainPage : Page
     private async Task<bool> Confirm(string title,string text,string action)=>await new ContentDialog { RequestedTheme=AppAppearance.Theme, XamlRoot=XamlRoot,Title=title,Content=Txt(text),PrimaryButtonText=action,CloseButtonText="Cancel" }.ShowAsync()==ContentDialogResult.Primary;
     private async Task Message(string text)=>await new ContentDialog { RequestedTheme=AppAppearance.Theme, XamlRoot=XamlRoot,Title="Could not save",Content=Txt(text),CloseButtonText="OK" }.ShowAsync();
     private static TextBox Field(StackPanel panel,string name,string value){var box=new TextBox { Text=value,MinHeight=44 };AutomationProperties.SetName(box,name);Label(panel,name,box);return box;}
-    private static void Label(StackPanel panel,string name,UIElement control){panel.Children.Add(Txt(name,13,"Muted",true));panel.Children.Add(control);}
+    private static void Label(StackPanel panel,string name,UIElement control){AutomationProperties.SetName(control,name);panel.Children.Add(Txt(name,13,"Muted",true));panel.Children.Add(control);}
     private static ComboBox Pick(string[] values,int selected)=>AppAppearance.StylePicker(new(){ItemsSource=values,SelectedIndex=selected,MinHeight=44,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Stretch});
     private static Button Btn(string text,RoutedEventHandler click,bool primary=false){var button=new Button{Content=Txt(text,14,primary ? "OnFill" : "Text",true),MinHeight=46,Padding=new(14,10,14,10),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Center,Background=Brush(primary ? "AccentFill" : "Surface"),BorderBrush=Brush("Border"),CornerRadius=new(8)};if(primary)button.Style=(Style)Application.Current.Resources["AccentButtonStyle"];button.Click+=click;return button;}
     private static TextBlock Txt(string value,double size=14,string color="Muted",bool bold=false)=>new(){Text=value,FontSize=size,Foreground=Brush(color),TextWrapping=TextWrapping.Wrap,FontWeight=bold ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal};

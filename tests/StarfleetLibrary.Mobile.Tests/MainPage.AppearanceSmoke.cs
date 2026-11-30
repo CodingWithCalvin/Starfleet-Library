@@ -19,6 +19,7 @@ public sealed partial class MainPage
         ShowShelf();
         SyncStatus.Content = "Appearance check · local test data";
         string? lastStep = null;
+        Task? filterPopup = null;
         while (true)
         {
             await Task.Delay(100);
@@ -28,6 +29,16 @@ public sealed partial class MainPage
             lastStep = parts[0];
             try
             {
+                if (filterPopup is not null)
+                {
+                    var before = (type, format, shelfSeries, shelfArc, numberedSeries, numberedArc, numberedFormat, firstNumber, lastNumber, onlyMissingNumbers, startedArcsOnly);
+                    var firstPicker = Visuals(filterDialog!).OfType<ComboBox>().First();
+                    firstPicker.SelectedIndex = (firstPicker.SelectedIndex + 1) % firstPicker.Items.Count;
+                    filterDialog!.Hide(); await filterPopup; filterPopup = null;
+                    Check(before == (type, format, shelfSeries, shelfArc, numberedSeries, numberedArc, numberedFormat, firstNumber, lastNumber, onlyMissingNumbers, startedArcsOnly), "Cancelling filters changed the results");
+                }
+                if (parts[3] == "filters") ShowShelf();
+                if (parts[3] is "guide" or "guidefilters") ShowNumbering();
                 if (parts[3] == "editor")
                 {
                     ShowEditor(new Book { Title = "Unsaved appearance draft", Ownership = OwnershipStatus.Wishlist }, true);
@@ -62,7 +73,7 @@ public sealed partial class MainPage
                 Check(ReferenceEquals(windowContent, xamlRoot.Content) && ReferenceEquals(screen, Body.Children[0]), "Screen was rebuilt");
                 Check(savedState == (shelf, query, type, format, shelfSeries, shelfArc, covers, editing, detail, numbering), "Navigation or filters changed");
                 Check(textFields.All(field => field.box.Text == field.Text), "Search or unsaved draft changed");
-                Check(pickers.Length >= 2 && pickers.All(field => field.box.SelectedIndex == field.SelectedIndex), "Picker selections changed");
+                Check((editing ? pickers.Length >= 2 : pickers.Length == (numbering ? 1 : 0)) && pickers.All(field => field.box.SelectedIndex == field.SelectedIndex), "Filters are expanded or picker selections changed");
                 var dark = expected == ElementTheme.Dark;
                 CheckColor(Background, "Background", dark); // An existing XAML ThemeResource.
                 Check(ReferenceEquals(textBrush, AppAppearance.Brush("Text")), "Existing C# brushes were replaced");
@@ -73,6 +84,20 @@ public sealed partial class MainPage
                     CheckColor(picker.Background, "Surface", dark);
                 }
                 Check(File.ReadAllText(Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "appearance.txt")) == AppAppearance.Mode.ToString(), "Preference was not persisted");
+                if (parts[3] is "filters" or "guidefilters")
+                {
+                    filterPopup = numbering ? ShowNumberedFiltersAsync() : ShowShelfFiltersAsync();
+                    var deadline = DateTime.UtcNow.AddSeconds(10);
+                    while (filterDialog?.IsLoaded != true && DateTime.UtcNow < deadline) await Task.Delay(100);
+                    Check(filterDialog?.IsLoaded == true, "Filter popup did not open");
+                    var popupPickers = Visuals(filterDialog!).OfType<ComboBox>().ToArray();
+                    Check(popupPickers.Length == (numbering ? 3 : 4), "Filter popup is missing selectors");
+                    foreach (var picker in popupPickers)
+                    {
+                        CheckColor(picker.Foreground, "Text", dark);
+                        CheckColor(picker.Background, "Surface", dark);
+                    }
+                }
                 File.WriteAllText(result, $"{lastStep}:PASS");
                 Console.WriteLine($"STARFLEET_APPEARANCE_PASS {lastStep} {AppAppearance.Mode} {expected}");
             }

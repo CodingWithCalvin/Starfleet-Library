@@ -1,5 +1,5 @@
 using StarfleetLibrary.Controls;
-using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Automation;
 using Windows.ApplicationModel.DataTransfer;
 using StarfleetLibrary.Core;
 
@@ -23,57 +23,26 @@ public sealed partial class MainPage
         Heading.Text = "Missing books";
         var panel = PagePanel("Back to " + (shelf == OwnershipStatus.Owned ? "collection" : "wishlist"), (_, _) => ShowShelf());
         var view = Pick(["Buying guide", "Numbered series", "Story arcs"], buyingGuideView ? 0 : storyArcView ? 2 : 1);
-        Label(panel, "View", view);
+        AutomationProperties.SetName(view, "Missing books view");
+        numberedFilterButton = Btn("Filters", async (_, _) => await ShowNumberedFiltersAsync());
+        panel.Children.Add(ActionRow(view, numberedFilterButton));
+        UpdateNumberedFilterButton();
         view.SelectionChanged += (_, _) => { buyingGuideView = view.SelectedIndex == 0; storyArcView = view.SelectedIndex == 2; ShowNumbering(); };
-        var series = Pick(new[] { "All series" }.Concat(Enum.GetValues<TrekSeries>().Select(value => value.DisplayName())).ToArray(), numberedSeries + 1);
-        Label(panel, "Main series", series);
-        var arcPicker = Pick(new[] { "All story arcs" }.Concat(StoryArcs.Reference.Select(a => a.Name)).ToArray(), numberedArc);
-        Label(panel, "Story arc / collection", arcPicker);
-        CheckBox? startedToggle = null;
-        arcPicker.SelectionChanged += (_, _) => { numberedArc = arcPicker.SelectedIndex; if (startedToggle is not null) startedToggle.IsEnabled = numberedArc == 0; RefreshNumbering(); };
-        var formatPicker = Pick(["Print books", "Any format", "Paperback", "Hardcover", "E-book", "Audiobook"], numberedFormat);
-        Label(panel, "Format", formatPicker);
-        var options = new StackPanel { Spacing = 12 };
-        var optionParent = buyingGuideView ? options : panel;
-        if (buyingGuideView) panel.Children.Add(new Expander { Header = "Range & options", Content = options, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
-        var range = new Grid { ColumnSpacing = 12 };
-        range.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-        range.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-        var startPanel = new StackPanel { Spacing = 8 }; var endPanel = new StackPanel { Spacing = 8 };
-        var first = Field(startPanel, "First number", firstNumber); var last = Field(endPanel, "Last number", lastNumber);
-        first.IsEnabled = last.IsEnabled = numberedSeries >= 0;
-        first.InputScope = new() { Names = { new InputScopeName { NameValue = InputScopeNameValue.Number } } };
-        last.InputScope = new() { Names = { new InputScopeName { NameValue = InputScopeNameValue.Number } } };
-        range.Children.Add(startPanel); Grid.SetColumn(endPanel, 1); range.Children.Add(endPanel); if (!storyArcView) optionParent.Children.Add(range);
-        optionParent.Children.Add(Txt(buyingGuideView ? "Wishlist + missing numbers + story-arc parts. All series checks numbered runs you have started; choose a main series to set its range. Selecting an arc includes it even if unstarted. ISBNs are edition references; reprints may differ." : storyArcView ? "Complete your multi-part stories. Print books counts paperbacks and hardcovers; an ebook omnibus won't fill a print gap." : "Print books counts paperbacks and hardcovers. Classic Pocket Books ranges are suggested; adjust for your numbering scheme. Only saved book numbers count; comics are excluded.", 12));
-        var missing = new CheckBox { Content = storyArcView ? "Only missing parts" : "Only missing numbers", IsChecked = onlyMissingNumbers };
-        missing.Click += (_, _) => { onlyMissingNumbers = missing.IsChecked == true; RefreshNumbering(); }; if (!buyingGuideView) panel.Children.Add(missing);
-        if (storyArcView || buyingGuideView)
-        {
-            var started = new CheckBox { Content = "Only sets I own in this format (all-arcs view)", IsChecked = startedArcsOnly, IsEnabled = numberedArc == 0 }; startedToggle = started;
-            started.Click += (_, _) => { startedArcsOnly = started.IsChecked == true; RefreshNumbering(); }; optionParent.Children.Add(started);
-        }
-        if (buyingGuideView) panel.Children.Add(Btn("Copy buying guide", (_, _) =>
+        Button? copy = null;
+        if (buyingGuideView) copy = Btn("Copy", (_, _) =>
         {
             var guide = BuildBuyingGuide(); var data = new DataPackage();
             data.SetText($"{(NumberedSeries?.DisplayName() ?? "All series")}\n\n" + guide.ShoppingList + "\n\n" + string.Join("\n", guide.Warnings));
             try { Clipboard.SetContent(data); SyncStatus.Content = "Buying guide copied."; }
             catch { SyncStatus.Content = "Could not copy the buying guide."; }
-        }));
-        numberedResults = new StackPanel { Spacing = 14 }; panel.Children.Add(numberedResults);
-        panel.Children.Insert(panel.Children.Count - 1, Btn(buyingGuideView ? "Print buying guide" : "Print missing books", async (_, _) => await PrintShoppingAsync(() =>
+        });
+        if (copy is not null) AutomationProperties.SetName(copy, "Copy buying guide");
+        var print = Btn(buyingGuideView ? "Print buying guide" : "Print missing books", async (_, _) => await PrintShoppingAsync(() =>
             ShoppingPrint.Missing(store.Books, buyingGuideView ? "buying" : storyArcView ? "arcs" : "numbers", NumberedSeries,
                 numberedFormat <= 1 ? null : (BookFormat)(numberedFormat - 2), int.TryParse(firstNumber, out var printFirst) ? printFirst : 0,
-                int.TryParse(lastNumber, out var printLast) ? printLast : 0, numberedFormat == 0, startedArcsOnly, NumberedArc))));
-        series.SelectionChanged += (_, _) =>
-        {
-            numberedSeries = series.SelectedIndex - 1; first.IsEnabled = last.IsEnabled = numberedSeries >= 0;
-            var end = (numberedSeries < 0 ? 0 : NumberedBooks.SuggestedEnd(store.Books, (TrekSeries)numberedSeries));
-            first.Text = firstNumber = "1"; last.Text = lastNumber = end > 0 ? end.ToString() : ""; RefreshNumbering();
-        };
-        formatPicker.SelectionChanged += (_, _) => { numberedFormat = formatPicker.SelectedIndex; RefreshNumbering(); };
-        first.TextChanged += (_, _) => { firstNumber = first.Text; RefreshNumbering(); };
-        last.TextChanged += (_, _) => { lastNumber = last.Text; RefreshNumbering(); };
+                int.TryParse(lastNumber, out var printLast) ? printLast : 0, numberedFormat == 0, startedArcsOnly, NumberedArc)));
+        panel.Children.Add(copy is null ? print : ActionRow(copy, print));
+        numberedResults = new StackPanel { Spacing = 14 }; panel.Children.Add(numberedResults);
         RefreshNumbering();
     }
 
