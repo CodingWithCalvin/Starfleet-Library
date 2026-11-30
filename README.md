@@ -64,7 +64,7 @@ The checked-in example defaults to private access. Public mode never uploads the
 
 With `PUBLIC_READER_ENABLED` absent or set to `"false"`, use the following optional password setup instead:
 
-1. **Once, to enable password sign-in:** copy **Settings → Show iPhone connection code** from the Windows app, or use your existing recovery copy. Paste it into **Private connection code** at your Worker address.
+1. **Once, to enable password sign-in:** open **Settings → Connect iPhone → Copy or show the connection code** in the Windows app and copy the code, or use your existing recovery copy. Paste it into **Private connection code** at your Worker address.
 2. Choose a unique **library password** of at least 14 characters and select **Save password and open library**. Save the password and recovery connection code in your password manager.
 3. **After setup, on any browser or phone:** open your Worker address and enter only your library password. The Windows app does not need to be running or accessible, and a new browser does not need a connection code. The site reads the latest catalog already synced to Cloudflare.
 
@@ -201,11 +201,11 @@ An empty catalog is valid; you can add books afterward. Existing local books and
 
 Reopen the desktop app, then:
 
-1. Open **Settings** and select **Show iPhone connection code**.
+1. Open **Settings → Connect iPhone** to display a private QR code generated locally on your PC.
 2. Install your iPhone build using the [sideloading guide](docs/NATIVE-IOS.md#sideload-on-your-iphone-from-windows).
-3. Open the connection control in the iPhone app, paste the code, and connect.
+3. Open the connection control in the iPhone app, choose **Scan QR code**, scan the desktop screen, and select **Connect**. No cross-device copy/paste is needed. **Paste code** remains available for recovery codes copied with the desktop's **Copy or show the connection code** option.
 
-The connection code contains the service URL and credentials needed to access and decrypt your library. Keep it private and save a recovery copy in a password manager. Each device retains its local catalog for offline use and syncs while the app is open. Keep local backups too: hosted ciphertext cannot recover a lost decryption key.
+The QR code and text code contain the service URL and credentials needed to access and decrypt your library. QR images are generated in memory without an external image service. Keep the code private and save a recovery copy in a password manager. Each device retains its local catalog for offline use and syncs while the app is open. Pairing errors distinguish invalid codes, server access, network failures, decryption and secure storage. Keep local backups too: hosted ciphertext cannot recover a lost decryption key.
 
 ### Maintaining your fork
 

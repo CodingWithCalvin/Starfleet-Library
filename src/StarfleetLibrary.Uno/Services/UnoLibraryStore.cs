@@ -47,7 +47,7 @@ public sealed class UnoLibraryStore
                 CopyImages(Path.Combine(source, "Data", "StarfleetLibrary", "covers"), CoverDirectory);
                 CopyImages(Path.Combine(source, "Cache", "covers"), CacheDirectory);
                 await repository.SaveAsync(imported);
-                ImportMessage = $"Copied {imported.Count} titles and their covers from your MAUI library. This library is now independent.";
+                ImportMessage = $"Imported {imported.Count} titles and their covers from your previous library.";
             }
             books = await repository.LoadAsync();
             if (!File.Exists(CatalogPath)) await repository.SaveAsync(books);

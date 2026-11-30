@@ -13,13 +13,7 @@ namespace StarfleetLibrary.Mobile.Services;
 
 public static class PrivateConnection
 {
-    public static PrivateSyncSettings Parse(string code)
-    {
-        var value=code.Trim();
-        if(value.StartsWith("starfleet-v1:"))value=Encoding.UTF8.GetString(Convert.FromBase64String(value[13..]));
-        var settings=JsonSerializer.Deserialize(value,PrivateJson.Context.PrivateSyncSettings) ?? throw new InvalidDataException("Invalid connection code.");
-        settings.Validate();return settings;
-    }
+    public static PrivateSyncSettings Parse(string code) => ConnectionCode.Parse(code);
     public static async Task<PrivateSyncSettings?> ReadAsync()
     {
         string? json;
@@ -27,7 +21,7 @@ public static class PrivateConnection
         using var query=new SecRecord(SecKind.GenericPassword) { Service="com.calvin.starfleetlibrary.sync",Account="private-vault",Synchronizable=false };
         using var record=SecKeyChain.QueryAsRecord(query,out var status);
         if(status==SecStatusCode.ItemNotFound)return null;
-        if(status!=SecStatusCode.Success)throw new InvalidOperationException("Unlock your iPhone to connect to your library.");
+        if(status!=SecStatusCode.Success)throw new InvalidOperationException($"Could not read the saved connection (Keychain: {status}, {(int)status}). Unlock your iPhone and retry.");
         json=record?.ValueData is { } value ? Encoding.UTF8.GetString(value.ToArray()) : null;
         await Task.CompletedTask;
 #else
@@ -50,7 +44,7 @@ public static class PrivateConnection
         using var record=new SecRecord(SecKind.GenericPassword) { Service=query.Service,Account=query.Account,ValueData=data,Accessible=SecAccessible.WhenUnlockedThisDeviceOnly,Synchronizable=false };
         var status=SecKeyChain.Add(record);
         if(status==SecStatusCode.DuplicateItem) { using var update=new SecRecord { ValueData=data };status=SecKeyChain.Update(query,update); }
-        if(status!=SecStatusCode.Success)throw new InvalidOperationException("The private connection could not be saved in Keychain.");
+        if(status!=SecStatusCode.Success)throw new InvalidOperationException($"The library is reachable, but the connection could not be saved (Keychain: {status}, {(int)status}). Keep the phone unlocked and retry. If this continues, report this error and how the app was installed.");
 #else
         var folder=Windows.Storage.ApplicationData.Current.LocalFolder.Path;Directory.CreateDirectory(folder);
         var encrypted=await new DataProtectionProvider("LOCAL=user").ProtectAsync(CryptographicBuffer.ConvertStringToBinary(json,BinaryStringEncoding.Utf8));

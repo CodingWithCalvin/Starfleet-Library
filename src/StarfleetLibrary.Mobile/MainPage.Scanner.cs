@@ -22,6 +22,12 @@ public sealed partial class MainPage
     }
     private async Task ShowScannedAsync(string value)
     {
+        if (value.TrimStart().StartsWith(StarfleetLibrary.Sync.ConnectionCode.Prefix, StringComparison.Ordinal))
+        {
+            await PairLibraryAsync(value);
+            ShowShelf();
+            return;
+        }
         var code=IsbnUtility.Normalize(value);
         if(!(code.Length==13 && (code.StartsWith("978") || code.StartsWith("979")) || code.Length==10) || !IsbnUtility.IsValid(code))
         {

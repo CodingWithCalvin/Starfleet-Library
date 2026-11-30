@@ -15,7 +15,7 @@
     <!-- Package Publisher -->
     <ApplicationPublisher>Starfleet Library</ApplicationPublisher>
     <!-- Package Description -->
-    <Description>A personal Star Trek library for Windows, built with Uno Platform.</Description>
+    <Description>A personal Star Trek library for Windows.</Description>
     <!--
       If you encounter this error message:
 
@@ -39,6 +39,8 @@
     <UnoFeatures></UnoFeatures>
   </PropertyGroup>
   <ItemGroup>
+    <PackageVersion Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="QRCoder" />
     <ProjectReference Include="..\StarfleetLibrary.Core\StarfleetLibrary.Core.csproj" />
     <ProjectReference Include="..\StarfleetLibrary.Sync\StarfleetLibrary.Sync.csproj" />
   </ItemGroup>

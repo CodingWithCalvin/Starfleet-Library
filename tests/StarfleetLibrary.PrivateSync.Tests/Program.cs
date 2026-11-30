@@ -23,6 +23,7 @@ if(args.Length==2 && args[0]=="--browser-fixture")
     return;
 }
 
+ConnectionCodeChecks.Run();
 var settings=new PrivateSyncSettings("https://vault.example/",Guid.NewGuid(),Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
 var server=new VaultServer();using var desktop=settings.CreateClient(server);using var phone=settings.CreateClient(server);
 var book=new Book { Title="A private Star Trek title",Series=TrekSeries.Titan,StoryArcId="destiny",StoryArcPart=3,Notes="These notes must never reach the service in plaintext" };

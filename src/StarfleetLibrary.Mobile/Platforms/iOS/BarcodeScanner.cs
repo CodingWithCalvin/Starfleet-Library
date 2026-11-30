@@ -7,20 +7,22 @@ namespace StarfleetLibrary.Mobile.Platforms.iOS;
 
 public static class BarcodeScanner
 {
-    public static async Task<string?> ScanAsync()
+    public static async Task<string?> ScanAsync(bool connectionCode = false)
     {
         if (!await AVCaptureDevice.RequestAccessForMediaTypeAsync(AVAuthorizationMediaType.Video))
-            throw new InvalidOperationException("Camera access is off. Enable it in iPhone Settings, or enter the ISBN manually.");
+            throw new InvalidOperationException(connectionCode
+                ? "Camera access is off. Enable it in iPhone Settings, or paste the connection code instead."
+                : "Camera access is off. Enable it in iPhone Settings, or enter the ISBN manually.");
         var window = UIApplication.SharedApplication.ConnectedScenes.OfType<UIWindowScene>()
             .Where(scene => scene.ActivationState == UISceneActivationState.ForegroundActive)
             .SelectMany(scene => scene.Windows).FirstOrDefault(window => window.IsKeyWindow);
         var presenter = window?.RootViewController ?? throw new InvalidOperationException("The scanner could not open.");
         while (presenter.PresentedViewController is { } presented) presenter = presented;
-        using var scanner = new ScannerController();
+        using var scanner = new ScannerController(connectionCode) { ModalPresentationStyle = UIModalPresentationStyle.FullScreen };
         presenter.PresentViewController(scanner, true, null);
         return await scanner.Result;
     }
-    private sealed class ScannerController : UIViewController
+    private sealed class ScannerController(bool connectionCode) : UIViewController
     {
         private readonly TaskCompletionSource<string?> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly AVCaptureSession session = new();
@@ -30,13 +32,12 @@ public static class BarcodeScanner
         private NSObject? backgroundObserver;
         private bool finished;
         public Task<string?> Result => completion.Task;
-        public ScannerController() { ModalPresentationStyle = UIModalPresentationStyle.FullScreen; }
         public override void ViewDidLoad()
         {
             base.ViewDidLoad(); View!.BackgroundColor = UIColor.Black;
-            var hint = new UILabel { Text = "Fit the whole ISBN / UPC barcode inside the camera view", TextColor = UIColor.White, Lines = 2, TextAlignment = UITextAlignment.Center, TranslatesAutoresizingMaskIntoConstraints = false };
+            var hint = new UILabel { Text = connectionCode ? "Scan the QR code in desktop Settings → Connect iPhone" : "Fit the whole ISBN / UPC barcode inside the camera view", TextColor = UIColor.White, Lines = 2, TextAlignment = UITextAlignment.Center, TranslatesAutoresizingMaskIntoConstraints = false };
             View.AddSubview(hint);
-            var manual = Button("Enter ISBN", () => Finish("manual")); var cancel = Button("Cancel", () => Finish(null));
+            var manual = Button(connectionCode ? "Paste code" : "Enter ISBN", () => Finish("manual")); var cancel = Button("Cancel", () => Finish(null));
             View.AddSubview(manual); View.AddSubview(cancel);
             NSLayoutConstraint.ActivateConstraints([
                 hint.TopAnchor.ConstraintEqualTo(View.SafeAreaLayoutGuide.TopAnchor, 22), hint.LeadingAnchor.ConstraintEqualTo(View.LeadingAnchor, 20), hint.TrailingAnchor.ConstraintEqualTo(View.TrailingAnchor, -20),
@@ -52,13 +53,14 @@ public static class BarcodeScanner
                 if (!session.CanAddInput(input) || !session.CanAddOutput(output)) throw new InvalidOperationException("Barcode scanning is unavailable.");
                 session.AddInput(input); session.AddOutput(output);
                 reader = new Reader(value => Finish(value)); output.SetDelegate(reader, DispatchQueue.MainQueue);
-                output.MetadataObjectTypes = (AVMetadataObjectType.EAN13Code | AVMetadataObjectType.EAN8Code | AVMetadataObjectType.UPCECode | AVMetadataObjectType.Code128Code | AVMetadataObjectType.QRCode) & output.AvailableMetadataObjectTypes;
+                var types = connectionCode ? AVMetadataObjectType.QRCode : AVMetadataObjectType.EAN13Code | AVMetadataObjectType.EAN8Code | AVMetadataObjectType.UPCECode | AVMetadataObjectType.Code128Code | AVMetadataObjectType.QRCode;
+                output.MetadataObjectTypes = types & output.AvailableMetadataObjectTypes;
                 session.CommitConfiguration();
                 preview = new AVCaptureVideoPreviewLayer(session) { VideoGravity = AVLayerVideoGravity.ResizeAspectFill };
                 View.Layer.InsertSublayer(preview, 0);
                 cameraQueue.DispatchAsync(() => { if (!finished) session.StartRunning(); });
             }
-            catch (Exception ex) { hint.Text = ex.Message + " Use Enter ISBN below."; }
+            catch (Exception ex) { hint.Text = ex.Message + (connectionCode ? " Use Paste code below." : " Use Enter ISBN below."); }
         }
         private static UIButton Button(string title, Action action)
         {

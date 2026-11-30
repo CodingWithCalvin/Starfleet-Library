@@ -102,7 +102,7 @@ public sealed partial class MainPage
         }
         var delete = ActionButton("Remove from library", async (_, _) =>
         {
-            if (!await ConfirmAsync("Remove this edition?", $"Remove “{book.Title}” and its reading log from this Uno library?", "Remove")) return;
+            if (!await ConfirmAsync("Remove this edition?", $"Remove “{book.Title}” and its reading log from your library?", "Remove")) return;
             try { await store.DeleteAsync(book.Id, book); rows.Remove(book.Id); ReturnFromDetails(); ShowNotice("Edition removed."); }
             catch (Exception ex) { ShowNotice(ex.Message, true); }
         });
@@ -229,17 +229,16 @@ public sealed partial class MainPage
         var stack = new StackPanel { Spacing = 20 };
         var backup = new StackPanel { Spacing = 14 };
         backup.Children.Add(Text("Keep your library safe", 22, "#17243B", true));
-        backup.Children.Add(Text("Export a JSON backup of every edition, note and reading log. Backups are compatible with the MAUI app. Image files are stored separately; JSON includes cover URLs, but does not embed local artwork."));
+        backup.Children.Add(Text("Export a backup of every edition, note and reading log. Image files are stored separately; backups include cover URLs, but do not embed local artwork."));
         var export = ActionButton("Export catalog backup", async (_, _) => await ExportAsync(), true);
         export.IsEnabled = !store.IsReadOnly; backup.Children.Add(export);
         var restore = ActionButton("Restore from backup", async (_, _) => await RestoreAsync()); restore.IsEnabled = !store.IsReadOnly; backup.Children.Add(restore);
-        backup.Children.Add(Text("Restoring replaces this Uno catalog after confirmation. A copy of the current catalog is saved in the Backups folder first.", 12));
+        backup.Children.Add(Text("Restoring replaces this library after confirmation. A copy of the current library is saved in the Backups folder first. Changes also sync to your connected devices.", 12));
         stack.Children.Add(Surface(backup));
         stack.Children.Add(Surface(SyncSettings()));
         var local = new StackPanel { Spacing = 14 };
         local.Children.Add(Text("A library of your own", 22, "#17243B", true));
-        local.Children.Add(Text($"{store.Books.Count} editions stored on this PC. Private sync connects this catalog to the Uno mobile companion. Your MAUI library and Calibre files remain independent."));
-        var path = Text(store.Root, 12); path.IsTextSelectionEnabled = true; local.Children.Add(path);
+        local.Children.Add(Text($"{store.Books.Count} editions stored on this PC. Private sync keeps your collection and wishlist available on your connected devices."));
         local.Children.Add(ActionButton("Open library folder", async (_, _) =>
         {
             try { await Windows.System.Launcher.LaunchFolderPathAsync(store.Root); }
@@ -248,17 +247,53 @@ public sealed partial class MainPage
         stack.Children.Add(Surface(local));
         var about = new StackPanel { Spacing = 12 };
         about.Children.Add(Text("Starfleet Library", 22, "#17243B", true));
-        about.Children.Add(Text("Windows edition · Built with Uno Platform and WinUI"));
-        about.Children.Add(Text("A local copy stays on this device. When private sync is connected, editions and cover images are shared with your Uno mobile companion."));
+        about.Children.Add(Text("Your personal Star Trek library"));
+        about.Children.Add(Text("A local copy stays on this device. When private sync is connected, editions and cover images are shared with your iPhone."));
         stack.Children.Add(Surface(about));
-        var clear = ActionButton("Clear this Uno catalog", async (_, _) =>
+        var danger = new StackPanel { Spacing = 12 };
+        danger.Children.Add(Text("Delete Library", 22, "#B42318", true));
+        danger.Children.Add(Text("Warning: this removes every book and comic from your collection and wishlist, including notes and reading history.", 14, "#B42318", true));
+        danger.Children.Add(Text("When sync is connected, these deletions also reach your other devices and the web library. A local backup is saved first; restoring it is a separate action.", 14, "#8A1C13"));
+        var clear = ActionButton("Delete Library", async (_, _) =>
         {
-            if (!await ConfirmAsync("Clear this library?", "Remove every edition from the Uno catalog? Your MAUI and Calibre libraries remain untouched. A catalog backup will be saved first.", "Clear catalog")) return;
-            try { await store.ReplaceAsync([]); rows.Clear(); Navigate("Collection"); ShowNotice("Catalog cleared. The previous catalog is in your Backups folder."); }
+            if (!await ConfirmDeleteLibraryAsync()) return;
+            try { await store.ReplaceAsync([]); rows.Clear(); Navigate("Collection"); ShowNotice("Library deleted. A backup is in your Backups folder. Connected devices will receive these deletions."); }
             catch (Exception ex) { ShowNotice(ex.Message, true); }
         });
-        clear.IsEnabled = !store.IsReadOnly; stack.Children.Add(clear);
+        clear.Style = DeleteButtonStyle();
+        clear.Background = Brush("#B42318"); clear.Foreground = Brush("#FFFFFF"); clear.BorderBrush = Brush("#B42318");
+        AutomationProperties.SetAutomationId(clear, "DeleteLibrary");
+        clear.IsEnabled = !store.IsReadOnly && store.Books.Count > 0; danger.Children.Add(clear);
+        var dangerCard = Surface(danger); dangerCard.Background = Brush("#FFF3F2"); dangerCard.BorderBrush = Brush("#B42318"); dangerCard.BorderThickness = new Thickness(2);
+        stack.Children.Add(dangerCard);
         ScrollBody(stack);
+    }
+
+    private static Style DeleteButtonStyle()
+    {
+        var style = new Style(typeof(Button));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, Brush("#B42318")));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, Brush("#FFFFFF")));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, Brush("#B42318")));
+        return style;
+    }
+
+    private async Task<bool> ConfirmDeleteLibraryAsync()
+    {
+        var panel = new StackPanel { Spacing = 14, MaxWidth = 440 };
+        panel.Children.Add(Text($"Delete all {store.Books.Count} editions?", 20, "#B42318", true));
+        panel.Children.Add(Text("Your collection, wishlist, notes and reading history will be removed. When sync is connected, the deletions also apply to your other devices and the web library.", 14, "#B42318", true));
+        panel.Children.Add(Text("A backup is saved on this PC before deletion. You would need to restore that backup to recover the library.", 14));
+        var input = new TextBox { Header = "Type DELETE to confirm", PlaceholderText = "DELETE", MaxLength = 6 };
+        panel.Children.Add(input);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot, Title = "Warning: Delete Library", RequestedTheme = ElementTheme.Light,
+            Content = panel, PrimaryButtonText = "Delete Library", PrimaryButtonStyle = DeleteButtonStyle(),
+            CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close, IsPrimaryButtonEnabled = false
+        };
+        input.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = input.Text.Equals("DELETE", StringComparison.Ordinal);
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
     private async Task ExportAsync()

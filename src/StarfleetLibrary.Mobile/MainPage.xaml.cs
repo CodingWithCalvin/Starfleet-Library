@@ -41,19 +41,19 @@ public sealed partial class MainPage : Page
 
     private async Task SyncAsync()
     {
-        if (syncing || store.LoadError is not null) { if (store.LoadError is not null) SyncStatus.Content = store.LoadError; return; }
+        if (pairing || syncing || store.LoadError is not null) { if (store.LoadError is not null) SyncStatus.Content = store.LoadError; return; }
         syncing = true;
         SyncStatus.Content = "Syncing your library…";
         try
         {
             var settings=await Services.PrivateConnection.ReadAsync();
-            if(settings is null){SyncStatus.Content="Pair your private library · Tap to connect";return;}
+            if(settings is null){SyncStatus.Content="Connect your library · Tap to scan a QR code";return;}
             using var privateHttp=settings.CreateClient();
             await store.SyncAsync(privateHttp, coverCache);
             SyncStatus.Content = store.Conflicts.Length > 0 ? $"{store.Conflicts.Length} changes need review · Tap here" : $"Synced {DateTime.Now:t} · Catalog saved here";
             if (!editing && !detail && !scanning) { if (numbering) RefreshNumbering(); else Refresh(); }
         }
-        catch { SyncStatus.Content = store.LastSync is not null ? "Offline · Changes saved here · Tap to retry" : "Connect to load your library · Tap to retry"; }
+        catch (Exception error) { SyncStatus.Content = ConnectionCode.ConnectionError(error) + " · Tap to retry"; }
         finally { syncing = false; }
     }
     private async void SyncClicked(object sender,RoutedEventArgs e)
