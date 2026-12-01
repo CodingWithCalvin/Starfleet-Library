@@ -2,9 +2,9 @@ name: Azure community service
 on:
   push:
     branches: [main, 'feature/azure-community-catalog']
-    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'tests/StarfleetLibrary.Server.Tests/**', '.github/workflows/server.yml', 'Directory.Build.props', 'global.json']
+    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'src/StarfleetLibrary.Uno/Services/ISBNLookup.cs', 'cloudflare/public/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/browser/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml', 'Directory.Build.props', 'global.json']
   pull_request:
-    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'tests/StarfleetLibrary.Server.Tests/**', '.github/workflows/server.yml']
+    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'src/StarfleetLibrary.Uno/Services/ISBNLookup.cs', 'cloudflare/public/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/browser/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,23 @@ jobs:
         run: dotnet run --project tests/StarfleetLibrary.Server.Tests -c Release
       - name: Test existing library behavior
         run: dotnet run --project tests/StarfleetLibrary.Core.Tests -c Release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
+      - name: Test catalog, administration and phone layouts
+        working-directory: tests/browser
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test
+      - name: Validate deployment and migration tooling
+        run: |
+          az bicep build --file infra/azure/main.bicep --stdout > /dev/null
+          dotnet build tools/StarfleetLibrary.Admin -c Release
+          dotnet tool restore
+          dotnet ef migrations has-pending-model-changes --project src/StarfleetLibrary.Server
       - name: Publish Azure service
         run: dotnet publish src/StarfleetLibrary.Server -c Release -o artifacts/server
       - uses: actions/upload-artifact@v4

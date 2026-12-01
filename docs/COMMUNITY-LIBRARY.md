@@ -33,6 +33,17 @@ Official publisher/license-holder evidence is required. A title containing “St
 - Social sign-in uses established ASP.NET Core authentication handlers. Accounts are identified by provider and stable subject, never by display name. Linking another provider requires an already authenticated account; matching email addresses alone must not merge libraries.
 - Personal libraries use account-private hosted storage, with encryption in transit/at rest and service access for synchronization. This differs from the old device-key encrypted vault; the migration must state that distinction clearly. The shared bibliographic catalog is intentionally public.
 
+## Catalog and administration screens
+
+- Everyone can browse approved definitions, edition details, licensing references and approved revision history without seeing anyone's personal copies.
+- Members can add approved editions, submit revisions, compare changes, review evidence and report problems. Their submissions and reviewer feedback have a separate view.
+- Administrators can inspect all definitions (including pending and withdrawn records), audit history and reports. They may reject unsuitable submissions or withdraw an approved definition with a recorded reason. Withdrawal preserves existing personal records and prevents new additions.
+- The initial catalog import has its own administration section. The approval exception cannot be reopened after the one-time import closes.
+- Owners can appoint administrators and suspend abusive accounts. The first owner must be explicitly granted through the Azure database administration tool after signing in. The first public visitor never receives owner access automatically.
+- Owner and administrator screens expose shared catalog data, moderation records and account roles. They do not expose personal collection notes, reading history or copy counts.
+
+Deployment instructions are in [the Azure guide](../infra/azure/README.md).
+
 ## Migration and release order
 
 1. Implement and test account isolation, revision approval and collection references locally. Provision a separate Azure environment and configure providers.

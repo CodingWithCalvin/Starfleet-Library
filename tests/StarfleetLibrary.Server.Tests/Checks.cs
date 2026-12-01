@@ -12,12 +12,14 @@ using Microsoft.Extensions.Options;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server;
 using StarfleetLibrary.Server.Data;
+using SkiaSharp;
 
 var root = Path.Combine(Path.GetTempPath(), "starfleet-account-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 var checkout = new DirectoryInfo(AppContext.BaseDirectory);
 while (checkout is not null && !File.Exists(Path.Combine(checkout.FullName, "StarfleetLibrary.Uno.slnx"))) checkout = checkout.Parent;
 var serverRoot = Path.Combine(checkout?.FullName ?? throw new InvalidOperationException("Checkout not found."), "src", "StarfleetLibrary.Server");
+var browserTests = args.Contains("--browser");
 await using var factory = new WebApplicationFactory<CatalogService>().WithWebHostBuilder(builder =>
 {
     builder.UseContentRoot(serverRoot);
@@ -25,11 +27,13 @@ await using var factory = new WebApplicationFactory<CatalogService>().WithWebHos
     builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
     {
         ["ConnectionStrings:LocalLibrary"] = "Data Source=" + Path.Combine(root, "library.db"),
+        ["Covers:LocalDirectory"] = Path.Combine(root, "covers"),
         ["Logging:LogLevel:Default"] = "Warning"
     }));
 });
+if (browserTests) factory.UseKestrel(options => options.ListenLocalhost(5268));
 using var anonymous = Client();
-var members = Enumerable.Range(0, 5).Select(i => new Member { DisplayName = "Member " + i, IsAdmin = i == 4 }).ToArray();
+var members = Enumerable.Range(0, 6).Select(i => new Member { DisplayName = "Member " + i, IsAdmin = i == 4, IsOwner = i == 5 }).ToArray();
 await using (var scope = factory.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
@@ -43,11 +47,25 @@ try
     await Status(await anonymous.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
     await Status(await anonymous.PostAsJsonAsync("/api/collection", new CollectionCopy()), HttpStatusCode.Unauthorized);
     Pass("anonymous requests cannot access personal collections");
+    Assert((await anonymous.GetStringAsync("/")).Contains("STARFLEET"), "Browser shell was not served");
+    Assert((await anonymous.GetStringAsync("/shared/buying-guide.js")).Contains("export function buyingGuide"), "Shared buying guide was not served");
+    await Status(await clients[0].PostAsync("/api/covers", new StringContent("<svg onload='alert(1)'></svg>")), HttpStatusCode.BadRequest);
+    using var bitmap = new SKBitmap(40, 60);
+    using (var canvas = new SKCanvas(bitmap)) canvas.Clear(SKColors.Gold);
+    using var encodedCover = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+    var uploaded = await Json(await clients[0].PostAsync("/api/covers", new ByteArrayContent(encodedCover.ToArray())));
+    var coverId = uploaded.GetProperty("id").GetString()!;
+    await Status(await anonymous.GetAsync("/api/covers/" + coverId), HttpStatusCode.NotFound);
+    await Status(await clients[1].GetAsync("/api/covers/" + coverId), HttpStatusCode.NotFound);
+    await Status(await clients[0].GetAsync("/api/covers/" + coverId), HttpStatusCode.OK);
+    Pass("browser assets load and unpublished cover uploads remain private");
     var metadata = new EditionMetadata { Title = "The Genesis Wave, Book One", Authors = "John Vornholt", Publisher = "Pocket Books", Isbn = "067104723X",
-        Format = BookFormat.Paperback, Series = TrekSeries.NextGeneration, PageCount = 300,
+        Format = BookFormat.Paperback, Series = TrekSeries.NextGeneration, PageCount = 300, CoverAssetId = coverId,
         OfficialSourceUrl = "https://www.simonandschuster.com/books/test-reference", EligibilityNotes = "Fixture: official Star Trek publication evidence." };
     Assert(metadata.ValidationError is null, metadata.ValidationError ?? "");
     var proposal = await Submit(clients[0], metadata);
+    await Status(await clients[1].GetAsync("/api/covers/" + coverId), HttpStatusCode.OK);
+    await Status(await anonymous.GetAsync("/api/covers/" + coverId), HttpStatusCode.NotFound);
     var proposalId = proposal.GetProperty("id").GetGuid(); var editionId = proposal.GetProperty("editionId").GetGuid();
     var copy = new CollectionCopy { EditionId = editionId, Notes = "Private notes", Rating = 4, CurrentPage = 100 };
     await Status(await clients[0].PostAsJsonAsync("/api/collection", copy), HttpStatusCode.Conflict);
@@ -59,6 +77,9 @@ try
     await Status(await Review(clients[2], proposalId), HttpStatusCode.OK);
     await Status(await clients[0].PostAsJsonAsync("/api/collection", copy), HttpStatusCode.Conflict);
     await Status(await Review(clients[3], proposalId), HttpStatusCode.OK);
+    var publicCover = await anonymous.GetAsync("/api/covers/" + coverId);
+    await Status(publicCover, HttpStatusCode.OK);
+    Assert(publicCover.Content.Headers.ContentType?.MediaType == "image/jpeg", "Approved cover was not normalized to JPEG");
     var saved = await Read<CollectionCopy>(await clients[0].PostAsJsonAsync("/api/collection", copy));
     Assert(saved.Revision == 1, "Copy has an initial revision");
     Pass("three distinct other accounts publish once; duplicate votes do not advance the count");
@@ -112,6 +133,26 @@ try
     crossOrigin.Headers.Add("Origin", "https://attacker.invalid");
     await Status(await clients[0].SendAsync(crossOrigin), HttpStatusCode.Forbidden);
     Pass("cookie-authenticated changes require CSRF protection and reject foreign origins");
+    await Status(await clients[0].GetAsync("/api/admin/overview"), HttpStatusCode.Forbidden);
+    await Status(await clients[4].GetAsync("/api/admin/members"), HttpStatusCode.Forbidden);
+    await Status(await clients[5].GetAsync("/api/admin/members"), HttpStatusCode.OK);
+    var report = await Json(await clients[0].PostAsJsonAsync("/api/reports", new ModerationEndpoints.ReportRequest(editionId, false, "Please verify the license source.")));
+    await Status(await clients[0].PostAsJsonAsync("/api/reports", new ModerationEndpoints.ReportRequest(editionId, false, "Repeated report")), HttpStatusCode.Conflict);
+    var reportId = report.GetProperty("id").GetGuid();
+    await Status(await clients[4].PostAsJsonAsync($"/api/admin/reports/{reportId}/resolve", new ModerationEndpoints.Decision("Verified the source; current metadata is correct.")), HttpStatusCode.NoContent);
+    var moderation = await Json(await clients[4].GetAsync($"/api/admin/definitions/{editionId}"));
+    Assert(!moderation.GetRawText().Contains("Private notes"), "Administration leaked collection data");
+    await Status(await clients[4].PostAsJsonAsync($"/api/admin/definitions/{editionId}/availability", new ModerationEndpoints.Availability(true, "License evidence under review.")), HttpStatusCode.NoContent);
+    await Status(await anonymous.GetAsync($"/api/catalog/{editionId}"), HttpStatusCode.NotFound);
+    await Status(await clients[1].PostAsJsonAsync("/api/collection", copy with { Id = Guid.NewGuid() }), HttpStatusCode.Conflict);
+    Assert((await Json(await clients[0].GetAsync("/api/collection"))).GetProperty("copies").GetArrayLength() == 2, "Withdrawal deleted owned copies");
+    await Status(await clients[4].PostAsJsonAsync($"/api/admin/definitions/{editionId}/availability", new ModerationEndpoints.Availability(false, "Official reference confirmed.")), HttpStatusCode.NoContent);
+    var history = await Json(await anonymous.GetAsync($"/api/catalog/{editionId}/history"));
+    Assert(history.GetArrayLength() == 2 && !history.GetRawText().Contains("Replacement draft"), "Public history exposed an unapproved revision");
+    await Status(await clients[4].PostAsJsonAsync($"/api/admin/proposals/{remainingId}/reject", new ModerationEndpoints.Decision("Missing official publication evidence.")), HttpStatusCode.NoContent);
+    await Status(await Review(clients[2], remainingId), HttpStatusCode.Conflict);
+    await Status(await clients[5].PostAsJsonAsync($"/api/admin/members/{members[5].Id}", new ModerationEndpoints.MemberAccess(false, true, "Attempt to disable owner")), HttpStatusCode.Conflict);
+    Pass("catalog history, reports and administrator decisions preserve private copies and enforce roles");
     var verifier = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     var start = await Json(await anonymous.PostAsJsonAsync("/api/native/start", new AccountAuthentication.NativeStart("iphone", AccountAuthentication.Challenge(verifier))));
     var loginId = start.GetProperty("id").GetGuid();
@@ -127,11 +168,20 @@ try
     await Status(await native.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
     await Status(await clients[0].GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
     Pass("native sign-in requires the original proof, is single-use, and can revoke all devices");
-    Console.WriteLine($"{checks}/{checks} server checks passed."); return 0;
+    Console.WriteLine($"{checks}/{checks} server checks passed.");
+    if (browserTests)
+    {
+        var cookie = clients[5].DefaultRequestHeaders.GetValues("Cookie").Single().Split(';')[0]["Starfleet.Session=".Length..];
+        var fixture = Path.Combine(checkout!.FullName, "work", "browser-fixture.json"); Directory.CreateDirectory(Path.GetDirectoryName(fixture)!);
+        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, editionId, proposalId = replacement.GetProperty("id").GetGuid() }));
+        Console.WriteLine("BROWSER_FIXTURE_READY");
+        await Task.Delay(Timeout.Infinite);
+    }
+    return 0;
 }
 finally { foreach (var client in clients) client.Dispose(); }
 
-HttpClient Client() => factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
+HttpClient Client() => factory.CreateClient(new() { BaseAddress = new Uri(browserTests ? "http://localhost:5268" : "https://localhost"), HandleCookies = false });
 async Task<HttpClient> SignIn(Member member)
 {
     var client = Client();

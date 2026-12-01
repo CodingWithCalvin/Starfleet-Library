@@ -16,6 +16,9 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     public DbSet<PersonalCopy> Copies => Set<PersonalCopy>();
     public DbSet<BootstrapImport> BootstrapImports => Set<BootstrapImport>();
     public DbSet<AuditEvent> Audit => Set<AuditEvent>();
+    public DbSet<CoverAsset> CoverAssets => Set<CoverAsset>();
+    public DbSet<CoverUpload> CoverUploads => Set<CoverUpload>();
+    public DbSet<CatalogReport> Reports => Set<CatalogReport>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -48,8 +51,18 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<PersonalCopy>().HasOne<Definition>().WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<PersonalCopy>().Property(x => x.Revision).IsConcurrencyToken();
         model.Entity<AuditEvent>().Property(x => x.Action).HasMaxLength(80);
-        model.Entity<AuditEvent>().Property(x => x.Reason).HasMaxLength(2000);
+        model.Entity<AuditEvent>().Property(x => x.Reason).HasMaxLength(4000);
         model.Entity<BootstrapImport>().Property(x => x.ClosedAt).IsConcurrencyToken();
+        model.Entity<CoverAsset>().Property(x => x.Id).HasMaxLength(64);
+        model.Entity<CoverUpload>().HasKey(x => new { x.MemberId, x.AssetId });
+        model.Entity<CoverUpload>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<CoverUpload>().HasOne<CoverAsset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Definition>().HasOne<CoverAsset>().WithMany().HasForeignKey(x => x.CoverAssetId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Proposal>().HasOne<CoverAsset>().WithMany().HasForeignKey(x => x.CoverAssetId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<CatalogReport>().HasOne<Member>().WithMany().HasForeignKey(x => x.ReporterId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<CatalogReport>().Property(x => x.Reason).HasMaxLength(2000);
+        model.Entity<CatalogReport>().Property(x => x.Resolution).HasMaxLength(2000);
+        model.Entity<CatalogReport>().Property(x => x.ClosedAt).IsConcurrencyToken();
     }
 }
 
@@ -58,6 +71,7 @@ public sealed class Member
     public Guid Id { get; set; } = Guid.NewGuid();
     public string DisplayName { get; set; } = "Library member";
     public bool IsAdmin { get; set; }
+    public bool IsOwner { get; set; }
     public bool Suspended { get; set; }
     public int SecurityVersion { get; set; }
     public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -97,6 +111,7 @@ public sealed class Definition
     public long Version { get; set; }
     public string? ApprovedMetadata { get; set; }
     public bool Withdrawn { get; set; }
+    public string? CoverAssetId { get; set; }
 }
 public sealed class Proposal
 {
@@ -108,6 +123,7 @@ public sealed class Proposal
     public ReviewState State { get; set; }
     public long SubmittedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public Guid? BootstrapImportId { get; set; }
+    public string? CoverAssetId { get; set; }
 }
 public sealed class Review
 {
@@ -140,4 +156,29 @@ public sealed class AuditEvent
     public string Action { get; set; } = "";
     public string Reason { get; set; } = "";
     public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+}
+
+public sealed class CoverAsset
+{
+    public string Id { get; set; } = "";
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public int Bytes { get; set; }
+}
+public sealed class CoverUpload
+{
+    public Guid MemberId { get; set; }
+    public string AssetId { get; set; } = "";
+}
+
+public sealed class CatalogReport
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ReporterId { get; set; }
+    public Guid SubjectId { get; set; }
+    public bool IsProposal { get; set; }
+    public string Reason { get; set; } = "";
+    public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public long? ClosedAt { get; set; }
+    public string Resolution { get; set; } = "";
 }

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OAuth;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using StarfleetLibrary.Server.Data;
@@ -91,7 +92,8 @@ public static class AccountAuthentication
         app.MapGet("/api/account", async (HttpContext context, LibraryDatabase db, Microsoft.AspNetCore.Antiforgery.IAntiforgery csrf, IConfiguration config) =>
         {
             var member = context.User.Identity?.IsAuthenticated == true ? await db.Members.FindAsync(UserId(context.User)) : null;
-            return Results.Ok(new { member = member is null ? null : new { member.Id, member.DisplayName, member.IsAdmin },
+            var linkedProviders = member is null ? [] : await db.Identities.Where(x => x.MemberId == member.Id).Select(x => x.Provider).ToArrayAsync();
+            return Results.Ok(new { member = member is null ? null : new { member.Id, member.DisplayName, isAdmin = member.IsAdmin || member.IsOwner, member.IsOwner }, linkedProviders,
                 providers = ProviderNames.Where(p => Enabled(config, p)).ToArray(), csrf = csrf.GetAndStoreTokens(context).RequestToken });
         });
         app.MapGet("/auth/signin/{provider}", (string provider, string? returnTo, IConfiguration config) =>
@@ -102,11 +104,22 @@ public static class AccountAuthentication
             properties.Items["returnTo"] = SafeReturn(returnTo);
             return Results.Challenge(properties, [provider]);
         });
-        app.MapPost("/api/account/link/{provider}", (string provider, HttpContext context, IConfiguration config) =>
+        app.MapPost("/api/account/link/{provider}", (string provider, HttpContext context, IConfiguration config, IDataProtectionProvider protection) =>
         {
             if (!Enabled(config, provider)) return Results.NotFound();
+            var token = protection.CreateProtector("AccountLink", provider).ToTimeLimitedDataProtector()
+                .Protect(UserId(context.User).ToString(), TimeSpan.FromMinutes(5));
+            return Results.Ok(new { path = $"/auth/link/{provider}?request={Uri.EscapeDataString(token)}" });
+        }).RequireAuthorization();
+        app.MapGet("/auth/link/{provider}", (string provider, string request, HttpContext context, IConfiguration config, IDataProtectionProvider protection) =>
+        {
+            if (!Enabled(config, provider) || context.User.Identity?.AuthenticationType != Cookie) return Results.BadRequest();
+            string member;
+            try { member = protection.CreateProtector("AccountLink", provider).ToTimeLimitedDataProtector().Unprotect(request); }
+            catch (CryptographicException) { return Results.BadRequest(); }
+            if (member != UserId(context.User).ToString()) return Results.BadRequest();
             var properties = new AuthenticationProperties { RedirectUri = "/auth/complete" };
-            properties.Items["provider"] = provider; properties.Items["linkMember"] = UserId(context.User).ToString();
+            properties.Items["provider"] = provider; properties.Items["linkMember"] = member;
             properties.Items["returnTo"] = "/?view=account";
             return Results.Challenge(properties, [provider]);
         }).RequireAuthorization();

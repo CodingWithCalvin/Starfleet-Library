@@ -23,6 +23,8 @@ public sealed class CatalogService(LibraryDatabase db)
         if (metadata.ValidationError is { } error) throw new CatalogException(error);
         metadata = metadata.Normalize();
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        if (metadata.CoverAssetId is { } asset && !await CoverStorage.CanUseAsync(db, asset, memberId, ct))
+            throw new CatalogException("Upload a cover or choose an existing catalog cover before submitting.");
         Definition definition;
         if (editionId is { } existing)
         {
@@ -56,7 +58,7 @@ public sealed class CatalogService(LibraryDatabase db)
             if (replaced.State != ReviewState.Pending) throw new CatalogException("Only a pending submission can be replaced.", 409);
             replaced.State = ReviewState.Superseded;
         }
-        var proposal = new Proposal { EditionId = definition.Id, SubmitterId = memberId, BaseVersion = baseVersion, Metadata = JsonSerializer.Serialize(metadata, Json) };
+        var proposal = new Proposal { EditionId = definition.Id, SubmitterId = memberId, BaseVersion = baseVersion, Metadata = JsonSerializer.Serialize(metadata, Json), CoverAssetId = metadata.CoverAssetId };
         db.Proposals.Add(proposal);
         Audit(memberId, proposal.Id, "proposal.submitted", "Submitted for independent review.");
         await db.SaveChangesAsync(ct);
@@ -158,7 +160,8 @@ public sealed class CatalogService(LibraryDatabase db)
 
     private async Task AdminAsync(Guid memberId, CancellationToken ct)
     {
-        if (!(await MemberAsync(memberId, ct)).IsAdmin) throw new CatalogException("Administrator access required.", 403);
+        var member = await MemberAsync(memberId, ct);
+        if (!member.IsAdmin && !member.IsOwner) throw new CatalogException("Administrator access required.", 403);
     }
 
     public async Task<Member> MemberAsync(Guid memberId, CancellationToken ct = default)
@@ -171,6 +174,7 @@ public sealed class CatalogService(LibraryDatabase db)
     {
         var metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, Json)!;
         definition.Version++; definition.ApprovedMetadata = proposal.Metadata; definition.Title = metadata.Title;
+        definition.CoverAssetId = metadata.CoverAssetId;
         definition.Isbn13 = IsbnUtility.Canonical(metadata.Isbn); proposal.State = ReviewState.Approved;
         Audit(actor ?? proposal.SubmitterId, proposal.Id, "definition.published", reason ?? $"Revision {definition.Version}; {RequiredApprovals} independent approvals.");
     }

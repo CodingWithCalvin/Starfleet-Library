@@ -9,6 +9,12 @@ public static class CatalogEndpoints
 {
     public static void Map(WebApplication app)
     {
+        app.MapGet("/api/lookup/{isbn}", async (string isbn, StarfleetLibrary.Uno.Services.ISBNLookup lookup, HttpContext context) =>
+        {
+            if (!IsbnUtility.IsValid(isbn)) return Results.BadRequest(new { error = "Enter a valid ISBN-10 or ISBN-13." });
+            try { return Results.Ok(await lookup.FindAsync(isbn, context.RequestAborted)); }
+            catch (InvalidOperationException error) { return Results.NotFound(new { error = error.Message }); }
+        }).RequireAuthorization().RequireRateLimiting("write");
         app.MapGet("/api/catalog", async (string? q, int? skip, LibraryDatabase db) =>
         {
             var query = db.Definitions.AsNoTracking().Where(x => x.Version > 0 && !x.Withdrawn);
@@ -43,11 +49,25 @@ public static class CatalogEndpoints
             query = mine == true ? query.Where(x => x.SubmitterId == user) : query.Where(x => x.State == ReviewState.Pending);
             var rows = await query.OrderByDescending(x => x.SubmittedAt).Take(200).ToArrayAsync();
             var ids = rows.Select(x => x.Id).ToArray();
-            var votes = await db.Reviews.AsNoTracking().Where(x => ids.Contains(x.ProposalId)).ToArrayAsync();
+            var votes = await db.Reviews.AsNoTracking().Where(x => ids.Contains(x.ProposalId) && !db.Members.Any(m => m.Id == x.MemberId && m.Suspended)).ToArrayAsync();
             return Results.Ok(rows.Select(x => new CatalogProposal(x.Id, x.EditionId, x.SubmitterId, x.BaseVersion,
                 JsonSerializer.Deserialize<EditionMetadata>(x.Metadata, CatalogService.Json)!, x.State,
                 votes.Count(v => v.ProposalId == x.Id && v.Approve), CatalogService.RequiredApprovals,
                 DateTimeOffset.FromUnixTimeMilliseconds(x.SubmittedAt))));
+        }).RequireAuthorization();
+        app.MapGet("/api/proposals/{id:guid}", async (Guid id, LibraryDatabase db) =>
+        {
+            var proposal = await db.Proposals.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+            if (proposal is null) return Results.NotFound();
+            var definition = await db.Definitions.AsNoTracking().SingleAsync(x => x.Id == proposal.EditionId);
+            var reviews = await (from review in db.Reviews.AsNoTracking()
+                join member in db.Members on review.MemberId equals member.Id
+                where review.ProposalId == id && !member.Suspended
+                select new { review.MemberId, member.DisplayName, review.Approve, review.Comment, review.ReviewedAt }).ToArrayAsync();
+            return Results.Ok(new { proposal.Id, proposal.SubmitterId, proposal.EditionId, proposal.BaseVersion, proposal.State,
+                metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, CatalogService.Json),
+                current = definition.ApprovedMetadata is null ? null : Edition(definition), reviews,
+                decisions = await db.Audit.Where(x => x.SubjectId == id && x.Action == "proposal.rejected").Select(x => new { x.Reason, x.CreatedAt }).ToArrayAsync() });
         }).RequireAuthorization();
         app.MapPost("/api/proposals", async (Submission request, HttpContext context, CatalogService catalog) =>
         {

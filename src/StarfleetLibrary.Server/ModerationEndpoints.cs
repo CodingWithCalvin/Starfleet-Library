@@ -1,0 +1,121 @@
+using System.Data;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using StarfleetLibrary.Core;
+using StarfleetLibrary.Server.Data;
+
+namespace StarfleetLibrary.Server;
+
+public static class ModerationEndpoints
+{
+    public static void Map(WebApplication app)
+    {
+        app.MapGet("/api/catalog/{id:guid}/history", async (Guid id, LibraryDatabase db) =>
+        {
+            if (!await db.Definitions.AnyAsync(x => x.Id == id && x.Version > 0 && !x.Withdrawn)) return Results.NotFound();
+            var rows = await (from p in db.Proposals.AsNoTracking() join member in db.Members on p.SubmitterId equals member.Id
+                where p.EditionId == id && p.State == ReviewState.Approved orderby p.BaseVersion descending
+                select new { p.Id, p.BaseVersion, p.Metadata, p.SubmittedAt, member.DisplayName, p.BootstrapImportId }).ToArrayAsync();
+            return Results.Ok(rows.Select(p => new { p.Id, version = p.BaseVersion + 1, metadata = JsonSerializer.Deserialize<EditionMetadata>(p.Metadata, CatalogService.Json),
+                submittedAt = DateTimeOffset.FromUnixTimeMilliseconds(p.SubmittedAt), contributor = p.DisplayName, initialImport = p.BootstrapImportId != null }));
+        });
+        app.MapPost("/api/reports", async (ReportRequest request, HttpContext context, LibraryDatabase db) =>
+        {
+            Reason(request.Reason);
+            var exists = request.IsProposal ? await db.Proposals.AnyAsync(x => x.Id == request.SubjectId) : await db.Definitions.AnyAsync(x => x.Id == request.SubjectId && x.Version > 0);
+            if (!exists) return Results.NotFound();
+            var user = AccountAuthentication.UserId(context.User);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            if (await db.Reports.AnyAsync(x => x.ReporterId == user && x.SubjectId == request.SubjectId && x.ClosedAt == null))
+                return Results.Conflict(new { error = "Your report for this item is already awaiting review." });
+            var report = new CatalogReport { ReporterId = user, SubjectId = request.SubjectId, IsProposal = request.IsProposal, Reason = request.Reason.Trim() };
+            db.Reports.Add(report); await db.SaveChangesAsync(); await transaction.CommitAsync(); return Results.Ok(new { report.Id });
+        }).RequireAuthorization().RequireRateLimiting("write");
+
+        var admin = app.MapGroup("/api/admin").RequireAuthorization();
+        admin.AddEndpointFilter(async (context, next) =>
+        {
+            var db = context.HttpContext.RequestServices.GetRequiredService<LibraryDatabase>();
+            var member = await db.Members.FindAsync(AccountAuthentication.UserId(context.HttpContext.User));
+            if (member is not { Suspended: false } || (!member.IsAdmin && !member.IsOwner)) return Results.Forbid();
+            return await next(context);
+        });
+        admin.MapGet("/overview", async (LibraryDatabase db) => Results.Ok(new
+        {
+            approved = await db.Definitions.CountAsync(x => x.Version > 0 && !x.Withdrawn),
+            pending = await db.Proposals.CountAsync(x => x.State == ReviewState.Pending),
+            reports = await db.Reports.CountAsync(x => x.ClosedAt == null),
+            bootstrap = await db.BootstrapImports.AsNoTracking().SingleOrDefaultAsync(),
+            staged = await db.Proposals.AsNoTracking().Where(x => x.BootstrapImportId != null && x.State == ReviewState.Pending)
+                .Select(x => new { x.Id, x.EditionId, x.Metadata }).ToArrayAsync()
+        }));
+        admin.MapGet("/reports", async (LibraryDatabase db) => Results.Ok(await db.Reports.AsNoTracking()
+            .Where(x => x.ClosedAt == null).OrderBy(x => x.CreatedAt).Take(200).ToArrayAsync()));
+        admin.MapPost("/reports/{id:guid}/resolve", async (Guid id, Decision request, HttpContext context, LibraryDatabase db) =>
+        {
+            Reason(request.Reason); var report = await db.Reports.FindAsync(id); if (report is null) return Results.NotFound();
+            if (report.ClosedAt != null) return Results.Conflict(new { error = "This report has already been resolved." });
+            report.ClosedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); report.Resolution = request.Reason.Trim();
+            Audit(db, context, id, "report.resolved", request.Reason); await db.SaveChangesAsync(); return Results.NoContent();
+        });
+        admin.MapGet("/definitions", async (LibraryDatabase db, string? q, int? skip) =>
+        {
+            var query = db.Definitions.AsNoTracking(); var search = q?.Trim() ?? "";
+            if (search.Length > 200) return Results.BadRequest();
+            if (search.Length > 0) query = query.Where(x => x.Title.Contains(search) || x.Isbn13 == search);
+            return Results.Ok(new { total = await query.CountAsync(), items = await query.OrderBy(x => x.Title).ThenBy(x => x.Id).Skip(Math.Max(0, skip ?? 0)).Take(100)
+                .Select(x => new { x.Id, x.WorkId, x.Title, x.Isbn13, x.Version, x.Withdrawn }).ToArrayAsync() });
+        });
+        admin.MapGet("/definitions/{id:guid}", async (Guid id, LibraryDatabase db) =>
+        {
+            var definition = await db.Definitions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id); if (definition is null) return Results.NotFound();
+            var proposals = await db.Proposals.AsNoTracking().Where(x => x.EditionId == id).OrderByDescending(x => x.SubmittedAt).ToArrayAsync();
+            var ids = proposals.Select(x => x.Id).Append(id).ToArray();
+            return Results.Ok(new { definition, proposals, audit = await db.Audit.AsNoTracking().Where(x => ids.Contains(x.SubjectId)).OrderByDescending(x => x.CreatedAt).Take(200).ToArrayAsync() });
+        });
+        admin.MapPost("/definitions/{id:guid}/availability", async (Guid id, Availability request, HttpContext context, LibraryDatabase db) =>
+        {
+            Reason(request.Reason);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var definition = await db.Definitions.FindAsync(id); if (definition is null) return Results.NotFound();
+            if (definition.Version == 0) return Results.Conflict(new { error = "Review the pending submission. Unapproved definitions cannot be made available here." });
+            definition.Withdrawn = request.Withdrawn;
+            Audit(db, context, id, request.Withdrawn ? "definition.withdrawn" : "definition.restored", request.Reason);
+            await db.SaveChangesAsync(); await transaction.CommitAsync(); return Results.NoContent();
+        });
+        admin.MapPost("/proposals/{id:guid}/reject", async (Guid id, Decision request, HttpContext context, LibraryDatabase db) =>
+        {
+            Reason(request.Reason);
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var proposal = await db.Proposals.FindAsync(id); if (proposal is null) return Results.NotFound();
+            if (proposal.State != ReviewState.Pending) return Results.Conflict(new { error = "Only a pending submission can be rejected." });
+            proposal.State = ReviewState.Rejected; Audit(db, context, id, "proposal.rejected", request.Reason);
+            await db.SaveChangesAsync(); await transaction.CommitAsync(); return Results.NoContent();
+        });
+        admin.MapGet("/members", async (string? q, HttpContext context, LibraryDatabase db) =>
+        {
+            if (!await Owner(context, db)) return Results.Forbid();
+            var query = db.Members.AsNoTracking(); var search = q?.Trim() ?? "";
+            if (search.Length > 120) return Results.BadRequest();
+            if (search.Length > 0) query = query.Where(x => x.DisplayName.Contains(search));
+            return Results.Ok(await query.OrderBy(x => x.DisplayName).ThenBy(x => x.Id).Take(100)
+                .Select(x => new { x.Id, x.DisplayName, x.IsAdmin, x.IsOwner, x.Suspended }).ToArrayAsync());
+        });
+        admin.MapPost("/members/{id:guid}", async (Guid id, MemberAccess request, HttpContext context, LibraryDatabase db) =>
+        {
+            if (!await Owner(context, db)) return Results.Forbid(); Reason(request.Reason);
+            var member = await db.Members.FindAsync(id); if (member is null) return Results.NotFound();
+            if (member.IsOwner || member.Id == AccountAuthentication.UserId(context.User)) return Results.Conflict(new { error = "Owner access cannot be removed from this screen." });
+            member.IsAdmin = request.IsAdmin; member.Suspended = request.Suspended; member.SecurityVersion++;
+            Audit(db, context, id, "member.access-changed", $"Administrator={request.IsAdmin}; suspended={request.Suspended}. {request.Reason.Trim()}");
+            await db.SaveChangesAsync(); return Results.NoContent();
+        });
+    }
+    private static async Task<bool> Owner(HttpContext context, LibraryDatabase db) => await db.Members.AnyAsync(x => x.Id == AccountAuthentication.UserId(context.User) && x.IsOwner && !x.Suspended);
+    private static void Reason(string? reason) { if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new CatalogException("Record a reason (up to 2,000 characters)."); }
+    private static void Audit(LibraryDatabase db, HttpContext context, Guid subject, string action, string reason) => db.Audit.Add(new() { ActorId = AccountAuthentication.UserId(context.User), SubjectId = subject, Action = action, Reason = reason.Trim() });
+    public sealed record ReportRequest(Guid SubjectId, bool IsProposal, string Reason);
+    public sealed record Decision(string Reason);
+    public sealed record Availability(bool Withdrawn, string Reason);
+    public sealed record MemberAccess(bool IsAdmin, bool Suspended, string Reason);
+}

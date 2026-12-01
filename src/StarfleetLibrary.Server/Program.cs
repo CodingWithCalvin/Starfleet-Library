@@ -18,6 +18,10 @@ builder.Services.AddDbContext<LibraryDatabase>(options =>
     else throw new InvalidOperationException("Configure the Azure SQL Library connection string before starting the service.");
 });
 builder.Services.AddScoped<CatalogService>();
+builder.Services.AddSingleton<CoverStorage>();
+builder.Services.AddHttpClient<StarfleetLibrary.Uno.Services.ISBNLookup>();
+builder.Services.AddHttpClient("coverLookup", client => client.Timeout = TimeSpan.FromSeconds(20))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 AccountAuthentication.Configure(builder);
 var protection = builder.Services.AddDataProtection().SetApplicationName("StarfleetLibrary.Server");
 if (builder.Environment.IsProduction())
@@ -55,6 +59,10 @@ app.Use(async (context, next) =>
     catch (DbUpdateConcurrencyException) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { error = "This record changed. Reload it before trying again." }); }
     catch (DbUpdateException error) { app.Logger.LogWarning(error, "A database write could not be committed"); context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { error = "A conflicting record was saved. Reload before trying again." }); }
     catch (AntiforgeryValidationException) { context.Response.StatusCode = 403; await context.Response.WriteAsJsonAsync(new { error = "Refresh this page and try again." }); }
+    catch (Exception error) when (error is HttpRequestException or TimeoutException)
+    { app.Logger.LogWarning(error, "A remote lookup failed"); context.Response.StatusCode = 502; await context.Response.WriteAsJsonAsync(new { error = "The lookup provider is unavailable. Try again or enter the details manually." }); }
+    catch (Exception error) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
+    { app.Logger.LogError(error, "Request failed"); context.Response.StatusCode = 500; await context.Response.WriteAsJsonAsync(new { error = "The service could not complete this request. Please try again." }); }
 });
 app.UseAuthentication();
 app.UseAuthorization();
@@ -71,9 +79,14 @@ app.Use(async (context, next) =>
     await next();
 });
 app.UseDefaultFiles(); app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions { RequestPath = "/shared", FileProvider =
+    new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.Combine(AppContext.BaseDirectory, "Shared")) });
 AccountAuthentication.Map(app);
 CatalogEndpoints.Map(app);
-app.MapGet("/health", () => Results.Ok(new { status = "ready" }));
+CoverStorage.Map(app);
+ModerationEndpoints.Map(app);
+app.MapGet("/health", async (LibraryDatabase db) => await db.Database.CanConnectAsync()
+    ? Results.Ok(new { status = "ready" }) : Results.Json(new { status = "starting" }, statusCode: 503));
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 {
     await using var scope = app.Services.CreateAsyncScope();
