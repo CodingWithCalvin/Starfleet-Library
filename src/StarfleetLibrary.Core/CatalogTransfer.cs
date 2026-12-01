@@ -13,6 +13,36 @@ public static class CatalogTransfer
     public const int MaximumCoverBytes = 5 * 1024 * 1024;
     public const int MaximumBooks = 5000;
 
+    /// <summary>Split large libraries into independently importable ZIP files without resizing original artwork.</summary>
+    public static async Task<IReadOnlyList<CatalogTransferResult>> WritePartsAsync(Func<int, Task<Stream>> openPart, IEnumerable<Book> source,
+        Func<Book, CancellationToken, Task<string?>> coverPath, CancellationToken ct = default)
+    {
+        var books = source.Select(b => b with { }).ToArray();
+        if (books.Length > MaximumBooks) throw new InvalidDataException("Export at most 5,000 copies per transfer.");
+        var catalogBytes = CatalogBackup.Encode(books).Length;
+        var paths = new Dictionary<Guid, string?>(); var results = new List<CatalogTransferResult>();
+        var part = new List<Book>(); long bytes = catalogBytes;
+        foreach (var book in books)
+        {
+            ct.ThrowIfCancellationRequested();
+            string? path;
+            try { path = await coverPath(book, ct); }
+            catch (Exception error) when (error is IOException or HttpRequestException or TimeoutException) { path = null; }
+            var length = path is not null && File.Exists(path) ? new FileInfo(path).Length : 0;
+            if (length > MaximumCoverBytes) { path = null; length = 0; }
+            if (part.Count > 0 && bytes + length > MaximumArchiveBytes - CatalogBackup.MaximumBytes) await Flush();
+            part.Add(book); paths[book.Id] = path; bytes += length;
+        }
+        if (part.Count > 0 || results.Count == 0) await Flush();
+        return results;
+        async Task Flush()
+        {
+            await using var output = await openPart(results.Count);
+            results.Add(await WriteAsync(output, part, (book, _) => Task.FromResult(paths.GetValueOrDefault(book.Id)), ct));
+            part.Clear(); paths.Clear(); bytes = catalogBytes;
+        }
+    }
+
     public static async Task<CatalogTransferResult> WriteAsync(Stream destination, IEnumerable<Book> source,
         Func<Book, CancellationToken, Task<string?>> coverPath, CancellationToken ct = default)
     {

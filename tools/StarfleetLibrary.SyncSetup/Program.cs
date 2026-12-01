@@ -5,6 +5,44 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
+if(args.FirstOrDefault()=="export")
+{
+    if(args.Length!=3)throw new ArgumentException("Pass the original library directory and a new destination ZIP filename.");
+    var source=Path.GetFullPath(args[1]);
+    var catalog=Path.Combine(source,"Data","catalog.json");
+    var bytes=await File.ReadAllBytesAsync(catalog);
+    var books=CatalogBackup.Decode(bytes);
+    using var unusedHttp=new HttpClient();
+    var cache=new CoverImageCache(unusedHttp,Path.Combine(source,"Cache","covers"));
+    // Read existing artwork only; never alter the source catalog/cache or download images during export.
+    string? LocalCover(Book book)
+    {
+        if(cache.CachedUrl(book.CoverUrl) is {} selected)return selected;
+        foreach(var extension in new[]{".jpg",".png",".gif"})
+        {
+            var file=Path.Combine(source,"Data","covers",book.Id.ToString("N")+extension);
+            if(File.Exists(file))return file;
+        }
+        return cache.CachedUrl(BookCover.Source(book with { CoverUrl=null })?.AbsoluteUri);
+    }
+    var destination=Path.GetFullPath(args[2]);var files=new List<string>();var verifiedBooks=new List<Book>();var coverCount=0;
+    var results=await CatalogTransfer.WritePartsAsync(part=>
+    {
+        var path=part==0 ? destination : Path.Combine(Path.GetDirectoryName(destination)!,Path.GetFileNameWithoutExtension(destination)+$"-part{part+1}.zip");
+        Stream output=new FileStream(path,FileMode.CreateNew,FileAccess.Write);files.Add(path);return Task.FromResult(output);
+    },books,(book,_)=>Task.FromResult(LocalCover(book)));
+    foreach(var file in files)
+    {
+        await using var check=File.OpenRead(file);
+        var verified=await CatalogTransfer.ReadAsync(check);
+        verifiedBooks.AddRange(verified.Books);coverCount+=verified.Covers.Count;
+    }
+    if(!CatalogBackup.Encode(verifiedBooks).SequenceEqual(CatalogBackup.Encode(books)) || coverCount!=results.Sum(r=>r.Covers))throw new InvalidDataException("Export verification failed.");
+    var after=await File.ReadAllBytesAsync(catalog);
+    if(!bytes.SequenceEqual(after))throw new InvalidOperationException("The original catalog changed while exporting; export again after saving edits.");
+    Console.WriteLine($"Verified export: {results.Sum(r=>r.Books)} copies, {coverCount} covers, {results.Sum(r=>r.MissingCovers)} unavailable covers in {files.Count} ZIP files. Original catalog unchanged.");
+    return;
+}
 if(args.FirstOrDefault()=="initialize")
 {
     if(args.Length!=2)throw new ArgumentException("Pass the private service HTTPS origin.");
@@ -53,6 +91,7 @@ if (args.FirstOrDefault()=="verify")
 }
 using var coverHttp=new HttpClient{Timeout=TimeSpan.FromSeconds(20)};
 var store=new UnoLibraryStore(root);await store.InitializeAsync();
+if(store.Accounts.IsEnabled)throw new InvalidOperationException("This tool syncs the original paired library only. Open the original local library in desktop Settings first.");
 if(store.IsReadOnly)throw new InvalidOperationException(store.LoadError);
 Console.WriteLine($"Syncing {store.Books.Count} editions and their covers…");
 await store.SynchronizeAsync(http,new CoverImageCache(coverHttp,store.CacheDirectory,store.CoverDirectory));

@@ -27,6 +27,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Arc assignments round-trip and legacy backups remain compatible", () => Run(SeriesArcChecks.Persistence)),
     ("Book validation and progress boundaries", () => Run(BookValidation)),
     ("Backup preserves edition and reading metadata", () => Run(BackupRoundTrip)),
+    ("Large cover exports split into importable parts without changing copies or artwork", TransferChecks.LargeLibrary),
     ("Legacy Swift version-1 backup imports", () => Run(LegacySwiftImport)),
     ("Invalid and unsupported backups are rejected", () => Run(InvalidBackups)),
     ("Exact matches include owned and wished equivalent ISBNs", () => Run(ExactMatching)),

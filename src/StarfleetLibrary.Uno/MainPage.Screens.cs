@@ -342,10 +342,15 @@ public sealed partial class MainPage
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
             var file = await picker.PickSaveFileAsync(); if (file is null) return;
             ShowNotice("Preparing your collection and cover images…");
-            await using var output = File.Create(file.Path);
-            var result = await CatalogTransfer.WriteAsync(output, store.Books, (book, _) => covers.GetAsync(book));
-            ShowNotice($"Exported {result.Books} copies and {result.Covers} covers to {file.Name}." +
-                (result.MissingCovers > 0 ? $" {result.MissingCovers} covers were unavailable; their book records are included." : ""));
+            var results = await CatalogTransfer.WritePartsAsync(part =>
+            {
+                var path = part == 0 ? file.Path : Path.Combine(Path.GetDirectoryName(file.Path)!, Path.GetFileNameWithoutExtension(file.Path) + $"-part{part + 1}-{Guid.NewGuid():N}.zip");
+                return Task.FromResult<Stream>(new FileStream(path, part == 0 ? FileMode.Create : FileMode.CreateNew, FileAccess.Write));
+            }, store.Books, (book, _) => covers.GetAsync(book));
+            var missing = results.Sum(r => r.MissingCovers);
+            ShowNotice($"Exported {results.Sum(r => r.Books)} copies and {results.Sum(r => r.Covers)} covers in {results.Count} ZIP file(s), starting with {file.Name}." +
+                (results.Count > 1 ? " Upload each ZIP; the additional parts are in the same folder." : "") +
+                (missing > 0 ? $" {missing} covers were unavailable; their book records are included." : ""));
         }
         catch (Exception error) { ShowNotice("The transfer export could not be completed. " + error.Message, true); }
     }

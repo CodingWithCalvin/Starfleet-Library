@@ -20,6 +20,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build Windows desktop
         run: dotnet build src/StarfleetLibrary.Uno/StarfleetLibrary.Uno.csproj -c Release
+      - name: Build original-library transfer tooling
+        run: dotnet build tools/StarfleetLibrary.SyncSetup -c Release
       - name: Validate catalog, storage and encrypted sync
         shell: pwsh
         run: |

@@ -46,7 +46,7 @@ Deployment instructions are in [the Azure guide](../infra/azure/README.md).
 
 ## Importing an existing collection
 
-In desktop Settings, **Export catalog backup** produces a JSON catalog. **Export library with covers** produces a ZIP with the same records and available local cover images. Neither export changes the original library or includes account credentials or sync keys.
+In desktop Settings, **Export catalog backup** produces a JSON catalog. **Export library with covers** produces ZIP files with the same records and available local cover images. Large libraries split into multiple parts in the selected folder to stay within the upload limit; upload each part. Neither export changes the original library or includes account credentials or sync keys.
 
 Sign in to the website and choose **Import collection**. Upload the JSON or ZIP to create a private preview. Exact ISBN matches are ready only when the shared definition is approved and its format and publication kind match the original copy. An ebook with a print edition's ISBN is flagged for review. Title matches are suggestions that require a choice.
 
