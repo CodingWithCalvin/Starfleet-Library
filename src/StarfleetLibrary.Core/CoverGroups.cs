@@ -26,7 +26,7 @@ public static class CoverGroups
         return Regex.Replace(key, "^the (?=.+)", "");
     }
 
-    private sealed record Work(string Title, string? Isbn, TrekSeries Series, BookKind Kind, int? Number, string? Reference, string? ReferenceTitle);
+    private sealed record Work(string Title, string? Isbn, TrekSeries Series, BookKind Kind, int? Number, string? Reference, string? ReferenceTitle, Guid? Id);
     private static Work Describe(Book book)
     {
         string? reference = null, referenceTitle = null;
@@ -40,10 +40,11 @@ public static class CoverGroups
                 if (parts.Length == 1) { reference = $"arc:{parts[0].arc.Id}:{parts[0].part.Number}"; referenceTitle = TitleKey(parts[0].part.Title); }
             }
         }
-        return new(TitleKey(book.Title), IsbnUtility.Canonical(book.Isbn), BookClassification.MainSeries(book), book.Kind, NumberedBooks.ParseNumber(book.BookNumber), reference, referenceTitle);
+        return new(TitleKey(book.Title), IsbnUtility.Canonical(book.Isbn), BookClassification.MainSeries(book), book.Kind, NumberedBooks.ParseNumber(book.BookNumber), reference, referenceTitle, book.WorkId);
     }
     private static bool SameWork(Work first, Work second)
     {
+        if (first.Id is not null && second.Id is not null) return first.Id == second.Id;
         if (Incompatible(first, second)) return false;
         if (first.Reference is not null && second.Reference is not null) return true;
         if (first.Isbn is not null && first.Isbn == second.Isbn) return true;
@@ -51,6 +52,7 @@ public static class CoverGroups
     }
     private static bool Incompatible(Work first, Work second)
     {
+        if (first.Id is not null && second.Id is not null) return first.Id != second.Id;
         if (first.Kind != second.Kind) return true;
         if (first.Reference is not null && second.Reference is not null) return first.Reference != second.Reference;
         if (first.Isbn is not null && first.Isbn == second.Isbn) return false;

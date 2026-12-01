@@ -153,6 +153,47 @@ try
     await Status(await Review(clients[2], remainingId), HttpStatusCode.Conflict);
     await Status(await clients[5].PostAsJsonAsync($"/api/admin/members/{members[5].Id}", new ModerationEndpoints.MemberAccess(false, true, "Attempt to disable owner")), HttpStatusCode.Conflict);
     Pass("catalog history, reports and administrator decisions preserve private copies and enforce roles");
+    var original = new Book { Title = metadata.Title, Authors = metadata.Authors, Isbn = metadata.Isbn, Publisher = metadata.Publisher,
+        Format = BookFormat.Paperback, PageCount = 300, CurrentPage = 123, Notes = "Private imported notes", Rating = 5,
+        ReadingStatus = ReadingStatus.Reading, AddedAt = DateTimeOffset.Parse("2020-03-04T12:00:00Z") };
+    var originalWish = original with { Id = Guid.NewGuid(), Ownership = OwnershipStatus.Wishlist, Notes = "Wishlist copy" };
+    var wrongFormat = original with { Id = Guid.NewGuid(), Format = BookFormat.Ebook };
+    var backupBytes = CatalogBackup.Encode([original, originalWish, wrongFormat]);
+    var upload = await Json(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(backupBytes)));
+    var importId = upload.GetProperty("id").GetGuid();
+    var retryUpload = await Json(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(backupBytes)));
+    Assert(retryUpload.GetProperty("id").GetGuid() == importId, "Repeated upload duplicated the import preview");
+    await Status(await clients[4].GetAsync($"/api/imports/{importId}"), HttpStatusCode.NotFound);
+    var preview = await Json(await clients[3].GetAsync($"/api/imports/{importId}"));
+    Assert(preview.GetProperty("ready").GetInt32() == 2 && preview.GetProperty("needsReview").GetInt32() == 1, "Import did not flag a print ISBN attached to an ebook");
+    await Status(await clients[3].PostAsJsonAsync($"/api/imports/{importId}/select/{wrongFormat.Id}", new ImportEndpoints.Match(editionId)), HttpStatusCode.BadRequest);
+    await Status(await clients[3].PostAsJsonAsync($"/api/imports/{importId}/commit", new ImportEndpoints.Selection([original.Id, wrongFormat.Id])), HttpStatusCode.Conflict);
+    Assert((await Json(await clients[3].GetAsync("/api/collection"))).GetProperty("copies").GetArrayLength() == 0, "Failed import partially changed a collection");
+    var commit = await Json(await clients[3].PostAsJsonAsync($"/api/imports/{importId}/commit", new ImportEndpoints.Selection([original.Id, originalWish.Id])));
+    Assert(commit.GetProperty("imported").GetInt32() == 2, "Distinct original copies were merged");
+    var importedCopies = (await Json(await clients[3].GetAsync("/api/collection"))).GetProperty("copies").Deserialize<CollectionCopy[]>(CatalogService.Json)!;
+    var importedCopy = importedCopies.Single(c => c.Id == original.Id);
+    Assert(importedCopy.Notes == original.Notes && importedCopy.CurrentPage == 123 && importedCopy.Rating == 5 && importedCopy.AddedAt == original.AddedAt,
+        "Import changed personal notes, reading progress or dates");
+    var repeatCommit = await Json(await clients[3].PostAsJsonAsync($"/api/imports/{importId}/commit", new ImportEndpoints.Selection([original.Id, originalWish.Id])));
+    Assert(repeatCommit.GetProperty("imported").GetInt32() == 0, "Import retry created duplicate copies");
+    using var transferZip = new MemoryStream();
+    using (var archive = new System.IO.Compression.ZipArchive(transferZip, System.IO.Compression.ZipArchiveMode.Create, true))
+    {
+        using (var entry = archive.CreateEntry("catalog.json").Open()) entry.Write(backupBytes);
+        using (var entry = archive.CreateEntry($"covers/{original.Id:N}.jpg").Open()) entry.Write(encodedCover.ToArray());
+    }
+    var zipUpload = await Json(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(transferZip.ToArray())));
+    var zipPreview = await Json(await clients[3].GetAsync("/api/imports/" + zipUpload.GetProperty("id").GetGuid()));
+    Assert(zipPreview.GetProperty("covers").GetInt32() == 1 && zipPreview.GetProperty("imported").GetInt32() == 2, "ZIP import lost covers or forgot import receipts");
+    using var unsafeZip = new MemoryStream();
+    using (var archive = new System.IO.Compression.ZipArchive(unsafeZip, System.IO.Compression.ZipArchiveMode.Create, true))
+    {
+        using (var entry = archive.CreateEntry("catalog.json").Open()) entry.Write(backupBytes);
+        using (var entry = archive.CreateEntry("../outside.jpg").Open()) entry.Write(encodedCover.ToArray());
+    }
+    await Status(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(unsafeZip.ToArray())), HttpStatusCode.BadRequest);
+    Pass("private import previews preserve duplicates, notes and covers, reject format mismatches, and safely retry without overwriting");
     var verifier = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     var start = await Json(await anonymous.PostAsJsonAsync("/api/native/start", new AccountAuthentication.NativeStart("iphone", AccountAuthentication.Challenge(verifier))));
     var loginId = start.GetProperty("id").GetGuid();
@@ -173,7 +214,7 @@ try
     {
         var cookie = clients[5].DefaultRequestHeaders.GetValues("Cookie").Single().Split(';')[0]["Starfleet.Session=".Length..];
         var fixture = Path.Combine(checkout!.FullName, "work", "browser-fixture.json"); Directory.CreateDirectory(Path.GetDirectoryName(fixture)!);
-        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, editionId, proposalId = replacement.GetProperty("id").GetGuid() }));
+        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importBackup = System.Text.Encoding.UTF8.GetString(backupBytes) }));
         Console.WriteLine("BROWSER_FIXTURE_READY");
         await Task.Delay(Timeout.Infinite);
     }

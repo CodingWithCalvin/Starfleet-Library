@@ -245,6 +245,9 @@ public sealed partial class MainPage
         backup.Children.Add(Text("Export a backup of every edition, note and reading log. Image files are stored separately; backups include cover URLs, but do not embed local artwork."));
         var export = ActionButton("Export catalog backup", async (_, _) => await ExportAsync(), true);
         export.IsEnabled = !store.IsReadOnly; backup.Children.Add(export);
+        var transfer = ActionButton("Export library with covers", async (_, _) => await ExportTransferAsync());
+        transfer.IsEnabled = !store.IsReadOnly; backup.Children.Add(transfer);
+        backup.Children.Add(Text("Use the ZIP export to import your original collection into your online account. It includes local covers, separate copies, wishlist entries, notes and reading progress.", 12));
         var restore = ActionButton("Restore from backup", async (_, _) => await RestoreAsync()); restore.IsEnabled = !store.IsReadOnly; backup.Children.Add(restore);
         backup.Children.Add(Text("Restoring replaces this library after confirmation. A copy of the current library is saved in the Backups folder first. Changes also sync to your connected devices.", 12));
         stack.Children.Add(Surface(backup));
@@ -322,6 +325,23 @@ public sealed partial class MainPage
             ShowNotice($"Exported {store.Books.Count} editions to {file.Name}.");
         }
         catch (Exception ex) { ShowNotice("Backup failed. " + ex.Message, true); }
+    }
+
+    private async Task ExportTransferAsync()
+    {
+        try
+        {
+            var picker = new FileSavePicker { SuggestedFileName = $"Starfleet-Library-Transfer-{DateTime.Now:yyyy-MM-dd}", SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+            picker.FileTypeChoices.Add("Library with cover images", new List<string> { ".zip" });
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
+            var file = await picker.PickSaveFileAsync(); if (file is null) return;
+            ShowNotice("Preparing your collection and cover images…");
+            await using var output = File.Create(file.Path);
+            var result = await CatalogTransfer.WriteAsync(output, store.Books, (book, _) => covers.GetAsync(book));
+            ShowNotice($"Exported {result.Books} copies and {result.Covers} covers to {file.Name}." +
+                (result.MissingCovers > 0 ? $" {result.MissingCovers} covers were unavailable; their book records are included." : ""));
+        }
+        catch (Exception error) { ShowNotice("The transfer export could not be completed. " + error.Message, true); }
     }
 
     private async Task RestoreAsync()

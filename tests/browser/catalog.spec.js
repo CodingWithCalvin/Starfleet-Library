@@ -59,3 +59,19 @@ test('phone layout keeps filters collapsed and changes theme immediately',async(
   expect(colors.text).not.toEqual(colors.background);
   await page.screenshot({path:'../../work/browser-phone.png',fullPage:true});
 });
+
+test('collection import previews format conflicts and adds only approved matches',async({page,context})=>{
+  const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
+  await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
+  await page.goto('/?view=import');
+  await page.locator('#import-file').setInputFiles({name:'original-library.json',mimeType:'application/json',buffer:Buffer.from(fixture.importBackup)});
+  await page.getByRole('button',{name:'Preview import',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Import 2 ready copies',exact:true})).toBeEnabled();
+  await page.getByRole('button',{name:'Review match',exact:true}).click();
+  await expect(page.locator('#dialog-content .notice')).toContainText('will not change its format');
+  await page.getByRole('button',{name:'Close and return to the list'}).click();
+  await page.getByRole('button',{name:'Import 2 ready copies',exact:true}).click();
+  await expect(page.locator('#notice')).toContainText('Imported 2 copies. 1 still need');
+  await expect(page.getByRole('button',{name:'Import 0 ready copies',exact:true})).toBeDisabled();
+  await page.screenshot({path:'../../work/browser-import.png',fullPage:true});
+});

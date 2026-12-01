@@ -44,6 +44,18 @@ Official publisher/license-holder evidence is required. A title containing “St
 
 Deployment instructions are in [the Azure guide](../infra/azure/README.md).
 
+## Importing an existing collection
+
+In desktop Settings, **Export catalog backup** produces a JSON catalog. **Export library with covers** produces a ZIP with the same records and available local cover images. Neither export changes the original library or includes account credentials or sync keys.
+
+Sign in to the website and choose **Import collection**. Upload the JSON or ZIP to create a private preview. Exact ISBN matches are ready only when the shared definition is approved and its format and publication kind match the original copy. An ebook with a print edition's ISBN is flagged for review. Title matches are suggestions that require a choice.
+
+Use **Review match** to select the correct approved edition or submit a definition using the original metadata and included cover. New definitions require eligibility evidence and normal community approval. An administrator can use the separately audited initial-catalog exception while the one-time import is open.
+
+**Import ready copies** preserves individual copies, collection/wishlist status, notes, rating, reading progress and dates. Repeating an import skips previously imported source identifiers, including across different backup files; it does not overwrite later edits or resurrect deleted copies. Saved previews remain private to their uploader, including from other administrators. Discarding a preview keeps already imported copies.
+
+JSON files are limited to 10 MB; ZIP transfers to 100 MB, 5,000 copies and 5 MB per cover. ZIP files are read without extracting paths to disk, and images are validated and re-encoded before storage. Uploaded artwork does not replace an approved shared cover without a reviewed definition change.
+
 ## Migration and release order
 
 1. Implement and test account isolation, revision approval and collection references locally. Provision a separate Azure environment and configure providers.

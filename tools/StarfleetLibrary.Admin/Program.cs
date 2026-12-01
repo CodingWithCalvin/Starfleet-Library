@@ -37,7 +37,11 @@ switch (args[0])
         Console.WriteLine("Granted the app data access without schema-administration privileges."); break;
     case "list-members":
         foreach (var member in await database.Members.AsNoTracking().OrderBy(x => x.CreatedAt).ToArrayAsync())
+        {
             Console.WriteLine($"{member.Id} | {member.DisplayName} | {(member.IsOwner ? "Owner" : member.IsAdmin ? "Administrator" : "Member")}");
+            foreach (var identity in await database.Identities.AsNoTracking().Where(x => x.MemberId == member.Id).ToArrayAsync())
+                Console.WriteLine($"  {identity.Provider}: {identity.Subject}");
+        }
         break;
     case "grant-owner" when args.Length == 2 && Guid.TryParse(args[1], out var memberId):
         var owner = await database.Members.FindAsync(memberId) ?? throw new InvalidOperationException("Member not found. Sign in through a provider first.");

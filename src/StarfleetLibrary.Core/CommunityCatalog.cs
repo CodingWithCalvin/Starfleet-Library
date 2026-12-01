@@ -32,6 +32,7 @@ public sealed record EditionMetadata
         Edition = Edition.Trim(), BookNumber = BookNumber.Trim(), OfficialSourceUrl = OfficialSourceUrl.Trim(), EligibilityNotes = EligibilityNotes.Trim()
     };
 
+    [System.Text.Json.Serialization.JsonIgnore]
     public string? ValidationError
     {
         get
@@ -76,6 +77,7 @@ public sealed record CollectionCopy
     public DateTimeOffset? FinishedAt { get; init; }
     public bool Deleted { get; init; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
     public string? ValidationError => Id == Guid.Empty || EditionId == Guid.Empty ? "Choose a copy and an approved edition." :
         Revision < 0 ? "Invalid copy revision." : !Enum.IsDefined(Ownership) || !Enum.IsDefined(ReadingStatus) ? "Choose valid ownership and reading states." :
         CurrentPage < 0 ? "Reading progress cannot be negative." : Rating is < 0 or > 5 ? "Choose a rating from zero to five." :

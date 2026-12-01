@@ -19,6 +19,9 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     public DbSet<CoverAsset> CoverAssets => Set<CoverAsset>();
     public DbSet<CoverUpload> CoverUploads => Set<CoverUpload>();
     public DbSet<CatalogReport> Reports => Set<CatalogReport>();
+    public DbSet<CollectionImport> Imports => Set<CollectionImport>();
+    public DbSet<ImportSelection> ImportSelections => Set<ImportSelection>();
+    public DbSet<ImportReceipt> ImportReceipts => Set<ImportReceipt>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -63,6 +66,15 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<CatalogReport>().Property(x => x.Reason).HasMaxLength(2000);
         model.Entity<CatalogReport>().Property(x => x.Resolution).HasMaxLength(2000);
         model.Entity<CatalogReport>().Property(x => x.ClosedAt).IsConcurrencyToken();
+        model.Entity<CollectionImport>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<CollectionImport>().Property(x => x.Fingerprint).HasMaxLength(64);
+        model.Entity<CollectionImport>().HasIndex(x => new { x.MemberId, x.Fingerprint }).IsUnique();
+        model.Entity<ImportSelection>().HasKey(x => new { x.ImportId, x.SourceId });
+        model.Entity<ImportSelection>().HasOne<CollectionImport>().WithMany().HasForeignKey(x => x.ImportId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<ImportSelection>().HasOne<Definition>().WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<ImportReceipt>().HasKey(x => new { x.MemberId, x.SourceId });
+        model.Entity<ImportReceipt>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<ImportReceipt>().HasOne<Definition>().WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -181,4 +193,28 @@ public sealed class CatalogReport
     public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public long? ClosedAt { get; set; }
     public string Resolution { get; set; } = "";
+}
+
+public sealed class CollectionImport
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid MemberId { get; set; }
+    public string Fingerprint { get; set; } = "";
+    public string CatalogJson { get; set; } = "";
+    public string CoversJson { get; set; } = "{}";
+    public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+}
+public sealed class ImportSelection
+{
+    public Guid ImportId { get; set; }
+    public Guid SourceId { get; set; }
+    public Guid EditionId { get; set; }
+}
+public sealed class ImportReceipt
+{
+    public Guid MemberId { get; set; }
+    public Guid SourceId { get; set; }
+    public Guid EditionId { get; set; }
+    public Guid CopyId { get; set; }
+    public long ImportedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 }

@@ -7,8 +7,10 @@ const options = (values, all) => (all === undefined ? '' : `<option value="">${e
 const publicationTypes = ['Novel','Comic','Reference book','Technical manual','Guide','Other licensed publication'];
 const states = ['Pending','Approved','Rejected','Superseded'];
 const titles = {catalog:'Book catalog',collection:'Collection',wishlist:'Wishlist',guide:'Buying guide',reviews:'Review submissions',submissions:'My submissions',account:'Your account',admin:'Administration'};
+titles.import='Import collection';
 const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the edition and its licensing evidence. Three other members must approve each revision.',submissions:'Track your definitions and proposed corrections.',account:'One library across your devices. Link providers to use more than one way to sign in.'};
 descriptions.admin='Review shared book data, handle reports and manage catalog availability. Personal libraries remain private.';
+descriptions.import='Bring your original collection, wishlist and reading history into your account. Review edition matches before importing.';
 const defaults = () => ({search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',layout:'covers',first:1,last:97,physical:true});
 const state = {account:null, editions:[], copies:[], ownEditions:[], withdrawn:[], proposals:[], arcs:[], novels:[], view:'catalog', filters:{}, generation:0};
 let detailEdition = null;
@@ -69,8 +71,8 @@ async function navigate(view, push=true) {
   if(push) history.pushState(null,'','/?view='+view);
   document.body.dataset.view=view;$('#page-title').textContent=titles[view];$('#page-description').textContent=descriptions[view];
   document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current',b.dataset.view===view?'page':'false'));
-  $('#controls').hidden=['account','reviews','submissions','admin'].includes(view);
-  $('#submit-book').hidden=view==='account';$('#print').hidden=!['guide','wishlist'].includes(view);
+  $('#controls').hidden=['account','reviews','submissions','admin','import'].includes(view);
+  $('#submit-book').hidden=['account','import'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
   $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog'].includes(view);
   restoreFilters();message('');$('#result-count').textContent='';
   if(view!=='catalog'&&!state.account?.member){renderSignIn();return;}
@@ -80,6 +82,7 @@ async function navigate(view, push=true) {
     if(view==='catalog')await loadCatalog();
     if(['reviews','submissions'].includes(view)){const proposals=await api('/api/proposals?mine='+(view==='submissions'));if(generation!==state.generation)return;state.proposals=proposals;}
     if(view==='admin'){await renderAdmin();return;}
+    if(view==='import'){await renderImport();return;}
     if(generation===state.generation)render();
   } catch(error){if(generation===state.generation){$('#content').innerHTML='<p class="empty">This view could not be loaded. Your saved library is unchanged.</p>';message(error.message);}}
 }
@@ -91,7 +94,7 @@ function renderSignIn() {
   $('#content').innerHTML=`<section class="empty"><h2>Your library, wherever you are</h2><p>Sign in to keep your collection and wishlist together on every device.</p>${signInButtons()}<small>Your collection and notes are private to your account.</small></section>`;
 }
 function render() {
-  if(state.view==='admin')return;
+  if(['admin','import'].includes(state.view))return;
   if(state.view==='account'){renderAccount();return;}
   if(['reviews','submissions'].includes(state.view)){renderReviews();return;}
   if(state.view==='guide'){renderGuide();return;}
@@ -148,17 +151,19 @@ async function addCopy(id,ownership) {
   await api('/api/collection','POST',{id:crypto.randomUUID(),editionId:id,revision:0,ownership,readingStatus:0,currentPage:0,rating:0,notes:'',addedAt:new Date().toISOString(),deleted:false});
   await loadCollection();showEdition(id);render();message(ownership===1?'Added to your wishlist.':'Added an owned copy.');
 }
-function metadataForm(existing=null,proposal=null,related=null) {
+function metadataForm(existing=null,proposal=null,related=null,importRow=null) {
   if(!state.account.member){modal('Sign in to contribute',signInButtons());return;}
   const original=proposal?.metadata||existing?.metadata;
   const m=original?{...original}:{title:'',authors:'',isbn:'',publisherIdentifier:'',publisher:'',publicationYear:'',edition:'',format:0,kind:0,publicationType:0,series:7,bookNumber:'',storyArcId:'',storyArcPart:null,pageCount:0,coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''};
   if(related){Object.assign(m,related.metadata,{isbn:'',publisherIdentifier:'',edition:'',coverAssetId:null});}
+  if(importRow){for(const key of ['title','authors','isbn','publisher','publicationYear','edition','format','kind','series','bookNumber','storyArcId','storyArcPart','pageCount'])m[key]=importRow.source[key];m.publicationType=m.kind===1?1:0;m.coverAssetId=importRow.coverAssetId;}
   const locked=!!existing||!!proposal;
   modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>START WITH THE ISBN</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button></div><p class="muted">Lookup fills a draft. Check the format against the edition you own.</p></fieldset><div class="form-grid"><label class="full">Title<input name="title" required maxlength="500"></label><label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId"><option value="">Infer from references</option><option value="none">No story arc</option>${state.arcs.map(a=>`<option value="${a.id}">${escape(a.name)}</option>`).join('')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label><label>Publisher<input name="publisher" required maxlength="300"></label><label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section"><legend>COVER ARTWORK</legend><div id="cover-preview"></div><div class="actions"><label>Upload cover<input id="cover-file" type="file" accept="image/jpeg,image/png,image/webp"></label><button type="button" id="isbn-cover">Find cover by ISBN</button><button type="button" id="remove-cover">Remove cover</button></div><small>JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small></fieldset>
     <fieldset class="form-section"><legend>OFFICIAL STAR TREK LICENSE EVIDENCE</legend><div class="form-grid"><label class="full">Publisher or license-holder page<input name="officialSourceUrl" type="url" required placeholder="https://…" maxlength="2000"></label><label class="full">How does the source establish eligibility?<textarea name="eligibilityNotes" required maxlength="4000" placeholder="Identify the publication and the official Star Trek licensing evidence on the linked page."></textarea></label></div></fieldset>
     <p class="notice">Three other members must approve this exact revision before it can be added to collections. Existing approved details remain visible while corrections are reviewed.</p><div class="actions"><button class="primary" type="submit">Submit for review</button></div></form>`);
   const form=$('#definition-form');
+  if(importRow)form.elements.format.disabled=true;
   const fill=()=>{for(const [key,value]of Object.entries(m))if(form.elements[key])form.elements[key].value=value??'';$('#cover-preview').innerHTML=m.coverAssetId?cover(m,'upload-preview'):'';};fill();
   $('#lookup').onclick=()=>busy($('#lookup'),async()=>{const result=await api('/api/lookup/'+encodeURIComponent(form.elements.isbn.value));for(const key of ['title','authors','publisher','publicationYear','pageCount','series','bookNumber'])m[key]=result[key];if(!locked)m.isbn=result.isbn;for(const key of ['format','publicationType','publisherIdentifier','edition','storyArcId','storyArcPart','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;fill();});
   $('#cover-file').onchange=()=>busy($('#isbn-cover'),async()=>{const file=$('#cover-file').files[0];if(!file)return;const asset=await api('/api/covers','POST',file);m.coverAssetId=asset.id;$('#cover-preview').innerHTML=cover({...m,title:form.elements.title.value},'upload-preview');});
@@ -168,8 +173,8 @@ function metadataForm(existing=null,proposal=null,related=null) {
     for(const key of ['title','authors','isbn','publisherIdentifier','publisher','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
     for(const key of ['format','publicationType','series','pageCount'])m[key]=Number(form.elements[key].value);
     m.kind=m.publicationType===1?1:0;m.storyArcPart=form.elements.storyArcPart.value===''?null:Number(form.elements.storyArcPart.value);
-    await api('/api/proposals','POST',{metadata:m,editionId:existing?.id||proposal?.editionId||null,baseVersion:existing?.version??proposal?.baseVersion??0,supersedes:proposal?.id||null,workId:related?.workId||null});
-    closeModal();await navigate('submissions');message('Submitted for three independent reviews.');
+    await api(importRow?`/api/imports/${state.importId}/submit/${importRow.source.id}`:'/api/proposals','POST',{metadata:m,editionId:existing?.id||proposal?.editionId||null,baseVersion:existing?.version??proposal?.baseVersion??0,supersedes:proposal?.id||null,workId:related?.workId||null});
+    closeModal();await navigate(importRow?'import':'submissions');message('Submitted for three independent reviews.');
   });};
 }
 async function showProposal(id) {
@@ -204,6 +209,34 @@ async function accountAction(action) {
   }
   if(action==='revoke'&&!confirm('Sign out on every device, including this browser? Your library will remain saved.'))return;
   await api('/api/account/'+(action==='revoke'?'revoke-all':'signout'),'POST');state.account=await api('/api/account');state.copies=[];state.ownEditions=[];state.proposals=[];$('#account-button').textContent='Sign in';closeModal();await navigate('catalog');
+}
+async function renderImport() {
+  const saved=await api('/api/imports/');
+  const preview=state.importId?await api('/api/imports/'+state.importId):null;state.importPreview=preview;
+  $('#result-count').textContent=preview?`${preview.rows.length} original copies`:'Choose a desktop export to begin';
+  $('#content').innerHTML=`<section class="import-intro"><h2>Bring your library with you</h2><p>In the Windows app, open Settings and choose <strong>Export catalog backup</strong> for a JSON file, or <strong>Export library with covers</strong> for a ZIP containing local artwork.</p><p class="muted">Copies, wishlist entries, private notes, ratings, dates and reading progress are preserved. Previously imported copies are skipped, so retrying does not add duplicates. Shared metadata comes from approved definitions.</p><form id="import-upload" class="lookup-row"><label>Collection export<input id="import-file" type="file" accept=".json,.zip,application/json,application/zip" required></label><button type="submit" class="primary">Preview import</button></form></section>
+    ${saved.length?`<details class="form-section"><summary>Saved import previews</summary><div class="copy-list">${saved.map(s=>`<button data-open-import="${s.id}">Preview from ${new Date(s.createdAt).toLocaleString()}</button>`).join('')}</div></details>`:''}
+    ${preview?`<div class="stats form-section"><div><strong>${preview.ready}</strong><span>Ready to import</span></div><div><strong>${preview.needsReview}</strong><span>Need matching / approval</span></div><div><strong>${preview.imported}</strong><span>Already imported</span></div></div><p class="muted">${preview.owned} owned copies · ${preview.wishlist} wishlist entries · ${preview.covers} included cover images</p><div class="actions"><button id="import-ready" class="primary" ${preview.ready?'':'disabled'}>Import ${preview.ready} ready copies</button><button id="refresh-import">Refresh matches</button><button id="discard-import">Discard this preview</button></div><div class="table-wrap form-section"><table><thead><tr><th>Original book</th><th>Format / shelf</th><th>Match</th><th></th></tr></thead><tbody>${preview.rows.map(r=>`<tr><td>${escape(r.source.title)}<br><small>${escape(r.source.isbn||'No ISBN')}</small></td><td>${formats[r.source.format]}<br><small>${r.source.ownership===1?'Wishlist':'Owned'}</small></td><td>${r.status==='ready'?'Ready':r.status==='pending'?'Awaiting approval':r.status==='imported'?'Imported':'Needs review'}</td><td><button data-import-row="${r.source.id}">${r.status==='ready'||r.status==='imported'?'Inspect':'Review match'}</button></td></tr>`).join('')}</tbody></table></div>`:''}`;
+  $('#import-upload').onsubmit=e=>{e.preventDefault();busy(e.submitter,async()=>{const file=$('#import-file').files[0];if(!file)return;if(file.size>100*1024*1024)throw new Error('Choose a transfer smaller than 100 MB.');const result=await api('/api/imports/','POST',file);state.importId=result.id;await renderImport();message('Preview saved. Review the matches before importing.');});};
+  if(preview){
+    $('#refresh-import').onclick=e=>busy(e.target,renderImport);
+    $('#import-ready').onclick=e=>busy(e.target,async()=>{const result=await api('/api/imports/'+preview.id+'/commit','POST',{sourceIds:preview.rows.filter(r=>r.status==='ready').map(r=>r.source.id)});await loadCollection();await renderImport();message(`Imported ${result.imported} copies. ${preview.needsReview} still need matching or approval.`);});
+    $('#discard-import').onclick=e=>busy(e.target,async()=>{if(!confirm('Discard this private preview? Copies already imported into your account will remain.'))return;await api('/api/imports/'+preview.id,'DELETE');state.importId=null;await renderImport();});
+  }
+}
+async function showImportRow(id) {
+  const row=state.importPreview.rows.find(r=>r.source.id===id);state.importRow=row;const b=row.source;
+  modal(b.title,`<p class="notice">${escape(row.message)}</p>${metadataDetails({...b,publicationType:b.kind===1?1:0})}<details class="form-section"><summary>Your private copy details</summary><p>${b.ownership===1?'Wishlist':'Owned'} · ${readingStates[b.readingStatus]} · Page ${b.currentPage} · Rating ${b.rating}/5</p><p>${escape(b.notes||'No notes')}</p><small>Added ${new Date(b.addedAt).toLocaleDateString()}${b.finishedAt?' · Finished '+new Date(b.finishedAt).toLocaleDateString():''}</small></details>
+    ${row.status==='imported'?'<p>This copy has already been imported. Re-importing leaves its current notes and progress unchanged.</p>':`<h3 class="form-section">Choose the matching edition</h3><form id="match-search" class="lookup-row"><label>Search approved titles or ISBNs<input name="query" value="${escape(b.title)}"></label><button type="submit">Search</button></form><div id="match-results" class="copy-list"></div><div class="actions"><button id="import-submit">Submit a new definition</button>${row.proposalId?`<button data-proposal="${row.proposalId}">View pending submission</button>`:''}${row.proposalId&&state.account.member.isAdmin?'<button id="initial-approval">Review initial-catalog approval</button>':''}</div><p class="muted">Only approved definitions can be imported. The selected edition must keep this copy’s ${formats[b.format].toLowerCase()} format.</p>`}`);
+  if(row.status==='imported')return;
+  const results=editions=>{$('#match-results').innerHTML=editions.filter(e=>e.metadata.format===b.format&&e.metadata.kind===b.kind).map(e=>`<button data-match-import="${e.id}"><span>${escape(e.metadata.title)}<br><small>${formats[e.metadata.format]} · ${escape(e.metadata.isbn||e.metadata.publisherIdentifier)}</small></span><span>Choose</span></button>`).join('')||'<p class="muted">No matching approved editions in this format.</p>';};results(row.candidates);
+  $('#match-search').onsubmit=e=>{e.preventDefault();busy(e.submitter,async()=>{const result=await api('/api/catalog?q='+encodeURIComponent(new FormData(e.target).get('query')));results(result.editions);});};
+  $('#import-submit').onclick=()=>metadataForm(null,null,null,row);
+  if($('#initial-approval'))$('#initial-approval').onclick=()=>decisionForm('Approve an initial catalog definition','Verify the submitted metadata and official licensing evidence first. This uses the one-time administrator exception for the initial catalog and records your reason.',async reason=>{
+    const overview=await api('/api/admin/overview');if(overview.bootstrap?.closedAt)throw new Error('The initial import is closed. This definition needs community approval.');
+    const batch=overview.bootstrap||await api('/api/bootstrap','POST');
+    await api(`/api/bootstrap/${batch.id}/stage/${row.proposalId}`,'POST');await api('/api/bootstrap/approve/'+row.proposalId,'POST',{reason});closeModal();await renderImport();message('Initial definition approved. Its matching copies are ready to import.');
+  });
 }
 function metadataDetails(m) {
   const arc=state.arcs.find(a=>a.id===m.storyArcId);
@@ -271,6 +304,9 @@ async function start() {
     if(button.dataset.related)metadataForm(null,null,edition(button.dataset.related));
     if(button.dataset.proposal)await showProposal(button.dataset.proposal);
     if(button.dataset.history)await showHistory(button.dataset.history);
+    if(button.dataset.importRow)await showImportRow(button.dataset.importRow);
+    if(button.dataset.openImport){state.importId=button.dataset.openImport;await renderImport();}
+    if(button.dataset.matchImport){await api(`/api/imports/${state.importId}/select/${state.importRow.source.id}`,'POST',{editionId:button.dataset.matchImport});closeModal();await renderImport();}
     if(button.dataset.report)reportForm(button.dataset.report,button.dataset.isProposal==='true');
     if(button.dataset.adminDefinition)await adminDefinition(button.dataset.adminDefinition);
     if(button.dataset.reject)decisionForm('Reject submission','Explain what makes this submission ineligible or unsuitable. Its author can see this reason.',async reason=>{await api('/api/admin/proposals/'+button.dataset.reject+'/reject','POST',{reason});await showProposal(button.dataset.reject);});
@@ -282,6 +318,7 @@ async function start() {
   document.addEventListener('error',event=>{const img=event.target;if(img instanceof HTMLImageElement&&img.src.includes('/api/covers/')){const placeholder=document.createElement('span');placeholder.className='cover-placeholder '+img.className;placeholder.textContent=img.alt.replace(/^Cover of /,'');img.replaceWith(placeholder);}},true);
   const [account,arcs,reference]=await Promise.all([api('/api/account'),fetch('/shared/story-arcs.json').then(r=>r.json()),fetch('/shared/numbered-novels.tsv').then(r=>r.text())]);
   state.account=account;state.arcs=arcs;state.novels=parseNumberedReference(reference);$('#account-button').textContent=account.member?.displayName||'Sign in';$('#admin-nav').hidden=!account.member?.isAdmin;
+  const importNav=document.createElement('button');importNav.dataset.view='import';importNav.textContent='Import collection';$('nav').insertBefore(importNav,$('nav .nav-label:nth-of-type(2)'));
   $('#series').innerHTML=options(seriesNames,'All series');$('#format').innerHTML=options(formats,'All formats');$('#reading').innerHTML=options(readingStates,'All reading states');
   $('#arc').innerHTML='<option value="">All story / arc collections</option>'+arcs.map(a=>`<option value="${a.id}">${escape(a.name)}</option>`).join('');
   // Preserve filters separately for each view; opening and closing details never resets them.
