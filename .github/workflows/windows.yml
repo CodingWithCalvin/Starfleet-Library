@@ -23,7 +23,7 @@ jobs:
       - name: Validate catalog, storage and encrypted sync
         shell: pwsh
         run: |
-          foreach ($suite in 'Core','Uno','Sync','PrivateSync') {
+          foreach ($suite in 'Core','Uno','Sync','PrivateSync','Accounts') {
             dotnet run --project "tests/StarfleetLibrary.$suite.Tests/StarfleetLibrary.$suite.Tests.csproj" -c Release
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

@@ -2,9 +2,9 @@ name: Azure community service
 on:
   push:
     branches: [main, 'feature/azure-community-catalog']
-    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'src/StarfleetLibrary.Uno/Services/ISBNLookup.cs', 'cloudflare/public/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/browser/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml', 'Directory.Build.props', 'global.json']
+    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'src/StarfleetLibrary.Accounts/**', 'src/StarfleetLibrary.Uno/Services/ISBNLookup.cs', 'cloudflare/public/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/StarfleetLibrary.Accounts.Tests/**', 'tests/browser/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml', 'Directory.Build.props', 'global.json']
   pull_request:
-    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'src/StarfleetLibrary.Uno/Services/ISBNLookup.cs', 'cloudflare/public/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/browser/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml']
+    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'src/StarfleetLibrary.Accounts/**', 'src/StarfleetLibrary.Uno/Services/ISBNLookup.cs', 'cloudflare/public/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/StarfleetLibrary.Accounts.Tests/**', 'tests/browser/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,6 +24,8 @@ jobs:
         run: dotnet run --project tests/StarfleetLibrary.Server.Tests -c Release
       - name: Test existing library behavior
         run: dotnet run --project tests/StarfleetLibrary.Core.Tests -c Release
+      - name: Test native account caching and offline conflicts
+        run: dotnet run --project tests/StarfleetLibrary.Accounts.Tests -c Release
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

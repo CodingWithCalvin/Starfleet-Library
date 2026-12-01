@@ -205,6 +205,18 @@ try
     using var native = Client(); native.DefaultRequestHeaders.Authorization = new("Bearer", exchange.GetProperty("token").GetString());
     var nativeCollection = await Json(await native.GetAsync("/api/collection"));
     Assert(nativeCollection.GetProperty("copies").GetArrayLength() == 2, "Native session selected wrong account");
+    var nativeSession = new StarfleetLibrary.Accounts.AccountSession("https://localhost/", exchange.GetProperty("token").GetString()!,
+        exchange.GetProperty("expiresAt").GetInt64(), new(members[0].Id, members[0].DisplayName));
+    var nativeLibrary = new StarfleetLibrary.Accounts.AccountLibrary(Path.Combine(root, "native-cache"), nativeSession);
+    var nativeApi = new StarfleetLibrary.Accounts.AccountApi(native);
+    await nativeLibrary.SyncAsync(nativeApi);
+    Assert(nativeLibrary.Books.Length == 2 && nativeLibrary.Books.All(b => b.DefinitionId == editionId), "Native client did not consume the actual server contract");
+    var nativeBook = nativeLibrary.Books[0];
+    await nativeLibrary.SaveAsync(nativeBook with { Notes = "Edited offline by the native client" }, nativeBook);
+    await nativeLibrary.SyncAsync(nativeApi);
+    Assert(nativeLibrary.PendingCount == 0 && (await clients[0].GetStringAsync("/api/collection")).Contains("Edited offline by the native client"), "Native edits did not reach the browser account");
+    Assert(nativeLibrary.CoverFile(nativeLibrary.Books[0]) is not null, "Native cover download was not cached");
+    Pass("the native account client downloads approved books and covers and syncs private edits to the same browser account");
     await Status(await native.PostAsync("/api/account/revoke-all", null), HttpStatusCode.NoContent);
     await Status(await native.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
     await Status(await clients[0].GetAsync("/api/collection"), HttpStatusCode.Unauthorized);

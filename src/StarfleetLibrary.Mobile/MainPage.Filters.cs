@@ -10,7 +10,7 @@ public sealed partial class MainPage
     private Button? shelfFilterButton, numberedFilterButton;
     private ContentDialog? filterDialog;
 
-    private static Grid ActionRow(params UIElement[] actions)
+    private static Grid ActionRow(params FrameworkElement[] actions)
     {
         var row = new Grid { ColumnSpacing = 8 };
         for (var i = 0; i < actions.Length; i++)

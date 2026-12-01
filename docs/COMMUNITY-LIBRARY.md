@@ -1,6 +1,6 @@
 # Accounts and community catalog
 
-This is the implementation specification for the Azure migration. It does not describe the currently deployed Cloudflare service.
+This describes the Azure account service and its Windows, iPhone and browser clients. The original paired Cloudflare library remains separate during migration.
 
 ## Agreed product rules
 
@@ -55,6 +55,16 @@ Use **Review match** to select the correct approved edition or submit a definiti
 **Import ready copies** preserves individual copies, collection/wishlist status, notes, rating, reading progress and dates. Repeating an import skips previously imported source identifiers, including across different backup files; it does not overwrite later edits or resurrect deleted copies. Saved previews remain private to their uploader, including from other administrators. Discarding a preview keeps already imported copies.
 
 JSON files are limited to 10 MB; ZIP transfers to 100 MB, 5,000 copies and 5 MB per cover. ZIP files are read without extracting paths to disk, and images are validated and re-encoded before storage. Uploaded artwork does not replace an approved shared cover without a reviewed definition change.
+
+## Signing in on Windows and iPhone
+
+On Windows, open **Settings → Your library account → Sign in**. On iPhone, tap **Account → Sign in**. The app opens the system browser. Sign in using an enabled social provider, compare the short connection code with the app, approve, then return to the app. No pairing code or password needs copying between devices. Provider availability depends on the deployment's OAuth configuration.
+
+Collection, Wishlist and Buying guide use that account's downloaded copies. **Add** searches approved editions by title or ISBN; scanning an ISBN on iPhone checks your current copies and can search the shared catalog. Each addition is a separate copy. **Edit your copy** changes private shelf, reading status, progress, rating and notes. **Propose book or cover correction** opens the shared definition on the website for community review.
+
+The account library stays usable offline after synchronization. Personal edits are queued on disk and retried; conflicting changes require a choice. Native credentials use Windows user data protection or the iPhone's device-only Keychain. Account sessions expire after 30 days and can be revoked through the website. Sign in again to resume syncing saved edits.
+
+Original local/paired libraries are not uploaded or replaced by signing in. They remain available through **Open original local library** on Windows or **Open original paired library** on iPhone. Export from the original Windows library and use the website's import preview to migrate. Every account and service has its own local cache; signing out preserves unsent changes for that account and does not reveal a different account's cached library.
 
 ## Migration and release order
 

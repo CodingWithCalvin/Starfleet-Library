@@ -324,6 +324,7 @@ async function start() {
   // Preserve filters separately for each view; opening and closing details never resets them.
   restoreFilters();await loadCollection();const query=new URLSearchParams(location.search);
   await navigate(query.get('view')||(account.member?'collection':'catalog'),false);
+  if(query.has('definition')){const id=query.get('definition');if(!edition(id))state.editions.push(await api('/api/catalog/'+encodeURIComponent(id)));showEdition(id);}
   if(query.has('connect'))await nativeConnect(query.get('connect'));
   if(query.has('signin'))message(query.get('signin')==='already-linked'?'That provider belongs to another library account. Sign in with your original provider.':'Sign-in was cancelled or could not be completed. Please try again.');
   addEventListener('popstate',()=>navigate(new URLSearchParams(location.search).get('view')||'catalog',false));

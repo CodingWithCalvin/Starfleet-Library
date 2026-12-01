@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\StarfleetLibrary.Server\StarfleetLibrary.Server.csproj" />
+    <ProjectReference Include="..\..\src\StarfleetLibrary.Accounts\StarfleetLibrary.Accounts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/StarfleetLibrary.Core/StarfleetLibrary.Core.csproj" />
+    <Project Path="src/StarfleetLibrary.Accounts/StarfleetLibrary.Accounts.csproj" />
     <Project Path="src/StarfleetLibrary.Sync/StarfleetLibrary.Sync.csproj" />
     <Project Path="src/StarfleetLibrary.Server/StarfleetLibrary.Server.csproj" />
     <Project Path="src/StarfleetLibrary.Mobile/StarfleetLibrary.Mobile.csproj" />
@@ -8,6 +9,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/StarfleetLibrary.Core.Tests/StarfleetLibrary.Core.Tests.csproj" />
+    <Project Path="tests/StarfleetLibrary.Accounts.Tests/StarfleetLibrary.Accounts.Tests.csproj" />
     <Project Path="tests/StarfleetLibrary.Server.Tests/StarfleetLibrary.Server.Tests.csproj" />
     <Project Path="tests/StarfleetLibrary.Uno.Tests/StarfleetLibrary.Uno.Tests.csproj" />
     <Project Path="tests/StarfleetLibrary.Sync.Tests/StarfleetLibrary.Sync.Tests.csproj" />

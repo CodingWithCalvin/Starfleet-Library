@@ -47,6 +47,7 @@ public sealed partial class MainPage
         else panel.Children.Add(Txt("This ISBN isn't in your library yet.",22,"Text",true));
         panel.Children.Add(Btn(matches.Count>0 ? "Add another edition" : "Look up and add",async (_,_)=>
         {
+            if (store.Accounts.IsEnabled) { await AddAccountBookAsync(code); return; }
             var book=new Book { Isbn=code,Ownership=shelf };
             try{var found=await new StarfleetLibrary.Uno.Services.ISBNLookup(http).FindAsync(code);book=found with { Ownership=shelf };}
             catch{ /* ISBN remains usable for a manual, offline entry. */ }

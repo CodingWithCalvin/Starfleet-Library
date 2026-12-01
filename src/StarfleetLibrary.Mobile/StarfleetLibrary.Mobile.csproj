@@ -47,6 +47,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\StarfleetLibrary.Core\StarfleetLibrary.Core.csproj" />
+    <ProjectReference Include="..\StarfleetLibrary.Accounts\StarfleetLibrary.Accounts.csproj" />
+    <Compile Include="..\StarfleetLibrary.Uno\Services\AccountSessionStorage.cs" Link="Services\AccountSessionStorage.cs" />
+    <Compile Include="..\StarfleetLibrary.Uno\Controls\AccountDialogs.cs" Link="Controls\AccountDialogs.cs" />
     <ProjectReference Include="..\StarfleetLibrary.Sync\StarfleetLibrary.Sync.csproj" />
     <Compile Include="..\StarfleetLibrary.Uno\Services\ISBNLookup.cs" Link="ISBNLookup.cs" />
     <Compile Include="..\StarfleetLibrary.Uno\Controls\EditionSearchPanel.cs" Link="Controls\EditionSearchPanel.cs" />

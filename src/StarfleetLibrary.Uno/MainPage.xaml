@@ -10,7 +10,7 @@
    <Setter Property="Foreground" Value="#E7EDF7" />
    <Setter Property="BorderThickness" Value="0" />
    <Setter Property="Padding" Value="14,12" />
-   <Setter Property="CornerRadius" Value="8" />
+   <Setter Property="CornerRadius" Value="0" />
   </Style>
   <DataTemplate x:Key="CoverTemplate">
    <Grid Width="156" Height="232" Background="{ThemeResource LibrarySurfaceMutedBrush}" CornerRadius="5"

@@ -8,6 +8,13 @@ public sealed partial class MainPage
 {
     private async Task EditBookAsync(Book original, bool isNew)
     {
+        if (store.Accounts.IsEnabled)
+        {
+            if (isNew) { await AddAccountBookAsync(original.Isbn); return; }
+            var edited = await StarfleetLibrary.Controls.AccountDialogs.EditCopyAsync(XamlRoot, original);
+            if (edited is not null) await SaveAndShowAsync(edited, original);
+            return;
+        }
         if (store.IsReadOnly) { ShowNotice("This library is read only. " + store.LoadError, true); return; }
         var form = new StackPanel { Spacing = 16, Width = Math.Max(280, Math.Min(640, ActualWidth - 160)) };
         var title = Field("Title", "BookTitle", original.Title);

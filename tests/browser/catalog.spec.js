@@ -60,6 +60,13 @@ test('phone layout keeps filters collapsed and changes theme immediately',async(
   await page.screenshot({path:'../../work/browser-phone.png',fullPage:true});
 });
 
+test('native definition links open the matching approved book',async({page})=>{
+  const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
+  await page.goto('/?view=catalog&definition='+fixture.editionId);
+  await expect(page.getByRole('heading',{name:'Definition details'})).toBeVisible();
+  await expect(page.locator('#dialog-content')).toContainText('The Genesis Wave');
+});
+
 test('collection import previews format conflicts and adds only approved matches',async({page,context})=>{
   const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
   await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
