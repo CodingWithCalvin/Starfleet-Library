@@ -48,7 +48,9 @@ try
     await Status(await anonymous.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
     await Status(await anonymous.PostAsJsonAsync("/api/collection", new CollectionCopy()), HttpStatusCode.Unauthorized);
     Pass("anonymous requests cannot access personal collections");
-    using (var alias = factory.CreateClient(new() { BaseAddress = new Uri(browserTests ? "http://localhost:5268" : "https://localhost"), AllowAutoRedirect = false, HandleCookies = false }))
+    using (var alias = browserTests
+        ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new Uri("http://localhost:5268") }
+        : factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = false }))
     {
         alias.DefaultRequestHeaders.Host = "www.library.example";
         using var redirected = await alias.GetAsync("/?view=guide");
