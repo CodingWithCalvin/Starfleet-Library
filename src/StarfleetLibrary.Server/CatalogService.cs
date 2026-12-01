@@ -47,6 +47,13 @@ public sealed class CatalogService(LibraryDatabase db)
             var work = workId is { } linked
                 ? await db.Works.FindAsync([linked], ct) ?? throw new CatalogException("Work not found.", 404)
                 : new Work { Title = metadata.Title };
+            if (workId is not null)
+            {
+                var reference = await db.Definitions.FirstOrDefaultAsync(x => x.WorkId == work.Id && x.Version > 0 && !x.Withdrawn, ct)
+                    ?? throw new CatalogException("Choose a work with an approved, available edition.");
+                if (JsonSerializer.Deserialize<EditionMetadata>(reference.ApprovedMetadata!, Json)!.Kind != metadata.Kind)
+                    throw new CatalogException("Books and comics must belong to separate works.");
+            }
             if (workId is null) db.Works.Add(work);
             definition = new Definition { WorkId = work.Id, Isbn13 = isbn, Title = metadata.Title };
             db.Definitions.Add(definition);

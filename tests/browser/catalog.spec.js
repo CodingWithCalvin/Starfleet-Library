@@ -82,3 +82,17 @@ test('collection import previews format conflicts and adds only approved matches
   await expect(page.getByRole('button',{name:'Import 0 ready copies',exact:true})).toBeDisabled();
   await page.screenshot({path:'../../work/browser-import.png',fullPage:true});
 });
+
+test('new edition drafts can link formats to an approved work',async({page,context})=>{
+  const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
+  await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
+  await page.goto('/?view=catalog');
+  await page.locator('#submit-book').click();
+  await page.getByLabel("Find the book's title").fill('Genesis');
+  await page.getByRole('button',{name:'Find matching books'}).click();
+  const works=page.getByRole('combobox',{name:'Work / story'});
+  await expect(works.locator('option')).toHaveCount(2);
+  await works.selectOption({index:1});
+  expect(await works.inputValue()).not.toEqual('');
+  await expect(page.locator('#work-status')).toContainText('another format or ISBN');
+});

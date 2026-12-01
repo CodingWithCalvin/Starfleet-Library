@@ -120,8 +120,12 @@ try
     await Status(await clients[0].PostAsync("/api/bootstrap", null), HttpStatusCode.Forbidden);
     var batch = await Json(await clients[4].PostAsync("/api/bootstrap", null));
     var batchId = batch.GetProperty("id").GetGuid();
-    var seed = await Submit(clients[4], metadata with { Isbn = "", PublisherIdentifier = "Initial licensed publication 1" });
+    var sharedWork = (await Json(await anonymous.GetAsync($"/api/catalog/{editionId}"))).GetProperty("workId").GetGuid();
+    var seed = await Submit(clients[4], metadata with { Isbn = "", Format = BookFormat.Ebook, PublisherIdentifier = "Initial licensed publication 1" }, workId: sharedWork);
     var seedId = seed.GetProperty("id").GetGuid();
+    var linkedProposal = await Json(await clients[1].GetAsync($"/api/proposals/{seedId}"));
+    Assert(linkedProposal.GetProperty("workId").GetGuid() == sharedWork && linkedProposal.GetProperty("relatedEditions")[0].GetProperty("id").GetGuid() == editionId, "Reviewers could not inspect the edition grouping");
+    await Status(await clients[4].PostAsJsonAsync("/api/proposals", new CatalogEndpoints.Submission(metadata with { Isbn = "", PublisherIdentifier = "Comic fixture", Kind = BookKind.Comic, PublicationType = PublicationType.Comic }, null, 0, sharedWork, null)), HttpStatusCode.BadRequest);
     var approval = new CatalogEndpoints.BootstrapApproval("Verified the official publisher reference for the initial catalog.");
     await Status(await clients[4].PostAsJsonAsync($"/api/bootstrap/approve/{seedId}", approval), HttpStatusCode.Conflict);
     await Status(await clients[4].PostAsync($"/api/bootstrap/{batchId}/stage/{seedId}", null), HttpStatusCode.NoContent);
@@ -256,8 +260,8 @@ async Task<HttpClient> SignIn(Member member)
     client.DefaultRequestHeaders.Remove("Cookie"); client.DefaultRequestHeaders.Add("Cookie", string.Join("; ", new[] { cookie }.Concat(csrfCookies)));
     client.DefaultRequestHeaders.Add("X-CSRF-Token", account.GetProperty("csrf").GetString()); return client;
 }
-async Task<JsonElement> Submit(HttpClient client, EditionMetadata metadata, Guid? editionId = null, long version = 0, Guid? supersedes = null) =>
-    await Json(await client.PostAsJsonAsync("/api/proposals", new CatalogEndpoints.Submission(metadata, editionId, version, null, supersedes)));
+async Task<JsonElement> Submit(HttpClient client, EditionMetadata metadata, Guid? editionId = null, long version = 0, Guid? supersedes = null, Guid? workId = null) =>
+    await Json(await client.PostAsJsonAsync("/api/proposals", new CatalogEndpoints.Submission(metadata, editionId, version, workId, supersedes)));
 Task<HttpResponseMessage> Review(HttpClient client, Guid id) => client.PostAsJsonAsync($"/api/proposals/{id}/review", new CatalogEndpoints.ReviewRequest(true, true, true, ""));
 async Task<JsonElement> Json(HttpResponseMessage response) { await Status(response, HttpStatusCode.OK); return await response.Content.ReadFromJsonAsync<JsonElement>(); }
 async Task<T> Read<T>(HttpResponseMessage response) { await Status(response, HttpStatusCode.OK); return (await response.Content.ReadFromJsonAsync<T>())!; }

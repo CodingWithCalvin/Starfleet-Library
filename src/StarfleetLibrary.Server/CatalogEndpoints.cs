@@ -64,7 +64,9 @@ public static class CatalogEndpoints
                 join member in db.Members on review.MemberId equals member.Id
                 where review.ProposalId == id && !member.Suspended
                 select new { review.MemberId, member.DisplayName, review.Approve, review.Comment, review.ReviewedAt }).ToArrayAsync();
-            return Results.Ok(new { proposal.Id, proposal.SubmitterId, proposal.EditionId, proposal.BaseVersion, proposal.State,
+            var related = await db.Definitions.AsNoTracking().Where(x => x.WorkId == definition.WorkId && x.Id != definition.Id && x.Version > 0 && !x.Withdrawn).Take(50).ToArrayAsync();
+            return Results.Ok(new { proposal.Id, proposal.SubmitterId, proposal.EditionId, proposal.BaseVersion, proposal.State, definition.WorkId,
+                relatedEditions = related.Select(Edition),
                 metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, CatalogService.Json),
                 current = definition.ApprovedMetadata is null ? null : Edition(definition), reviews,
                 decisions = await db.Audit.Where(x => x.SubjectId == id && x.Action == "proposal.rejected").Select(x => new { x.Reason, x.CreatedAt }).ToArrayAsync() });
