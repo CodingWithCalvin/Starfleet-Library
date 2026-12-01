@@ -32,7 +32,7 @@ After signing in through a configured provider, use `list-members` to identify y
 
 ## Domain and HTTPS
 
-At the registrar, delegate your domain to the four nameservers returned by Azure DNS. Create an apex A record for the app's inbound IP, a `www` CNAME to its default hostname, and `asuid`/`asuid.www` TXT records containing its custom-domain verification ID. Use `az webapp config hostname get-external-ip` and `az webapp show` to retrieve these values from your deployment. Bind each hostname to the app, provision App Service managed certificates, and enable SNI TLS. Keep provider callback URLs aligned with the canonical HTTPS origin.
+At the registrar, delegate your domain to the four nameservers returned by Azure DNS. Create an apex A record for the app's inbound IP, a `www` CNAME to its default hostname, and `asuid`/`asuid.www` TXT records containing its custom-domain verification ID. Use `az webapp config hostname get-external-ip` and `az webapp show` to retrieve these values from your deployment. Bind each hostname to the app, provision App Service managed certificates, and enable SNI TLS. Set `Site__Origin` to the canonical HTTPS origin; browser visits to its `www` alias redirect there before sign-in. Keep provider callback URLs aligned with that origin. Forks must also change `AccountApi.DefaultOrigin` in `src/StarfleetLibrary.Accounts/AccountApi.cs` to their own service before building native clients.
 
 ## External sign-in providers
 

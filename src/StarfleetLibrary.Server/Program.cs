@@ -49,6 +49,20 @@ builder.Services.AddRateLimiter(options =>
 var app = builder.Build();
 app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing")) { app.UseHsts(); app.UseHttpsRedirection(); }
+if (builder.Configuration["Site:Origin"] is { Length: > 0 } configuredOrigin)
+{
+    if (!Uri.TryCreate(configuredOrigin, UriKind.Absolute, out var origin) || origin.Scheme != "https" || origin.AbsolutePath != "/" || origin.Query.Length != 0 || origin.Fragment.Length != 0 || origin.UserInfo.Length != 0)
+        throw new InvalidOperationException("Site:Origin must be the canonical HTTPS origin.");
+    app.Use(async (context, next) =>
+    {
+        if (context.Request.Host.Host.Equals("www." + origin.Host, StringComparison.OrdinalIgnoreCase) && context.Request.Method is "GET" or "HEAD")
+        {
+            context.Response.Redirect(origin.GetLeftPart(UriPartial.Authority) + context.Request.PathBase + context.Request.Path + context.Request.QueryString, permanent: true);
+            return;
+        }
+        await next();
+    });
+}
 app.Use(async (context, next) =>
 {
     context.Response.Headers.XContentTypeOptions = "nosniff";

@@ -28,6 +28,7 @@ await using var factory = new WebApplicationFactory<CatalogService>().WithWebHos
     {
         ["ConnectionStrings:LocalLibrary"] = "Data Source=" + Path.Combine(root, "library.db"),
         ["Covers:LocalDirectory"] = Path.Combine(root, "covers"),
+        ["Site:Origin"] = "https://library.example/",
         ["Logging:LogLevel:Default"] = "Warning"
     }));
 });
@@ -47,6 +48,12 @@ try
     await Status(await anonymous.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
     await Status(await anonymous.PostAsJsonAsync("/api/collection", new CollectionCopy()), HttpStatusCode.Unauthorized);
     Pass("anonymous requests cannot access personal collections");
+    using (var alias = factory.CreateClient(new() { BaseAddress = new Uri(browserTests ? "http://localhost:5268" : "https://localhost"), AllowAutoRedirect = false, HandleCookies = false }))
+    {
+        alias.DefaultRequestHeaders.Host = "www.library.example";
+        using var redirected = await alias.GetAsync("/?view=guide");
+        Assert(redirected.StatusCode == HttpStatusCode.MovedPermanently && redirected.Headers.Location?.AbsoluteUri == "https://library.example/?view=guide", "The www alias did not preserve the page at the canonical origin");
+    }
     Assert((await anonymous.GetStringAsync("/")).Contains("STARFLEET"), "Browser shell was not served");
     Assert((await anonymous.GetStringAsync("/shared/buying-guide.js")).Contains("export function buyingGuide"), "Shared buying guide was not served");
     await Status(await clients[0].PostAsync("/api/covers", new StringContent("<svg onload='alert(1)'></svg>")), HttpStatusCode.BadRequest);
