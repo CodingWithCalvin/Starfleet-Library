@@ -24,3 +24,7 @@ outputs/
 
 # Deployment settings belong to each developer's Cloudflare account.
 /cloudflare/wrangler.jsonc
+
+# Local-only development database and deployment secrets.
+*.dev.db*
+appsettings.Local.json

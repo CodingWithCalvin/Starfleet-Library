@@ -1,0 +1,143 @@
+using Microsoft.EntityFrameworkCore;
+using StarfleetLibrary.Core;
+
+namespace StarfleetLibrary.Server.Data;
+
+public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) : DbContext(options)
+{
+    public DbSet<Member> Members => Set<Member>();
+    public DbSet<ExternalIdentity> Identities => Set<ExternalIdentity>();
+    public DbSet<NativeSession> Sessions => Set<NativeSession>();
+    public DbSet<NativeLogin> NativeLogins => Set<NativeLogin>();
+    public DbSet<Work> Works => Set<Work>();
+    public DbSet<Definition> Definitions => Set<Definition>();
+    public DbSet<Proposal> Proposals => Set<Proposal>();
+    public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<PersonalCopy> Copies => Set<PersonalCopy>();
+    public DbSet<BootstrapImport> BootstrapImports => Set<BootstrapImport>();
+    public DbSet<AuditEvent> Audit => Set<AuditEvent>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.Entity<Member>().Property(x => x.DisplayName).HasMaxLength(120);
+        model.Entity<ExternalIdentity>().HasKey(x => new { x.Provider, x.Subject });
+        model.Entity<ExternalIdentity>().Property(x => x.Provider).HasMaxLength(40);
+        model.Entity<ExternalIdentity>().Property(x => x.Subject).HasMaxLength(255);
+        model.Entity<ExternalIdentity>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<NativeSession>().HasKey(x => x.TokenHash);
+        model.Entity<NativeSession>().Property(x => x.TokenHash).HasMaxLength(64);
+        model.Entity<NativeSession>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<NativeLogin>().Property(x => x.Challenge).HasMaxLength(64);
+        model.Entity<NativeLogin>().Property(x => x.Client).HasMaxLength(30);
+        model.Entity<Work>().Property(x => x.Title).HasMaxLength(500);
+        model.Entity<Definition>().HasOne<Work>().WithMany().HasForeignKey(x => x.WorkId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Definition>().Property(x => x.Isbn13).HasMaxLength(13);
+        model.Entity<Definition>().HasIndex(x => x.Isbn13).IsUnique().HasFilter("[Isbn13] IS NOT NULL");
+        model.Entity<Definition>().Property(x => x.Title).HasMaxLength(500);
+        model.Entity<Definition>().Property(x => x.Version).IsConcurrencyToken();
+        model.Entity<Proposal>().HasOne<Definition>().WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Proposal>().HasOne<Member>().WithMany().HasForeignKey(x => x.SubmitterId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Proposal>().HasOne<BootstrapImport>().WithMany().HasForeignKey(x => x.BootstrapImportId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Proposal>().Property(x => x.State).IsConcurrencyToken();
+        model.Entity<Review>().HasKey(x => new { x.ProposalId, x.MemberId });
+        model.Entity<Review>().HasOne<Proposal>().WithMany().HasForeignKey(x => x.ProposalId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Review>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Review>().Property(x => x.Comment).HasMaxLength(2000);
+        model.Entity<PersonalCopy>().HasKey(x => new { x.MemberId, x.Id });
+        model.Entity<PersonalCopy>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<PersonalCopy>().HasOne<Definition>().WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<PersonalCopy>().Property(x => x.Revision).IsConcurrencyToken();
+        model.Entity<AuditEvent>().Property(x => x.Action).HasMaxLength(80);
+        model.Entity<AuditEvent>().Property(x => x.Reason).HasMaxLength(2000);
+        model.Entity<BootstrapImport>().Property(x => x.ClosedAt).IsConcurrencyToken();
+    }
+}
+
+public sealed class Member
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string DisplayName { get; set; } = "Library member";
+    public bool IsAdmin { get; set; }
+    public bool Suspended { get; set; }
+    public int SecurityVersion { get; set; }
+    public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+}
+public sealed class ExternalIdentity
+{
+    public string Provider { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public Guid MemberId { get; set; }
+}
+public sealed class NativeSession
+{
+    public string TokenHash { get; set; } = "";
+    public Guid MemberId { get; set; }
+    public int SecurityVersion { get; set; }
+    public long ExpiresAt { get; set; }
+}
+public sealed class NativeLogin
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Challenge { get; set; } = "";
+    public string Client { get; set; } = "";
+    public Guid? MemberId { get; set; }
+    public long ExpiresAt { get; set; }
+}
+public sealed class Work
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Title { get; set; } = "";
+}
+public sealed class Definition
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid WorkId { get; set; }
+    public string? Isbn13 { get; set; }
+    public string Title { get; set; } = "";
+    public long Version { get; set; }
+    public string? ApprovedMetadata { get; set; }
+    public bool Withdrawn { get; set; }
+}
+public sealed class Proposal
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid EditionId { get; set; }
+    public Guid SubmitterId { get; set; }
+    public long BaseVersion { get; set; }
+    public string Metadata { get; set; } = "";
+    public ReviewState State { get; set; }
+    public long SubmittedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public Guid? BootstrapImportId { get; set; }
+}
+public sealed class Review
+{
+    public Guid ProposalId { get; set; }
+    public Guid MemberId { get; set; }
+    public bool Approve { get; set; }
+    public string Comment { get; set; } = "";
+    public long ReviewedAt { get; set; }
+}
+public sealed class PersonalCopy
+{
+    public Guid MemberId { get; set; }
+    public Guid Id { get; set; }
+    public Guid EditionId { get; set; }
+    public long Revision { get; set; }
+    public string Data { get; set; } = "";
+}
+public sealed class BootstrapImport
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid StartedBy { get; set; }
+    public long StartedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    public long? ClosedAt { get; set; }
+}
+public sealed class AuditEvent
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid ActorId { get; set; }
+    public Guid SubjectId { get; set; }
+    public string Action { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+}

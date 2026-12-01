@@ -1,0 +1,180 @@
+using System.Data;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using StarfleetLibrary.Core;
+using StarfleetLibrary.Server.Data;
+
+namespace StarfleetLibrary.Server;
+
+public sealed class CatalogException(string message, int status = 400) : Exception(message)
+{
+    public int Status { get; } = status;
+}
+
+public sealed class CatalogService(LibraryDatabase db)
+{
+    public const int RequiredApprovals = 3;
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public async Task<Proposal> SubmitAsync(Guid memberId, EditionMetadata metadata, Guid? editionId = null,
+        long baseVersion = 0, Guid? workId = null, Guid? supersedes = null, CancellationToken ct = default)
+    {
+        await MemberAsync(memberId, ct);
+        if (metadata.ValidationError is { } error) throw new CatalogException(error);
+        metadata = metadata.Normalize();
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        Definition definition;
+        if (editionId is { } existing)
+        {
+            definition = await db.Definitions.SingleOrDefaultAsync(x => x.Id == existing, ct) ?? throw new CatalogException("Edition not found.", 404);
+            if (definition.Withdrawn || definition.Version != baseVersion) throw new CatalogException("This definition changed. Reload it before proposing an edit.", 409);
+            var identityMetadata = definition.ApprovedMetadata ?? await db.Proposals.Where(x => x.EditionId == definition.Id).OrderBy(x => x.SubmittedAt).Select(x => x.Metadata).FirstAsync(ct);
+            if (identityMetadata is { } approved)
+            {
+                var previous = JsonSerializer.Deserialize<EditionMetadata>(approved, Json)!;
+                if (previous.Format != metadata.Format || previous.Kind != metadata.Kind || previous.Isbn != metadata.Isbn)
+                    throw new CatalogException("A different ISBN, format or publication kind needs a separate edition. It cannot change existing owners' copies.");
+            }
+        }
+        else
+        {
+            if (baseVersion != 0 || supersedes is not null) throw new CatalogException("A new definition cannot replace an existing revision.");
+            var isbn = IsbnUtility.Canonical(metadata.Isbn);
+            if (isbn is not null && await db.Definitions.AnyAsync(x => x.Isbn13 == isbn, ct))
+                throw new CatalogException("This ISBN already has a definition or pending submission. Review that edition instead.", 409);
+            var work = workId is { } linked
+                ? await db.Works.FindAsync([linked], ct) ?? throw new CatalogException("Work not found.", 404)
+                : new Work { Title = metadata.Title };
+            if (workId is null) db.Works.Add(work);
+            definition = new Definition { WorkId = work.Id, Isbn13 = isbn, Title = metadata.Title };
+            db.Definitions.Add(definition);
+        }
+        if (supersedes is { } replacedId)
+        {
+            var replaced = await db.Proposals.SingleOrDefaultAsync(x => x.Id == replacedId && x.SubmitterId == memberId && x.EditionId == definition.Id, ct)
+                ?? throw new CatalogException("Submission not found.", 404);
+            if (replaced.State != ReviewState.Pending) throw new CatalogException("Only a pending submission can be replaced.", 409);
+            replaced.State = ReviewState.Superseded;
+        }
+        var proposal = new Proposal { EditionId = definition.Id, SubmitterId = memberId, BaseVersion = baseVersion, Metadata = JsonSerializer.Serialize(metadata, Json) };
+        db.Proposals.Add(proposal);
+        Audit(memberId, proposal.Id, "proposal.submitted", "Submitted for independent review.");
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return proposal;
+    }
+
+    public async Task<Proposal> ReviewAsync(Guid memberId, Guid proposalId, bool approve, bool confirmsLicense,
+        bool confirmsMetadata, string comment, CancellationToken ct = default)
+    {
+        await MemberAsync(memberId, ct);
+        if (comment is null || comment.Length > 2000 || !approve && string.IsNullOrWhiteSpace(comment))
+            throw new CatalogException("Explain the requested correction (up to 2,000 characters).");
+        if (approve && (!confirmsLicense || !confirmsMetadata)) throw new CatalogException("Verify the official Star Trek license evidence and edition metadata before approving.");
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var proposal = await db.Proposals.FindAsync([proposalId], ct) ?? throw new CatalogException("Submission not found.", 404);
+        if (proposal.SubmitterId == memberId) throw new CatalogException("You cannot approve your own submission.", 403);
+        if (proposal.State != ReviewState.Pending) throw new CatalogException("This submission is no longer awaiting review.", 409);
+        var definition = await db.Definitions.SingleAsync(x => x.Id == proposal.EditionId, ct);
+        if (definition.Version != proposal.BaseVersion || definition.Withdrawn) throw new CatalogException("This submission is stale. Submit a new revision for review.", 409);
+        var review = await db.Reviews.FindAsync([proposalId, memberId], ct);
+        if (review is null) { review = new Review { ProposalId = proposalId, MemberId = memberId }; db.Reviews.Add(review); }
+        review.Approve = approve; review.Comment = comment.Trim(); review.ReviewedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        await db.SaveChangesAsync(ct);
+        var approvals = await db.Reviews.CountAsync(x => x.ProposalId == proposalId && x.Approve && !db.Members.Any(m => m.Id == x.MemberId && m.Suspended), ct);
+        if (approvals >= RequiredApprovals) Publish(definition, proposal);
+        Audit(memberId, proposalId, approve ? "review.approved" : "review.correction-requested", review.Comment);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return proposal;
+    }
+
+    public async Task<CollectionCopy> SaveCopyAsync(Guid memberId, CollectionCopy copy, CancellationToken ct = default)
+    {
+        await MemberAsync(memberId, ct);
+        if (copy.ValidationError is { } error) throw new CatalogException(error);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var saved = await db.Copies.FindAsync([memberId, copy.Id], ct);
+        if ((saved?.Revision ?? 0) != copy.Revision) throw new CatalogException("This copy changed on another device. Reload it before saving.", 409);
+        if (saved is not null && saved.EditionId != copy.EditionId) throw new CatalogException("An existing copy cannot silently change editions.");
+        if (copy.Deleted && saved is null) throw new CatalogException("Copy not found.", 404);
+        if (!await db.Definitions.AnyAsync(x => x.Id == copy.EditionId && x.Version > 0 && (!x.Withdrawn || saved != null), ct))
+            throw new CatalogException("Only approved, available definitions can be added to a collection or wishlist.", 409);
+        var next = copy with { Revision = copy.Revision + 1 };
+        if (saved is null) { saved = new PersonalCopy { MemberId = memberId, Id = copy.Id, EditionId = copy.EditionId }; db.Copies.Add(saved); }
+        saved.Revision = next.Revision; saved.Data = JsonSerializer.Serialize(next, Json);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return next;
+    }
+
+    public async Task<BootstrapImport> BeginBootstrapAsync(Guid memberId, CancellationToken ct = default)
+    {
+        await AdminAsync(memberId, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        if (await db.BootstrapImports.AnyAsync(ct)) throw new CatalogException("The initial catalog import has already been started. It cannot be reopened.", 409);
+        var batch = new BootstrapImport { StartedBy = memberId };
+        db.BootstrapImports.Add(batch); Audit(memberId, batch.Id, "bootstrap.opened", "One-time initial catalog import.");
+        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return batch;
+    }
+
+    public async Task MarkBootstrapAsync(Guid memberId, Guid batchId, Guid proposalId, CancellationToken ct = default)
+    {
+        await AdminAsync(memberId, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var batch = await db.BootstrapImports.FindAsync([batchId], ct);
+        var proposal = await db.Proposals.FindAsync([proposalId], ct);
+        if (batch is null || batch.ClosedAt is not null) throw new CatalogException("The initial catalog import is closed.", 409);
+        if (proposal is null || proposal.SubmitterId != memberId || proposal.BaseVersion != 0 || proposal.State != ReviewState.Pending ||
+            await db.Definitions.AnyAsync(x => x.Id == proposal.EditionId && x.Version != 0, ct))
+            throw new CatalogException("Only the administrator's new, unpublished initial definitions can join this import.", 409);
+        proposal.BootstrapImportId = batchId; Audit(memberId, proposalId, "bootstrap.staged", batchId.ToString());
+        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
+    }
+
+    public async Task ApproveBootstrapAsync(Guid memberId, Guid proposalId, string reason, CancellationToken ct = default)
+    {
+        await AdminAsync(memberId, ct);
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new CatalogException("Record why the initial definition and its license evidence were approved.");
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var proposal = await db.Proposals.FindAsync([proposalId], ct) ?? throw new CatalogException("Submission not found.", 404);
+        var definition = await db.Definitions.SingleAsync(x => x.Id == proposal.EditionId, ct);
+        if (proposal.State != ReviewState.Pending || proposal.BaseVersion != 0 || definition.Version != 0 || definition.Withdrawn ||
+            proposal.BootstrapImportId is not { } batchId || !await db.BootstrapImports.AnyAsync(x => x.Id == batchId && x.ClosedAt == null, ct))
+            throw new CatalogException("This is not a new definition in the open initial import. It needs community approval.", 409);
+        Publish(definition, proposal, memberId, "Initial import administrator approval: " + reason.Trim());
+        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
+    }
+
+    public async Task CloseBootstrapAsync(Guid memberId, Guid batchId, CancellationToken ct = default)
+    {
+        await AdminAsync(memberId, ct);
+        var batch = await db.BootstrapImports.FindAsync([batchId], ct) ?? throw new CatalogException("Import not found.", 404);
+        if (batch.ClosedAt is not null) return;
+        batch.ClosedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Audit(memberId, batchId, "bootstrap.closed", "Initial import approval exception permanently closed.");
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task AdminAsync(Guid memberId, CancellationToken ct)
+    {
+        if (!(await MemberAsync(memberId, ct)).IsAdmin) throw new CatalogException("Administrator access required.", 403);
+    }
+
+    public async Task<Member> MemberAsync(Guid memberId, CancellationToken ct = default)
+    {
+        var member = await db.Members.SingleOrDefaultAsync(x => x.Id == memberId, ct);
+        return member is { Suspended: false } ? member : throw new CatalogException("Sign in to an active account.", 401);
+    }
+
+    private void Publish(Definition definition, Proposal proposal, Guid? actor = null, string? reason = null)
+    {
+        var metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, Json)!;
+        definition.Version++; definition.ApprovedMetadata = proposal.Metadata; definition.Title = metadata.Title;
+        definition.Isbn13 = IsbnUtility.Canonical(metadata.Isbn); proposal.State = ReviewState.Approved;
+        Audit(actor ?? proposal.SubmitterId, proposal.Id, "definition.published", reason ?? $"Revision {definition.Version}; {RequiredApprovals} independent approvals.");
+    }
+
+    private void Audit(Guid actor, Guid subject, string action, string reason) =>
+        db.Audit.Add(new() { ActorId = actor, SubjectId = subject, Action = action, Reason = reason });
+}

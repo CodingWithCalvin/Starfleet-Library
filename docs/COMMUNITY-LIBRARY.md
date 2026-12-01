@@ -1,0 +1,61 @@
+# Accounts and community catalog
+
+This is the implementation specification for the Azure migration. It does not describe the currently deployed Cloudflare service.
+
+## Agreed product rules
+
+- Website, Windows and iPhone use one account and automatically synchronize its collection and wishlist.
+- Sign-in uses external providers: Google, Microsoft, Apple and additional configured providers. No local email/password registration.
+- Any signed-in member can submit a definition or propose a correction. ISBN lookup supplies a draft, not an approved record or proof of eligibility.
+- Only officially licensed Star Trek publications are eligible, including novels, comics, reference books, technical manuals and guides. Narrative canon is not the eligibility test.
+- A new definition must be approved before anyone can add it to a collection or wishlist. Pending submissions have their own screen.
+- Publication requires three other accounts approving the exact submitted revision. The submitter cannot vote; linked provider identities are still one account.
+- An administrator may approve the initial imported catalog. This exception is restricted to an explicitly opened bootstrap import, records a reason and evidence, and is disabled when the import closes.
+- Later approved changes flow to every collection referencing that definition. Pending changes leave the last approved metadata visible.
+- Use the **Starfleet Library** Azure subscription. Deployment identifiers and secrets belong in deployment configuration, not this public repository.
+
+## Data boundaries
+
+A work identifies a story/publication independently of its title spelling. An edition definition identifies a particular format/edition and its bibliographic metadata, cover and evidence. ISBN-10 and ISBN-13 equivalents share a canonical ISBN-13 key. Comics and publications without ISBNs can use publisher/issue identifiers and an official source; do not invent ISBNs. Print and ebook editions remain separate and reference the same work where appropriate.
+
+Each personal collection item references an approved edition. Separate items preserve duplicate copies, ownership/wishlist status, reading progress, ratings, notes and dates. Personal fields never become community metadata. Account isolation is enforced by the API, including image access, exports, background synchronization and local caches.
+
+Shared catalog revisions are immutable. Votes belong to a revision, and editing a pending submission creates a replacement revision with no inherited votes. Publication checks the base revision inside a database transaction; competing approved edits must be rebased and reviewed instead of overwriting one another. Definition removal or merging must retain an audit trail and preserve ownership records.
+
+Official publisher/license-holder evidence is required. A title containing “Star Trek”, an ISBN lookup result or an automated classification alone is insufficient. Reviewers confirm both eligibility and metadata. Suspicious/off-topic submissions can be reported for moderation. Source URLs are references; arbitrary submitted URLs must not be fetched by the backend.
+
+## Azure implementation
+
+- ASP.NET Core .NET 10 service hosts the website and shared API.
+- Azure SQL stores accounts, external identities, definitions, revisions, reviews, personal collection entries and audit history.
+- Azure Blob Storage holds approved cover assets and staging uploads. Approved shared covers may be public; user exports and import staging remain private.
+- Secrets and production signing/data-protection material stay in Azure-managed configuration/storage. Native app binaries contain no provider secrets.
+- Social sign-in uses established ASP.NET Core authentication handlers. Accounts are identified by provider and stable subject, never by display name. Linking another provider requires an already authenticated account; matching email addresses alone must not merge libraries.
+- Personal libraries use account-private hosted storage, with encryption in transit/at rest and service access for synchronization. This differs from the old device-key encrypted vault; the migration must state that distinction clearly. The shared bibliographic catalog is intentionally public.
+
+## Migration and release order
+
+1. Implement and test account isolation, revision approval and collection references locally. Provision a separate Azure environment and configure providers.
+2. Add sign-in, account-specific offline caches, shared-catalog search, submissions and review flows to the browser and native clients. Preserve existing search, layouts, filters, barcode scanning and buying guides.
+3. Generate a read-only migration report from the existing library: copies, candidate works/editions, ISBN matches, unresolved formats, missing identifiers and cover checksums. Keep a local backup.
+4. Review unresolved matches, bootstrap-approve the initial definitions, import personal records into the chosen signed-in account, and verify counts/content/covers against the source. Import keys make retries idempotent.
+5. Verify the same account in all clients before switching the default service address. Keep the Cloudflare service and original local catalog available for rollback until the replacement is verified. Retiring/deleting the old service is a separate final action.
+
+## Required acceptance checks
+
+- A second account cannot read, change, export or delete the first account's collection, even with guessed identifiers.
+- No pending/rejected definition can be added, including through a direct API call or offline replay.
+- Self-votes and duplicate votes cannot advance approval; concurrent third votes publish once.
+- Changing proposal content invalidates prior votes; stale proposals cannot replace newer metadata.
+- Approved metadata/cover changes appear in existing collections without changing duplicate-copy counts, notes or reading history.
+- Initial-catalog approval requires an administrator, an open bootstrap import and an audit reason; it cannot approve later edits.
+- Switching accounts never exposes the previous account's local cache or uploads its offline changes.
+- Provider cancellation/failure, revoked sessions and expired native sign-in requests fail cleanly.
+- Import retries neither duplicate copies nor silently combine ambiguous editions.
+
+## References
+
+- [ASP.NET Core external providers](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/social/?view=aspnetcore-10.0)
+- [Apple provider configuration](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple)
+- [Azure SQL free-tier constraints](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier?view=azuresql)
+- [Azure Container Apps billing](https://learn.microsoft.com/en-us/azure/container-apps/billing)

@@ -1,0 +1,33 @@
+name: Azure community service
+on:
+  push:
+    branches: [main, 'feature/azure-community-catalog']
+    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'tests/StarfleetLibrary.Server.Tests/**', '.github/workflows/server.yml', 'Directory.Build.props', 'global.json']
+  pull_request:
+    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'tests/StarfleetLibrary.Server.Tests/**', '.github/workflows/server.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: azure-community-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Test account isolation and catalog approval
+        run: dotnet run --project tests/StarfleetLibrary.Server.Tests -c Release
+      - name: Test existing library behavior
+        run: dotnet run --project tests/StarfleetLibrary.Core.Tests -c Release
+      - name: Publish Azure service
+        run: dotnet publish src/StarfleetLibrary.Server -c Release -o artifacts/server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Starfleet-Library-Azure-Service
+          path: artifacts/server/
+          retention-days: 14
