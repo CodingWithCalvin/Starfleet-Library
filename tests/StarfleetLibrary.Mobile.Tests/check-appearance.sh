@@ -47,3 +47,5 @@ check_theme filters-light Light Light filters
 check_theme guide Light Light guide
 check_theme guide-filters Dark Dark guidefilters
 check_theme guide-closed Light Light guide
+check_theme friend-collection observe Light friends
+check_theme friend-closed observe Light guide

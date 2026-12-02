@@ -85,7 +85,7 @@ public sealed partial class MainPage
                 selected = async () =>
                 {
                     await api.RequestFriendAsync(code.Text.Trim());
-                    notice = "Friend request sent.";
+                    notice = "Your friends and requests are up to date.";
                 };
                 dialog.Hide();
             }, true);
@@ -144,7 +144,7 @@ public sealed partial class MainPage
         return new ContentDialog
         {
             XamlRoot = XamlRoot, RequestedTheme = AppAppearance.Theme, Title = collection.DisplayName + "’s collection",
-            Content = panel, CloseButtonText = "Back to friends"
+            Content = panel, CloseButtonText = "Back to friends", DefaultButton = ContentDialogButton.Close
         };
     }
 }
