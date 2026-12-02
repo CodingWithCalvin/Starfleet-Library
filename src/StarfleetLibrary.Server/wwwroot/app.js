@@ -3,7 +3,7 @@ import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
 import {bookScanner} from './book-scanner.js';
-import {adminSections, showMembers} from './admin-members.js';
+import {adminSections, showMembers} from './admin-members.js?v=reports';
 
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,11 +13,13 @@ const states = ['Pending','Approved','Rejected','Superseded'];
 const titles = {catalog:'Book catalog',collection:'Collection',wishlist:'Wishlist',guide:'Buying guide',reviews:'Review submissions',submissions:'My submissions',account:'Your account',admin:'Administration'};
 titles.import='Import collection';
 titles.members='Members';
+titles.reports='Reports';
 titles.friends='Friends';
 titles.shared='Shared collection';
 const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the edition and its licensing evidence. Three other members must approve each revision.',submissions:'Track your definitions and proposed corrections.',account:'Manage your library sign-in and account settings.'};
 descriptions.admin='Review book definitions, resolve reports and manage members.';
 descriptions.members='Find library members and review their account access.';
+descriptions.reports='Review problems reported on book definitions and submissions.';
 descriptions.import='Import your collection and wishlist from an Excel workbook.';
 descriptions.friends='Manage your friends and choose who can see your collection.';
 descriptions.shared='';
@@ -27,6 +29,7 @@ const passwordLink = readPasswordLink();
 const passwords = passwordDialogs({api, modal, busy, finishSignIn, rememberDestination, refreshAccount});
 const destinationKey = 'starfleet.signin.destination';
 const filters = () => state.filters[state.view] ??= defaults();
+const adminViews = ['admin','reports','members'];
 const scanner = bookScanner({
   api, escape, cover, formats,
   viewEdition: item => {
@@ -122,10 +125,10 @@ async function navigate(view, push=true) {
   hidePublicFriendship();
   const sharedRoute=view==='shared'?sharedCollectionRoute():null;
   document.body.dataset.view=view;$('#page-title').textContent=titles[view];$('#page-description').textContent=descriptions[view];
-  const navView=sharedRoute?.type==='friend'?'friends':view==='members'?'admin':view;
+  const navView=sharedRoute?.type==='friend'?'friends':adminViews.includes(view)?'admin':view;
   document.querySelectorAll('nav [data-view]').forEach(b => b.setAttribute('aria-current',b.dataset.view===navView?'page':'false'));
-  $('#controls').hidden=['account','reviews','submissions','admin','members','import','friends','shared'].includes(view);
-  $('#submit-book').hidden=['members','account','import','friends','shared'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
+  $('#controls').hidden=adminViews.includes(view)||['account','reviews','submissions','import','friends','shared'].includes(view);
+  $('#submit-book').hidden=['reports','members','account','import','friends','shared'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
   $('#share-collection').hidden=view!=='collection'||!state.account?.member;
   $('#scan-button').hidden=!['collection','wishlist','guide','catalog'].includes(view)||(view!=='catalog'&&!state.account?.member);
   $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog','shared'].includes(view);
@@ -163,11 +166,7 @@ async function navigate(view, push=true) {
       if(generation!==state.generation)return;
       state.proposals=proposals;state.validation=validation;
     }
-    if(view==='admin'){await renderAdmin();return;}
-    if(view==='members'){
-      await showMembers({api, member:state.account.member, busy, escape, modal, closeModal, message, current:()=>state.generation===generation});
-      return;
-    }
+    if(adminViews.includes(view)){await renderAdmin();return;}
     if(view==='import'){await renderImport();return;}
     if(generation===state.generation)render();
   } catch(error){if(generation===state.generation){if(view==='shared'&&error.status===404){sharedUnavailable();return;}$('#content').innerHTML='<p class="empty">This view could not be loaded. Your saved library is unchanged.</p>';message(error.message);}}
@@ -249,7 +248,7 @@ function renderSignIn() {
   $('#content').innerHTML=`<section class="account-panel"><h2>Sign in to your library</h2><p>${prompt}</p>${signInButtons()}</section>`;
 }
 function render() {
-  if(['admin','members','import','friends'].includes(state.view))return;
+  if(adminViews.includes(state.view)||['import','friends'].includes(state.view))return;
   if(state.view==='account'){renderAccount();return;}
   if(['reviews','submissions'].includes(state.view)){renderReviews();return;}
   if(state.view==='guide'){renderGuide();return;}
@@ -355,7 +354,7 @@ function metadataForm(existing=null,proposal=null,related=null,validationRow=nul
     m.publicationType=validationRow.kind===1?1:'';
   }
   const locked=!!existing||!!proposal;
-  const adminCorrection=existing && state.view==='admin';
+  const adminCorrection=existing && adminViews.includes(state.view);
   modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>START WITH THE ISBN</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button></div><p class="muted">Lookup fills a draft. Check the format against the edition you own.</p></fieldset><div class="form-grid"><label class="full">Title<input name="title" required maxlength="500"></label><label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId"><option value="">Infer from references</option><option value="none">No story arc</option>${state.arcs.map(a=>`<option value="${a.id}">${escape(a.name)}</option>`).join('')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label><label>Publisher<input name="publisher" required maxlength="300"></label><label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section"><legend>COVER ARTWORK</legend><div id="cover-preview"></div><div class="actions"><label>Upload cover<input id="cover-file" type="file" accept="image/jpeg,image/png,image/webp"></label><button type="button" id="isbn-cover">Find cover by ISBN</button><button type="button" id="remove-cover">Remove cover</button></div><small>JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small></fieldset>
     <fieldset class="form-section"><legend>OFFICIAL STAR TREK LICENSE EVIDENCE</legend><div class="form-grid"><label class="full">Publisher or license-holder page<input name="officialSourceUrl" type="url" required placeholder="https://…" maxlength="2000"></label><label class="full">How does the source establish eligibility?<textarea name="eligibilityNotes" required maxlength="4000" placeholder="Identify the publication and the official Star Trek licensing evidence on the linked page."></textarea></label></div></fieldset>
@@ -527,12 +526,14 @@ function initialCatalogControls(overview) {
 async function renderAdmin() {
   if(!state.account.member?.isAdmin){$('#content').innerHTML='<p class="empty">Administrator access is required.</p>';return;}
   const generation=state.generation;
-  const [overview,reports]=await Promise.all([api('/api/admin/overview'),api('/api/admin/reports')]);
+  const overview=await api('/api/admin/overview');
   if(generation!==state.generation)return;
+  const sections=adminSections(state.view, overview.reports);
+  if(state.view==='reports')return renderReports(sections, overview.reports, generation);
+  if(state.view==='members')return showMembers({api, member:state.account.member, sections, busy, escape, modal, closeModal, message, current:()=>state.generation===generation});
   $('#result-count').textContent='Shared catalog administration';
-  $('#content').innerHTML=`${adminSections('admin')}<div class="stats"><div><strong>${overview.approved}</strong><span>Approved editions</span></div><div><strong>${overview.pending}</strong><span>Pending revisions</span></div><div><strong>${overview.reports}</strong><span>Open reports</span></div></div>
+  $('#content').innerHTML=`${sections}<div class="stats"><div><strong>${overview.approved}</strong><span>Approved editions</span></div><div><strong>${overview.pending}</strong><span>Pending revisions</span></div><div><strong>${overview.reports}</strong><span>Open reports</span></div></div>
     <h2 class="form-section">Book definitions</h2><form id="admin-search" class="lookup-row"><label>Search all definitions<input name="query" type="search" placeholder="Title or canonical ISBN"></label><button type="submit">Search</button></form><div id="admin-definitions" class="form-section"></div>
-    <h2>Reports</h2>${reports.length?reports.map(r=>`<article class="review-comment"><p>${escape(r.reason)}</p><small>${new Date(r.createdAt).toLocaleString()}</small><div class="actions"><button ${r.isProposal?'data-proposal':'data-admin-definition'}="${r.subjectId}">Inspect ${r.isProposal?'submission':'book definition'}</button><button data-resolve-report="${r.id}">Resolve report</button></div></article>`).join(''):'<p class="muted">No reports awaiting review.</p>'}
     ${initialCatalogControls(overview)}`;
   const page=filters().definitions ??= {query:'',skip:0};
   const search=$('#admin-search'), results=$('#admin-definitions');
@@ -554,6 +555,27 @@ async function renderAdmin() {
   if($('#stage-bootstrap'))$('#stage-bootstrap').onsubmit=e=>{e.preventDefault();const id=new FormData(e.target).get('proposal');busy(e.submitter,async()=>{await api('/api/bootstrap/'+overview.bootstrap.id+'/stage/'+encodeURIComponent(id),'POST');await renderAdmin();});};
   document.querySelectorAll('.bootstrap-approve').forEach(button=>button.onclick=()=>decisionForm('Approve initial definition','Record your verification of this edition and its official Star Trek licensing evidence. This is an audited exception for the initial catalog only.',async reason=>{await api('/api/bootstrap/approve/'+button.dataset.bootstrapId,'POST',{reason});closeModal();await renderAdmin();}));
   if($('#close-bootstrap'))$('#close-bootstrap').onclick=()=>decisionForm('Permanently close initial import','After closing, administrators cannot approve further initial definitions. This cannot be reopened.',async()=>{await api('/api/bootstrap/'+overview.bootstrap.id+'/close','POST');closeModal();await renderAdmin();});
+}
+async function renderReports(sections, total, generation) {
+  const pageSize = 200;
+  const page = filters();
+  const lastOffset = Math.max(0, Math.ceil(total / pageSize) - 1) * pageSize;
+  const skip = page.reportOffset = Math.min(page.reportOffset ?? 0, lastOffset);
+  const reports = await api('/api/admin/reports?skip=' + skip);
+  if (generation !== state.generation || page.reportOffset !== skip) return;
+  const cards = reports.map(r => `<article class="review-comment">
+    <p>${escape(r.reason)}</p><small>${new Date(r.createdAt).toLocaleString()}</small>
+    <div class="actions"><button ${r.isProposal ? 'data-proposal' : 'data-admin-definition'}="${r.subjectId}">Inspect ${r.isProposal ? 'submission' : 'book definition'}</button>
+      <button data-resolve-report="${r.id}">Resolve report</button></div>
+  </article>`).join('');
+  const pages = total > pageSize ? `<div class="actions"><button id="reports-prev" ${skip === 0 ? 'disabled' : ''}>Previous</button>
+    <span>${skip + 1}–${skip + reports.length} of ${total} reports</span><button id="reports-next" ${skip >= lastOffset ? 'disabled' : ''}>Next</button></div>` : '';
+  $('#content').innerHTML = sections + (cards || '<p class="muted">No reports awaiting review.</p>') + pages;
+  const changePage = offset => { page.reportOffset = offset; return renderAdmin(); };
+  if (pages) {
+    $('#reports-prev').onclick = e => busy(e.currentTarget, () => changePage(skip - pageSize));
+    $('#reports-next').onclick = e => busy(e.currentTarget, () => changePage(skip + pageSize));
+  }
 }
 async function start() {
   $('#close-dialog').onclick=closeModal;$('#account-button').onclick=()=>state.account.member?navigate('account'):accountAction('signin');
@@ -581,7 +603,19 @@ async function start() {
     if(button.dataset.report)reportForm(button.dataset.report,button.dataset.isProposal==='true');
     if(button.dataset.adminDefinition)await adminDefinition(button.dataset.adminDefinition);
     if(button.dataset.reject)decisionForm('Reject submission','Explain what makes this submission ineligible or unsuitable. Its author can see this reason.',async reason=>{await api('/api/admin/proposals/'+button.dataset.reject+'/reject','POST',{reason});await showProposal(button.dataset.reject);});
-    if(button.dataset.resolveReport)decisionForm('Resolve report','Record the investigation and outcome. Resolving a report does not change the book automatically.',async reason=>{await api('/api/admin/reports/'+button.dataset.resolveReport+'/resolve','POST',{reason});closeModal();await renderAdmin();});
+    if(button.dataset.resolveReport)decisionForm('Resolve report','Record the investigation and outcome.',async reason=>{
+      const generation=state.generation;
+      let notice='Report resolved.';
+      try { await api('/api/admin/reports/'+button.dataset.resolveReport+'/resolve','POST',{reason}); }
+      catch(error) {
+        if(error.status!==409 && error.status!==404)throw error;
+        notice='This report is no longer awaiting review.';
+      }
+      if(generation!==state.generation)return;
+      closeModal();
+      await renderAdmin();
+      if(generation===state.generation)message(notice);
+    });
     if(button.dataset.deleteCopy){if(!confirm('Remove this copy from your library? Other copies and the shared definition will remain.'))return;const copy=state.copies.find(c=>c.id===button.dataset.deleteCopy);await api('/api/collection','POST',{...copy,deleted:true});await loadCollection();closeModal();render();}
     if(button.dataset.action)await accountAction(button.dataset.action);
   });});
