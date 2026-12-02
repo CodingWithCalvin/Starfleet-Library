@@ -1,6 +1,6 @@
 import {seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
 import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js';
-import {passwordDialogs, readPasswordLink} from './passwords.js';
+import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
 import {bookScanner} from './book-scanner.js';
 
@@ -13,7 +13,7 @@ const titles = {catalog:'Book catalog',collection:'Collection',wishlist:'Wishlis
 titles.import='Import collection';
 titles.friends='Friends';
 titles.shared='Shared collection';
-const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the edition and its licensing evidence. Three other members must approve each revision.',submissions:'Track your definitions and proposed corrections.',account:'Manage your library sign-in and devices.'};
+const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the edition and its licensing evidence. Three other members must approve each revision.',submissions:'Track your definitions and proposed corrections.',account:'Manage your library sign-in and account settings.'};
 descriptions.admin='Review shared book data, handle reports and manage catalog availability.';
 descriptions.import='Import your collection and wishlist from an Excel workbook.';
 descriptions.friends='Manage your friends and choose who can see your collection.';
@@ -189,7 +189,7 @@ async function refreshAccount() {
 }
 function applyAccount(account) {
   if(state.account?.member && state.account.member.id!==account.member?.id){
-    Object.assign(state,{copies:[], ownEditions:[], withdrawn:[], proposals:[], validation:[], importId:null, importPreview:null, importRow:null, shared:null, filters:{}, view:null});
+    Object.assign(state,{copies:[], ownEditions:[], withdrawn:[], proposals:[], validation:[], shared:null, filters:{}, view:null});
   }
   state.account=account;
   $('#account-button').textContent=account.member?.displayName??'Sign in';
@@ -202,7 +202,6 @@ function rememberDestination() {
   const shared = state.view === 'shared' ? sharedCollectionRoute() : null;
   const destination = {
     view: state.view,
-    connect: query.get('connect'),
     definition: query.get('definition'),
     friend: shared?.type === 'friend' ? shared.key : null,
     handle: shared?.type === 'handle' ? shared.key : null,
@@ -225,7 +224,6 @@ async function finishSignIn() {
     sessionStorage.removeItem(destinationKey);
   } catch {}
   const view = viewFromLocation(remembered?.view || (state.view === 'catalog' ? 'collection' : state.view));
-  const connect = current.get('connect') || remembered?.connect;
   const definition = current.get('definition') || remembered?.definition;
   const shared = sharedCollectionRoute() || (remembered?.friend ? {type:'friend',key:remembered.friend} :
     remembered?.handle ? {type:'handle',key:remembered.handle} :
@@ -233,11 +231,9 @@ async function finishSignIn() {
   if(view==='shared'&&shared) history.replaceState(null,'',sharedCollectionUrl(shared.type,shared.key));
   await navigate(definition ? 'catalog' : view, false);
   const destination = new URL(state.view==='shared'&&shared ? sharedCollectionUrl(shared.type,shared.key) : '/?view='+state.view, location.origin);
-  if (connect) destination.searchParams.set('connect', connect);
   if (definition) destination.searchParams.set('definition', definition);
   history.replaceState(null, '', destination.pathname + destination.search);
-  if (connect) await nativeConnect(connect);
-  else if (definition) showEdition(definition);
+  if (definition) showEdition(definition);
   else if (scanned) await scanner.recheck(scanned);
   return true;
 }
@@ -303,8 +299,8 @@ function renderAccount() {
   const member = state.account.member;
   const credentials = member.hasPassword
     ? `<p>${escape(member.email)}</p><button data-action="forgot-password">Reset password</button>`
-    : '<p>Set up email sign-in to keep access to this library after you sign out.</p><button class="primary" data-action="enroll">Set up email sign-in</button>';
-  $('#content').innerHTML = `<div class="account-panel"><p class="account-name">${escape(member.displayName)}</p>${credentials}<div class="actions"><button data-go="friends">Friends and collection sharing</button><button data-action="export">Export my library</button><button data-action="signout">Sign out</button><button data-action="revoke" class="danger">Sign out all devices</button></div></div>`;
+    : '<p>Verify your email address and choose a password for this account.</p><button class="primary" data-action="enroll">Set up email sign-in</button>';
+  $('#content').innerHTML = `<div class="account-panel"><p class="account-name">${escape(member.displayName)}</p>${credentials}<div class="actions"><button data-go="friends">Friends and collection sharing</button><button data-action="export">Export my library</button><button data-action="signout">Sign out</button><button data-action="revoke" class="danger">Sign out everywhere</button></div></div>`;
 }
 function showSharedEdition(id,workId) {
   const item=state.shared?.editions.find(e=>e.id===id);
@@ -339,12 +335,11 @@ async function addCopy(id,ownership) {
   await api('/api/collection','POST',{id:crypto.randomUUID(),editionId:id,revision:0,ownership,readingStatus:0,currentPage:0,rating:0,notes:'',addedAt:new Date().toISOString(),deleted:false});
   await loadCollection();showEdition(id);render();message(ownership===1?'Added to your wishlist.':'Added an owned copy.');
 }
-function metadataForm(existing=null,proposal=null,related=null,importRow=null,validationRow=null) {
+function metadataForm(existing=null,proposal=null,related=null,validationRow=null) {
   if(!state.account.member){passwords.login('', 'Sign in to submit an edition for community review.');return;}
   const original=proposal?.metadata||existing?.metadata;
   const m=original?{...original}:{title:'',authors:'',isbn:'',publisherIdentifier:'',publisher:'',publicationYear:'',edition:'',format:0,kind:0,publicationType:0,series:7,bookNumber:'',storyArcId:'',storyArcPart:null,pageCount:0,coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''};
   if(related){Object.assign(m,related.metadata,{isbn:'',publisherIdentifier:'',edition:'',coverAssetId:null});}
-  if(importRow){for(const key of ['title','authors','isbn','publisher','publicationYear','edition','format','kind','series','bookNumber','storyArcId','storyArcPart','pageCount'])m[key]=importRow.source[key];m.publicationType=m.kind===1?1:0;m.coverAssetId=importRow.coverAssetId;}
   if(validationRow){
     for(const key of ['title','authors','isbn','publisher','publicationYear','edition','series','bookNumber','storyArcId','storyArcPart','pageCount']){
       if(validationRow[key]!=null)m[key]=validationRow[key];
@@ -363,7 +358,6 @@ function metadataForm(existing=null,proposal=null,related=null,importRow=null,va
     form.insertBefore(relation,form.querySelector('fieldset:nth-of-type(2)'));form.elements.workId.value=related?.workId||'';
     $('#find-work').onclick=e=>busy(e.target,async()=>{const data=await api('/api/catalog?q='+encodeURIComponent($('#work-query').value));const works=new Map(data.editions.filter(e=>e.metadata.kind===(Number(form.elements.publicationType.value)===1?1:0)).map(e=>[e.workId,e]));const selected=form.elements.workId.value;form.elements.workId.innerHTML='<option value="">Create a separate work</option>'+[...works.values()].map(e=>`<option value="${e.workId}">${escape(e.metadata.title)} — ${escape(e.metadata.authors)}</option>`).join('');form.elements.workId.value=works.has(selected)?selected:'';$('#work-status').textContent=works.size?'Choose the same story, even when this edition has another format or ISBN.':'No matching approved works. Try a shorter title.';});
   }
-  if(importRow)form.elements.format.disabled=true;
   if(validationRow){
     for(const [name,label] of [['format','Choose the format'],['publicationType','Choose the publication type']]){
       form.elements[name].prepend(new Option(label,''));
@@ -384,9 +378,9 @@ function metadataForm(existing=null,proposal=null,related=null,importRow=null,va
     for(const key of ['title','authors','isbn','publisherIdentifier','publisher','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
     for(const key of ['format','publicationType','series','pageCount'])m[key]=Number(form.elements[key].value);
     m.kind=m.publicationType===1?1:0;m.storyArcPart=form.elements.storyArcPart.value===''?null:Number(form.elements.storyArcPart.value);
-    const path=validationRow?`/api/spreadsheet-imports/validation/${validationRow.id}/submit`:importRow?`/api/imports/${state.importId}/submit/${importRow.source.id}`:'/api/proposals';
+    const path=validationRow?`/api/spreadsheet-imports/validation/${validationRow.id}/submit`:'/api/proposals';
     await api(path,'POST',{metadata:m,editionId:existing?.id||proposal?.editionId||null,baseVersion:existing?.version??proposal?.baseVersion??0,supersedes:proposal?.id||null,workId:form.elements.workId?.value||null});
-    closeModal();await navigate(validationRow?'reviews':importRow?'import':'submissions');message('Submitted for three independent reviews.');
+    closeModal();await navigate(validationRow?'reviews':'submissions');message('Submitted for three independent reviews.');
   });};
 }
 async function showProposal(id) {
@@ -409,36 +403,21 @@ async function showProposal(id) {
   }
   if($('#replace-proposal'))$('#replace-proposal').onclick=()=>metadataForm(null,p);
 }
-async function nativeConnect(id) {
-  if(!state.account.member){passwords.login('', 'Sign in to connect your device to your library.');return;}
-  let request;
-  try { request = await api('/api/native/' + encodeURIComponent(id)); }
-  catch (error) {
-    if (error.status !== 404) throw error;
-    modal('Device request expired', '<p>Return to Starfleet Library on your device and select Sign in again to get a new connection code.</p>');
-    return;
-  }
-  modal('Connect Starfleet Library',`<p>Allow the ${request.client==='iphone'?'iPhone':'previously installed'} app to use your account as <strong>${escape(state.account.member.displayName)}</strong>?</p><p class="notice">Compare this code with the one shown in the app: <strong>${escape(request.comparisonCode)}</strong></p><p>Continue only if you just started signing in on this device.</p><button id="approve-native" class="primary">Connect this device</button>`);
-  $('#approve-native').onclick=e=>busy(e.target,async()=>{await api('/api/native/'+encodeURIComponent(id)+'/approve','POST');modal('You’re connected','<p>Return to Starfleet Library. Your collection will load automatically.</p>');history.replaceState(null,'','/?view=collection');});
-}
 async function accountAction(action) {
   if(action==='signin'){passwords.login();return;}
   if(['register','enroll','forgot-password'].includes(action)){passwords.requestEmail(action,state.account.member?.email);return;}
   if(action==='export'){
     const data=await api('/api/collection');const url=URL.createObjectURL(new Blob([JSON.stringify({exportedAt:new Date().toISOString(),...data},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='starfleet-library.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
   }
-  if(action==='revoke'&&!confirm('Sign out on every device, including this browser? Your library will remain saved.'))return;
+  if(action==='revoke'&&!confirm('Sign out of all browser sessions, including this one?'))return;
   await api('/api/account/'+(action==='revoke'?'revoke-all':'signout'),'POST');
   await refreshAccount();
   await navigate('catalog');
 }
 async function renderImport() {
   const generation=state.generation;
-  const [saved,history,preview]=await Promise.all([
-    api('/api/imports/'),api('/api/spreadsheet-imports/'),state.importId?api('/api/imports/'+state.importId):null
-  ]);
+  const history=await api('/api/spreadsheet-imports/');
   if(state.view!=='import'||generation!==state.generation)return;
-  state.importPreview=preview;
   $('#result-count').textContent=history.length?`${history.filter(r=>r.status==='added').length} added · ${history.filter(r=>r.status==='queued'||r.status==='pending').length} awaiting validation or approval`:'';
   const statuses={added:'Added to library',queued:'Needs validation',pending:'Awaiting approval',rejected:'Declined'};
   $('#content').innerHTML=`<section><h2>Upload a workbook</h2>
@@ -446,9 +425,7 @@ async function renderImport() {
     <p class="muted">Approved matches go into your collection or wishlist. Other rows go to community validation and are added when an edition is approved. Your shelf and notes stay private.</p>
     <form id="import-upload" class="lookup-row"><label>Excel workbook (.xlsx)<input id="import-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required aria-describedby="import-limit"></label><button type="submit" class="primary">Import workbook</button></form>
     <small id="import-limit">Up to 5 MB and 5,000 copies. Use plain values in the first worksheet.</small></section>
-    ${history.length?`<section class="form-section"><h2>Your spreadsheet imports</h2><div class="table-wrap"><table><thead><tr><th>Book</th><th>ISBN</th><th>Format</th><th>Status</th></tr></thead><tbody>${history.map(r=>`<tr><td>${escape(r.title||edition(r.editionId)?.metadata.title||'Title pending')}</td><td>${escape(r.isbn||'—')}</td><td>${escape(formats[r.format??edition(r.editionId)?.metadata.format]||'Unspecified')}</td><td>${escape(statuses[r.status]||r.status)}${r.status==='rejected'&&r.reason?`<br><small>${escape(r.reason)}</small>`:''}</td></tr>`).join('')}</tbody></table></div></section>`:''}
-    ${saved.length?`<details class="form-section" ${preview?'open':''}><summary>Earlier saved previews</summary><div class="copy-list">${saved.map(s=>`<button data-open-import="${escape(s.id)}">Preview from ${new Date(s.createdAt).toLocaleString()}</button>`).join('')}</div></details>`:''}
-    ${preview?`<div class="stats form-section"><div><strong>${preview.ready}</strong><span>Ready to import</span></div><div><strong>${preview.needsReview}</strong><span>Need matching / approval</span></div><div><strong>${preview.imported}</strong><span>Already imported</span></div></div><p class="muted">${preview.owned} owned copies · ${preview.wishlist} wishlist entries · ${preview.covers} included cover images</p><div class="actions"><button id="import-ready" class="primary" ${preview.ready?'':'disabled'}>Import ${preview.ready} ready copies</button><button id="refresh-import">Refresh matches</button><button id="discard-import">Discard this preview</button></div><div class="table-wrap form-section"><table><thead><tr><th>Original book</th><th>Format / shelf</th><th>Match</th><th></th></tr></thead><tbody>${preview.rows.map(r=>`<tr><td>${escape(r.source.title)}<br><small>${escape(r.source.isbn||'No ISBN')}</small></td><td>${formats[r.source.format]}<br><small>${r.source.ownership===1?'Wishlist':'Owned'}</small></td><td>${r.status==='ready'?'Ready':r.status==='pending'?'Awaiting approval':r.status==='imported'?'Imported':'Needs review'}</td><td><button data-import-row="${r.source.id}">${r.status==='ready'||r.status==='imported'?'Inspect':'Review match'}</button></td></tr>`).join('')}</tbody></table></div>`:''}`;
+    ${history.length?`<section class="form-section"><h2>Your spreadsheet imports</h2><div class="table-wrap"><table><thead><tr><th>Book</th><th>ISBN</th><th>Format</th><th>Status</th></tr></thead><tbody>${history.map(r=>`<tr><td>${escape(r.title||edition(r.editionId)?.metadata.title||'Title pending')}</td><td>${escape(r.isbn||'—')}</td><td>${escape(formats[r.format??edition(r.editionId)?.metadata.format]||'Unspecified')}</td><td>${escape(statuses[r.status]||r.status)}${r.status==='rejected'&&r.reason?`<br><small>${escape(r.reason)}</small>`:''}</td></tr>`).join('')}</tbody></table></div></section>`:''}`;
   $('#import-upload').onsubmit=event=>{
     event.preventDefault();
     const file=$('#import-file').files[0];
@@ -462,11 +439,6 @@ async function renderImport() {
       await renderImport();
     });
   };
-  if(preview){
-    $('#refresh-import').onclick=e=>busy(e.target,renderImport);
-    $('#import-ready').onclick=e=>busy(e.target,async()=>{const result=await api('/api/imports/'+preview.id+'/commit','POST',{sourceIds:preview.rows.filter(r=>r.status==='ready').map(r=>r.source.id)});await loadCollection();await renderImport();message(`Imported ${result.imported} copies. ${preview.needsReview} still need matching or approval.`);});
-    $('#discard-import').onclick=e=>busy(e.target,async()=>{if(!confirm('Discard this private preview? Copies already imported into your account will remain.'))return;await api('/api/imports/'+preview.id,'DELETE');state.importId=null;await renderImport();});
-  }
 }
 function validateSpreadsheetRow(id) {
   const row=state.validation.find(r=>r.id===id);
@@ -478,7 +450,7 @@ function validateSpreadsheetRow(id) {
     ${canModerate?`<section class="form-section"><h3>Match an approved edition</h3>
       <form id="approved-match-search" class="lookup-row"><label>Search by title or ISBN<input name="query" required value="${escape(row.isbn||row.title)}"></label><button type="submit">Search</button></form>
       <div id="approved-matches" class="copy-list" aria-live="polite"></div></section><button class="danger" id="decline-entry">Decline entry</button>`:''}`);
-  $('#prepare-definition').onclick=()=>metadataForm(null,null,null,null,row);
+  $('#prepare-definition').onclick=()=>metadataForm(null,null,null,row);
   const search=$('#approved-match-search');
   if(!search)return;
   $('#decline-entry').onclick=()=>decisionForm('Decline spreadsheet entry','Explain why this entry cannot join the catalog. The reason will appear in the uploader’s import history.',async reason=>{
@@ -512,20 +484,6 @@ function validateSpreadsheetRow(id) {
     });
   };
 }
-async function showImportRow(id) {
-  const row=state.importPreview.rows.find(r=>r.source.id===id);state.importRow=row;const b=row.source;
-  modal(b.title,`<p class="notice">${escape(row.message)}</p>${metadataDetails({...b,publicationType:b.kind===1?1:0})}<details class="form-section"><summary>Your private copy details</summary><p>${b.ownership===1?'Wishlist':'Owned'} · ${readingStates[b.readingStatus]} · Page ${b.currentPage} · Rating ${b.rating}/5</p><p>${escape(b.notes||'No notes')}</p><small>Added ${new Date(b.addedAt).toLocaleDateString()}${b.finishedAt?' · Finished '+new Date(b.finishedAt).toLocaleDateString():''}</small></details>
-    ${row.status==='imported'?'<p>This copy has already been imported. Re-importing leaves its current notes and progress unchanged.</p>':`<h3 class="form-section">Choose the matching edition</h3><form id="match-search" class="lookup-row"><label>Search approved titles or ISBNs<input name="query" value="${escape(b.title)}"></label><button type="submit">Search</button></form><div id="match-results" class="copy-list"></div><div class="actions"><button id="import-submit">Submit a new definition</button>${row.proposalId?`<button data-proposal="${row.proposalId}">View pending submission</button>`:''}${row.proposalId&&state.account.member.isAdmin?'<button id="initial-approval">Review initial-catalog approval</button>':''}</div><p class="muted">Only approved definitions can be imported. The selected edition must keep this copy’s ${formats[b.format].toLowerCase()} format.</p>`}`);
-  if(row.status==='imported')return;
-  const results=editions=>{$('#match-results').innerHTML=editions.filter(e=>e.metadata.format===b.format&&e.metadata.kind===b.kind).map(e=>`<button data-match-import="${e.id}"><span>${escape(e.metadata.title)}<br><small>${formats[e.metadata.format]} · ${escape(e.metadata.isbn||e.metadata.publisherIdentifier)}</small></span><span>Choose</span></button>`).join('')||'<p class="muted">No matching approved editions in this format.</p>';};results(row.candidates);
-  $('#match-search').onsubmit=e=>{e.preventDefault();busy(e.submitter,async()=>{const result=await api('/api/catalog?q='+encodeURIComponent(new FormData(e.target).get('query')));results(result.editions);});};
-  $('#import-submit').onclick=()=>metadataForm(null,null,null,row);
-  if($('#initial-approval'))$('#initial-approval').onclick=()=>decisionForm('Approve an initial catalog definition','Verify the submitted metadata and official licensing evidence first. This uses the one-time administrator exception for the initial catalog and records your reason.',async reason=>{
-    const overview=await api('/api/admin/overview');if(overview.bootstrap?.closedAt)throw new Error('The initial import is closed. This definition needs community approval.');
-    const batch=overview.bootstrap||await api('/api/bootstrap','POST');
-    await api(`/api/bootstrap/${batch.id}/stage/${row.proposalId}`,'POST');await api('/api/bootstrap/approve/'+row.proposalId,'POST',{reason});closeModal();await renderImport();message('Initial definition approved. Its matching copies are ready to import.');
-  });
-}
 function metadataDetails(m) {
   const arc=state.arcs.find(a=>a.id===m.storyArcId);
   const rows=[['Title',m.title],['Authors',m.authors],['ISBN',m.isbn],['Publisher identifier',m.publisherIdentifier],['Format',formats[m.format]],['Publication type',publicationTypes[m.publicationType]],['Series',seriesNames[m.series]],['Series number',m.bookNumber],['Story / arc',arc?.name||(m.storyArcId==='none'?'None':'Unassigned')],['Part',m.storyArcPart===0?'Omnibus':m.storyArcPart],['Publisher',m.publisher],['Year',m.publicationYear],['Edition',m.edition],['Pages',m.pageCount||'Unknown']];
@@ -533,7 +491,7 @@ function metadataDetails(m) {
 }
 async function showHistory(id) {
   const rows=await api('/api/catalog/'+id+'/history');
-  modal('Definition revision history',rows.map((row,i)=>`<details class="revision" ${i===0?'open':''}><summary>Revision ${row.version} · ${escape(row.contributor)}${row.initialImport?' · Initial catalog import':''}</summary><p class="muted">Submitted ${new Date(row.submittedAt).toLocaleDateString()}</p>${metadataDetails(row.metadata)}<p>${escape(row.metadata.eligibilityNotes)}</p><a href="${escape(row.metadata.officialSourceUrl)}" target="_blank" rel="noopener noreferrer">License reference ↗</a></details>`).join(''));
+  modal('Definition revision history',rows.map((row,i)=>`<details class="revision" ${i===0?'open':''}><summary>Revision ${row.version} · ${escape(row.contributor)}</summary><p class="muted">Submitted ${new Date(row.submittedAt).toLocaleDateString()}</p>${metadataDetails(row.metadata)}<p>${escape(row.metadata.eligibilityNotes)}</p><a href="${escape(row.metadata.officialSourceUrl)}" target="_blank" rel="noopener noreferrer">License reference ↗</a></details>`).join(''));
 }
 function decisionForm(title,description,save) {
   modal(title,`<p>${escape(description)}</p><form id="decision-form"><label>Reason<textarea name="reason" required maxlength="2000"></textarea></label><div class="actions"><button type="submit" class="primary">Save decision</button></div></form>`);
@@ -550,6 +508,11 @@ async function adminDefinition(id) {
     <h3 class="form-section">Submissions</h3><div class="copy-list">${data.proposals.map(p=>`<button data-proposal="${p.id}">${states[p.state]} · Based on revision ${p.baseVersion} · ${new Date(p.submittedAt).toLocaleDateString()}</button>`).join('')}</div><h3>Audit history</h3>${data.audit.map(a=>`<div class="review-comment"><strong>${escape(a.action)}</strong><p>${escape(a.reason)}</p><small>${new Date(a.createdAt).toLocaleString()}</small></div>`).join('')}`);
   if($('#availability'))$('#availability').onclick=()=>decisionForm(d.withdrawn?'Restore definition':'Withdraw definition','Record the licensing or moderation reason. This does not edit the approved metadata.',async reason=>{await api('/api/admin/definitions/'+id+'/availability','POST',{withdrawn:!d.withdrawn,reason});await loadCatalog();await loadCollection();await adminDefinition(id);if(state.view==='admin')await renderAdmin();else render();});
 }
+function initialCatalogControls(overview) {
+  if (overview.bootstrap?.closedAt) return '';
+  const controls = !overview.bootstrap ? '<button id="open-bootstrap">Start initial import</button>':`<p class="notice">Initial import is open. Check each edition and its official licensing source before approval.</p><form id="stage-bootstrap" class="lookup-row"><label>Your initial submission ID<input name="proposal" required placeholder="Submission ID"></label><button type="submit">Stage definition</button></form><div class="copy-list">${overview.staged.map(p=>`<div class="review-comment"><strong>${escape(JSON.parse(p.metadata).title)}</strong><div class="actions"><button data-proposal="${p.id}">Inspect submission</button><button class="bootstrap-approve" data-bootstrap-id="${p.id}">Approve initial definition</button></div></div>`).join('')}</div><button id="close-bootstrap" class="danger">Permanently close initial import</button>`;
+  return `<details class="form-section"><summary>Initial catalog import</summary><p>Administrators can review editions for a new catalog before opening it to community review.</p>${controls}</details>`;
+}
 async function renderAdmin() {
   if(!state.account.member?.isAdmin){$('#content').innerHTML='<p class="empty">Administrator access is required.</p>';return;}
   const generation=state.generation;
@@ -559,8 +522,7 @@ async function renderAdmin() {
   $('#content').innerHTML=`<div class="stats"><div><strong>${overview.approved}</strong><span>Approved editions</span></div><div><strong>${overview.pending}</strong><span>Pending revisions</span></div><div><strong>${overview.reports}</strong><span>Open reports</span></div></div>
     <h2 class="form-section">Book definitions</h2><form id="admin-search" class="lookup-row"><label>Search all definitions<input name="query" type="search" placeholder="Title or canonical ISBN"></label><button type="submit">Search</button></form><div id="admin-definitions" class="form-section"></div>
     <h2>Reports</h2>${reports.length?reports.map(r=>`<article class="review-comment"><p>${escape(r.reason)}</p><small>${new Date(r.createdAt).toLocaleString()}</small><div class="actions"><button ${r.isProposal?'data-proposal':'data-admin-definition'}="${r.subjectId}">Inspect ${r.isProposal?'submission':'book definition'}</button><button data-resolve-report="${r.id}">Resolve report</button></div></article>`).join(''):'<p class="muted">No reports awaiting review.</p>'}
-    <details class="form-section"><summary>Initial catalog import</summary><p>The administrator exception applies only to the first imported catalog. After it is closed, all new definitions and revisions require three other members.</p>
-    ${!overview.bootstrap?'<button id="open-bootstrap">Start initial import</button>':overview.bootstrap.closedAt?'<p class="notice">Initial import closed. The administrator approval exception is permanently disabled.</p>':`<p class="notice">Initial import is open. Check each edition and its official licensing source before approval.</p><form id="stage-bootstrap" class="lookup-row"><label>Your initial submission ID<input name="proposal" required placeholder="Submission ID"></label><button type="submit">Stage definition</button></form><div class="copy-list">${overview.staged.map(p=>`<div class="review-comment"><strong>${escape(JSON.parse(p.metadata).title)}</strong><div class="actions"><button data-proposal="${p.id}">Inspect submission</button><button class="bootstrap-approve" data-bootstrap-id="${p.id}">Approve initial definition</button></div></div>`).join('')}</div><button id="close-bootstrap" class="danger">Permanently close initial import</button>`}</details>
+    ${initialCatalogControls(overview)}
     ${state.account.member.isOwner?'<details class="form-section"><summary>Member access (owner only)</summary><p>Assign administrators or suspend abusive accounts. This screen does not expose anyone’s collection.</p><form id="member-search" class="lookup-row"><label>Member name<input name="query" type="search"></label><button type="submit">Find members</button></form><div id="member-results" class="copy-list"></div></details>':''}`;
   let skip=0,query='';
   const definitions=async()=>{const data=await api('/api/admin/definitions?q='+encodeURIComponent(query)+'&skip='+skip);$('#admin-definitions').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Definition</th><th>ISBN</th><th>Status</th></tr></thead><tbody>${data.items.map(d=>`<tr><td><button class="link" data-admin-definition="${d.id}">${escape(d.title)}</button></td><td>${escape(d.isbn13)}</td><td>${d.withdrawn?'Withdrawn':d.version?'Approved · v'+d.version:'Pending'}</td></tr>`).join('')}</tbody></table></div><div class="actions"><button id="admin-prev" ${skip===0?'disabled':''}>Previous</button><span>${data.total} definitions</span><button id="admin-next" ${skip+100>=data.total?'disabled':''}>Next</button></div>`;$('#admin-prev').onclick=e=>busy(e.target,async()=>{skip=Math.max(0,skip-100);await definitions();});$('#admin-next').onclick=e=>busy(e.target,async()=>{skip+=100;await definitions();});};
@@ -597,9 +559,6 @@ async function start() {
     if(button.dataset.proposal)await showProposal(button.dataset.proposal);
     if(button.dataset.history)await showHistory(button.dataset.history);
     if(button.dataset.validateRow)validateSpreadsheetRow(button.dataset.validateRow);
-    if(button.dataset.importRow)await showImportRow(button.dataset.importRow);
-    if(button.dataset.openImport){state.importId=button.dataset.openImport;await renderImport();}
-    if(button.dataset.matchImport){await api(`/api/imports/${state.importId}/select/${state.importRow.source.id}`,'POST',{editionId:button.dataset.matchImport});closeModal();await renderImport();}
     if(button.dataset.report)reportForm(button.dataset.report,button.dataset.isProposal==='true');
     if(button.dataset.adminDefinition)await adminDefinition(button.dataset.adminDefinition);
     if(button.dataset.reject)decisionForm('Reject submission','Explain what makes this submission ineligible or unsuitable. Its author can see this reason.',async reason=>{await api('/api/admin/proposals/'+button.dataset.reject+'/reject','POST',{reason});await showProposal(button.dataset.reject);});
@@ -647,7 +606,6 @@ async function loadInitialView() {
   await navigate(viewFromLocation(account.member?'collection':'catalog'),false);
   if(query.has('definition')){const id=query.get('definition');if(!edition(id))state.editions.push(await api('/api/catalog/'+encodeURIComponent(id)));showEdition(id);}
   if(passwordLink) passwords.fromLink(passwordLink, account.member);
-  else if(query.has('connect')) await nativeConnect(query.get('connect'));
   else if(account.member && !account.member.hasPassword && state.view !== 'account') {
     message('Set up email sign-in from Your account before signing out.');
   }

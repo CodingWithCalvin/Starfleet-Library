@@ -15,7 +15,7 @@ public sealed class PasswordAccount
 
     public Guid MemberId { get; set; }
     public string Email { get; set; } = "";
-    // An administrator can reserve a legacy member's address before the member confirms it.
+    // A reserved address must be confirmed by the mailbox owner.
     public string? PasswordHash { get; set; }
     public int FailedAttempts { get; set; }
     public long RetryAfter { get; set; }

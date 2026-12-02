@@ -60,11 +60,43 @@ test('phone layout keeps filters collapsed and changes theme immediately',async(
   await page.screenshot({path:'../../work/browser-phone.png',fullPage:true});
 });
 
-test('native definition links open the matching approved book',async({page})=>{
+test('a catalog link opens the matching approved book',async({page})=>{
   const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
   await page.goto('/?view=catalog&definition='+fixture.editionId);
   await expect(page.getByRole('heading',{name:'Definition details'})).toBeVisible();
   await expect(page.locator('#dialog-content')).toContainText('The Genesis Wave');
+});
+
+test('the wishlist and buying guide print their book lists without navigation or filters', async ({page, context, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await page.addInitScript(() => {
+    window.printCalls = 0;
+    window.print = () => { window.printCalls++; };
+  });
+  await page.goto('/?view=wishlist');
+  const print = page.getByRole('button', {name:'Print this list'});
+  const layout = page.getByRole('combobox', {name:'Layout', exact:true});
+  await layout.selectOption('table');
+  const wish = page.getByRole('row').filter({hasText:'The Genesis Wave'});
+  await expect(wish).toBeVisible();
+  await print.click();
+  expect(await page.evaluate(() => window.printCalls)).toBe(1);
+  await page.emulateMedia({media:'print'});
+  await expect(wish).toBeVisible();
+  await expect(page.locator('nav')).toBeHidden();
+  await expect(layout).toBeHidden();
+  await expect(print).toBeHidden();
+  await page.emulateMedia({media:'screen'});
+  await page.getByRole('button', {name:'Buying guide', exact:true}).click();
+  const entry = page.getByRole('article').filter({hasText:'The Genesis Wave'});
+  await expect(entry).toBeVisible();
+  await print.click();
+  expect(await page.evaluate(() => window.printCalls)).toBe(2);
+  await page.emulateMedia({media:'print'});
+  await expect(entry).toBeVisible();
+  await expect(page.locator('nav')).toBeHidden();
+  await expect(print).toBeHidden();
 });
 
 test('Excel import adds approved matches, queues unknown editions and preserves their review history',async({page,context})=>{

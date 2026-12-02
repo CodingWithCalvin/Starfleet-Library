@@ -28,7 +28,7 @@ internal static class NumberingChecks
             first with { Id = Guid.NewGuid(), BookNumber = "4", Kind = BookKind.Comic },
             first with { Id = Guid.NewGuid(), BookNumber = "" }, first with { Id = Guid.NewGuid(), BookNumber = "Book 5" },
             first with { Id = Guid.NewGuid(), BookNumber = "9" }, first with { Id = Guid.NewGuid(), BookNumber = "4", Series = TrekSeries.Voyager }];
-        var before = CatalogBackup.Encode(books);
+        var before = books.Select(book => book with { }).ToArray();
         var paper = NumberedBooks.Analyze(books, TrekSeries.NextGeneration, BookFormat.Paperback, 1, 4);
         Check.Equal(1, paper.OwnedCount);
         Check.Equal(3, paper.MissingCount);
@@ -44,7 +44,7 @@ internal static class NumberingChecks
         Check.Equal(2, physical.OwnedCount);
         Check.Equal(2, physical.NeedsNumber.Length);
         Check.True(physical.Slots[1].Missing && !physical.Slots[3].Missing, "Print filter must include hardcovers and exclude ebooks");
-        Check.True(before.SequenceEqual(CatalogBackup.Encode(books)), "Gap analysis modified the catalog");
+        Check.True(before.SequenceEqual(books), "Gap analysis modified the catalog");
         Check.Equal(4, NumberedBooks.Analyze([], TrekSeries.Voyager, null, 1, 4).MissingCount);
         Check.Throws(() => NumberedBooks.Analyze([], TrekSeries.Voyager, null, 0, 5));
         Check.Throws(() => NumberedBooks.Analyze([], TrekSeries.Voyager, null, 5, 4));

@@ -23,9 +23,9 @@ internal static class CoverGroupingChecks
         Check.False(CoverGroups.SameGroup(Entry("Title"), Entry("Title") with { Ownership = OwnershipStatus.Wishlist }));
         Check.False(CoverGroups.SameGroup(Entry("Title") with { BookNumber = "1" }, Entry("Title") with { BookNumber = "2" }));
         var first=Entry("Alternate title", "0306406152"); var bridge=Entry("Actual title", "9780306406157"); var third=Entry("Star Trek: The Next Generation: Actual title");
-        var books = new[] { first, bridge, third }; var before = CatalogBackup.Encode(books);
+        var books = new[] { first, bridge, third }; var before = books.Select(book => book with { }).ToArray();
         Check.Equal(1, CoverGroups.Group(books).Length); Check.Equal(3, CoverGroups.CopiesOf(first,books).Length);
-        Check.Equal(1, CoverGroups.Group([third])[0].Length); Check.True(before.SequenceEqual(CatalogBackup.Encode(books)));
+        Check.Equal(1, CoverGroups.Group([third])[0].Length); Check.True(before.SequenceEqual(books));
         Check.Equal(3, CoverGroups.Group([Entry("Ghost Ship"), Entry("Ghost Ship") with { Series = TrekSeries.Other }, Entry("Ghost Ship") with { Series = TrekSeries.OriginalSeries }]).Length);
         Check.False(CoverGroups.SameGroup(Entry("Star Trek: Picard—Countdown", "9781684068807") with { Kind = BookKind.Comic, Series = TrekSeries.Picard }, Entry("Star Trek: Countdown", "9781613772522") with { Kind = BookKind.Comic, Series = TrekSeries.Other }));
         Check.Equal(1, CatalogMatcher.PossibleOtherEditions(Entry("Before Dishonor") with { Authors = "Author" }, [Entry("Star Trek: The Next Generation: Before Dishonor") with { Authors = "Author" }]).Count);

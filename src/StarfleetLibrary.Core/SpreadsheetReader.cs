@@ -21,11 +21,23 @@ public static class SpreadsheetReader
     private const string WorkbookType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
+    private static async Task<byte[]> ReadWorkbookAsync(Stream input, CancellationToken ct)
+    {
+        using var contents = new MemoryStream();
+        var buffer = new byte[65536];
+        int read;
+        while ((read = await input.ReadAsync(buffer, ct)) > 0)
+        {
+            if (contents.Length + read > MaximumBytes)
+                throw new InvalidDataException("Choose an .xlsx workbook no larger than 5 MB.");
+            contents.Write(buffer, 0, read);
+        }
+        return contents.ToArray();
+    }
+
     public static async Task<IReadOnlyList<SpreadsheetRow>> ReadAsync(Stream input, CancellationToken ct = default)
     {
-        byte[] bytes;
-        try { bytes = await CatalogTransfer.ReadBoundedAsync(input, MaximumBytes, ct); }
-        catch (InvalidDataException e) { throw new InvalidDataException("Choose an .xlsx workbook no larger than 5 MB.", e); }
+        var bytes = await ReadWorkbookAsync(input, ct);
         if (!bytes.AsSpan().StartsWith("PK\x03\x04"u8))
             throw new InvalidDataException("Choose an unencrypted Excel .xlsx workbook.");
         try

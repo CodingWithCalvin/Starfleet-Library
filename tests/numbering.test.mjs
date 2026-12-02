@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseBookNumber, numberedReport, suggestedNumberEnd} from '../cloudflare/public/catalog.js';
+import {parseBookNumber, numberedReport, suggestedNumberEnd} from '../src/StarfleetLibrary.Server/wwwroot/shared/catalog.js';
 
 test('numbered gaps count duplicates once and distinguish formats, wishlist and comics', () => {
   const entry = (number, extra = {}) => ({book: {title: 'Test', series: 1, kind: 0, ownership: 0, format: 0, bookNumber: number, ...extra}});

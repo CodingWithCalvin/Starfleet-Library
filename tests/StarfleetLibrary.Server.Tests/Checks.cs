@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -185,52 +184,7 @@ try
     await Status(await Review(clients[2], remainingId), HttpStatusCode.Conflict);
     await Status(await clients[5].PostAsJsonAsync($"/api/admin/members/{members[5].Id}", new ModerationEndpoints.MemberAccess(false, true, "Attempt to disable owner")), HttpStatusCode.Conflict);
     Pass("catalog history, reports and administrator decisions preserve private copies and enforce roles");
-    var original = new Book { Title = metadata.Title, Authors = metadata.Authors, Isbn = metadata.Isbn, Publisher = metadata.Publisher,
-        Format = BookFormat.Paperback, PageCount = 300, CurrentPage = 123, Notes = "Private imported notes", Rating = 5,
-        ReadingStatus = ReadingStatus.Reading, AddedAt = DateTimeOffset.Parse("2020-03-04T12:00:00Z") };
-    var originalWish = original with { Id = Guid.NewGuid(), Ownership = OwnershipStatus.Wishlist, Notes = "Wishlist copy" };
-    var wrongFormat = original with { Id = Guid.NewGuid(), Format = BookFormat.Ebook };
-    var backupBytes = CatalogBackup.Encode([original, originalWish, wrongFormat]);
-    await Status(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(backupBytes)), HttpStatusCode.Gone);
-    async Task<Guid> SavedLegacyPreview(byte[] bytes)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var imports = scope.ServiceProvider.GetRequiredService<ImportService>();
-        return (await imports.UploadAsync(members[3].Id, new MemoryStream(bytes), default)).Id;
-    }
-    var importId = await SavedLegacyPreview(backupBytes);
-    await Status(await clients[4].GetAsync($"/api/imports/{importId}"), HttpStatusCode.NotFound);
-    var preview = await Json(await clients[3].GetAsync($"/api/imports/{importId}"));
-    Assert(preview.GetProperty("ready").GetInt32() == 2 && preview.GetProperty("needsReview").GetInt32() == 1, "Import did not flag a print ISBN attached to an ebook");
-    await Status(await clients[3].PostAsJsonAsync($"/api/imports/{importId}/select/{wrongFormat.Id}", new ImportEndpoints.Match(editionId)), HttpStatusCode.BadRequest);
-    await Status(await clients[3].PostAsJsonAsync($"/api/imports/{importId}/commit", new ImportEndpoints.Selection([original.Id, wrongFormat.Id])), HttpStatusCode.Conflict);
-    Assert((await Json(await clients[3].GetAsync("/api/collection"))).GetProperty("copies").GetArrayLength() == 0, "Failed import partially changed a collection");
-    var commit = await Json(await clients[3].PostAsJsonAsync($"/api/imports/{importId}/commit", new ImportEndpoints.Selection([original.Id, originalWish.Id])));
-    Assert(commit.GetProperty("imported").GetInt32() == 2, "Distinct original copies were merged");
-    var importedCopies = (await Json(await clients[3].GetAsync("/api/collection"))).GetProperty("copies").Deserialize<CollectionCopy[]>(CatalogService.Json)!;
-    var importedCopy = importedCopies.Single(c => c.Id == original.Id);
-    Assert(importedCopy.Notes == original.Notes && importedCopy.CurrentPage == 123 && importedCopy.Rating == 5 && importedCopy.AddedAt == original.AddedAt,
-        "Import changed personal notes, reading progress or dates");
-    var repeatCommit = await Json(await clients[3].PostAsJsonAsync($"/api/imports/{importId}/commit", new ImportEndpoints.Selection([original.Id, originalWish.Id])));
-    Assert(repeatCommit.GetProperty("imported").GetInt32() == 0, "Import retry created duplicate copies");
-    using var transferZip = new MemoryStream();
-    using (var archive = new System.IO.Compression.ZipArchive(transferZip, System.IO.Compression.ZipArchiveMode.Create, true))
-    {
-        using (var entry = archive.CreateEntry("catalog.json").Open()) entry.Write(backupBytes);
-        using (var entry = archive.CreateEntry($"covers/{original.Id:N}.jpg").Open()) entry.Write(encodedCover.ToArray());
-    }
-    await Status(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(transferZip.ToArray())), HttpStatusCode.Gone);
-    var zipPreview = await Json(await clients[3].GetAsync("/api/imports/" + await SavedLegacyPreview(transferZip.ToArray())));
-    Assert(zipPreview.GetProperty("covers").GetInt32() == 1 && zipPreview.GetProperty("imported").GetInt32() == 2, "ZIP import lost covers or forgot import receipts");
-    using var unsafeZip = new MemoryStream();
-    using (var archive = new System.IO.Compression.ZipArchive(unsafeZip, System.IO.Compression.ZipArchiveMode.Create, true))
-    {
-        using (var entry = archive.CreateEntry("catalog.json").Open()) entry.Write(backupBytes);
-        using (var entry = archive.CreateEntry("../outside.jpg").Open()) entry.Write(encodedCover.ToArray());
-    }
-    await Status(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(unsafeZip.ToArray())), HttpStatusCode.Gone);
-    Pass("private import previews preserve duplicates, notes and covers, reject format mismatches, and safely retry without overwriting");
-    await SpreadsheetChecks.Run(clients, anonymous, changed, editionId, original.Id);
+    await SpreadsheetChecks.Run(clients, anonymous, changed, editionId);
     Pass("spreadsheet imports deliver approved copies and privately release queued requests after publication");
     await SharingChecks.Run(anonymous, clients[6], members[6], clients[7], members[7], clients[4], editionId, seed.GetProperty("editionId").GetGuid(), coverId);
     Pass("friend consent, public link revocation and privacy of shared copies");
@@ -240,33 +194,11 @@ try
     await using (var scope = factory.Services.CreateAsyncScope())
         await ScannerChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[2], members[2].Id, clients[4]);
     Pass("barcode lookups distinguish exact copies, linked formats and comic issues while isolating member shelves");
-    var verifier = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-    var start = await Json(await anonymous.PostAsJsonAsync("/api/native/start", new AccountAuthentication.NativeStart("iphone", AccountAuthentication.Challenge(verifier))));
-    var loginId = start.GetProperty("id").GetGuid();
-    await Status(await anonymous.PostAsJsonAsync("/api/native/exchange", new AccountAuthentication.NativeExchange(loginId, verifier)), HttpStatusCode.Accepted);
-    await Status(await clients[0].PostAsync($"/api/native/{loginId}/approve", null), HttpStatusCode.NoContent);
-    await Status(await anonymous.PostAsJsonAsync("/api/native/exchange", new AccountAuthentication.NativeExchange(loginId, new string('x', 64))), HttpStatusCode.BadRequest);
-    var exchange = await Json(await anonymous.PostAsJsonAsync("/api/native/exchange", new AccountAuthentication.NativeExchange(loginId, verifier)));
-    await Status(await anonymous.PostAsJsonAsync("/api/native/exchange", new AccountAuthentication.NativeExchange(loginId, verifier)), HttpStatusCode.BadRequest);
-    using var native = Client(); native.DefaultRequestHeaders.Authorization = new("Bearer", exchange.GetProperty("token").GetString());
-    var nativeCollection = await Json(await native.GetAsync("/api/collection"));
-    Assert(nativeCollection.GetProperty("copies").GetArrayLength() == 2, "Native session selected wrong account");
-    var nativeSession = new StarfleetLibrary.Accounts.AccountSession("https://localhost/", exchange.GetProperty("token").GetString()!,
-        exchange.GetProperty("expiresAt").GetInt64(), new(members[0].Id, members[0].DisplayName));
-    var nativeLibrary = new StarfleetLibrary.Accounts.AccountLibrary(Path.Combine(root, "native-cache"), nativeSession);
-    var nativeApi = new StarfleetLibrary.Accounts.AccountApi(native);
-    await nativeLibrary.SyncAsync(nativeApi);
-    Assert(nativeLibrary.Books.Length == 2 && nativeLibrary.Books.All(b => b.DefinitionId == editionId), "Native client did not consume the actual server contract");
-    var nativeBook = nativeLibrary.Books[0];
-    await nativeLibrary.SaveAsync(nativeBook with { Notes = "Edited offline by the native client" }, nativeBook);
-    await nativeLibrary.SyncAsync(nativeApi);
-    Assert(nativeLibrary.PendingCount == 0 && (await clients[0].GetStringAsync("/api/collection")).Contains("Edited offline by the native client"), "Native edits did not reach the browser account");
-    Assert(nativeLibrary.CoverFile(nativeLibrary.Books[0]) is not null, "Native cover download was not cached");
-    Pass("the native account client downloads approved books and covers and syncs private edits to the same browser account");
-    await Status(await native.PostAsync("/api/account/revoke-all", null), HttpStatusCode.NoContent);
-    await Status(await native.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
+    using var secondSession = await SignIn(members[0]);
+    await Status(await clients[0].PostAsync("/api/account/revoke-all", null), HttpStatusCode.NoContent);
     await Status(await clients[0].GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
-    Pass("native sign-in requires the original proof, is single-use, and can revoke all devices");
+    await Status(await secondSession.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
+    Pass("signing out everywhere revokes each browser session for that member");
     var loginFixture = await PasswordChecks.Run(Client, mailbox, clients[5], members[5].Id);
     Pass("email verification, password recovery, session revocation and existing owner enrollment");
     Console.WriteLine($"{checks}/{checks} server checks passed.");
@@ -290,7 +222,7 @@ try
         var fixture = Path.Combine(checkout!.FullName, "work", "browser-fixture.json"); Directory.CreateDirectory(Path.GetDirectoryName(fixture)!);
         var importWorkbook = Convert.ToBase64String(SpreadsheetChecks.Workbook(["ISBN","Title","Author"], [metadata.Isbn,"",""],
             ["","Browser spreadsheet candidate","Fixture Author"], ["","Browser off-topic candidate","Fixture Author"]));
-        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook, importId,
+        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook,
             sharingOwnerCookie = SessionCookie(clients[6]), sharingFriendCookie = SessionCookie(clients[7]), scannerCookie = SessionCookie(shoppingClient) }));
         Console.WriteLine("BROWSER_FIXTURE_READY");
         await Task.Delay(Timeout.Infinite);

@@ -22,8 +22,8 @@ outputs/
 *.pfx
 *.secrets.json
 
-# Deployment settings belong to each developer's Cloudflare account.
-/cloudflare/wrangler.jsonc
+# Local deployment configuration can contain private account details.
+wrangler.jsonc
 
 # Local-only development database and deployment secrets.
 *.dev.db*

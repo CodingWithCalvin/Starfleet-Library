@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {seriesNames, seriesCodes, mainSeries, filterBooks, numberedReport} from '../cloudflare/public/catalog.js';
-import {inArc, arcLabel, storyArcReport} from '../cloudflare/public/story-arcs.js';
-import {buyingGuide, parseNumberedReference} from '../cloudflare/public/buying-guide.js';
-const arcs = JSON.parse(await readFile(new URL('../cloudflare/public/story-arcs.json', import.meta.url)));
-const novels = parseNumberedReference(await readFile(new URL('../cloudflare/public/numbered-novels.tsv', import.meta.url), 'utf8'));
+import {seriesNames, seriesCodes, mainSeries, filterBooks, numberedReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/catalog.js';
+import {inArc, arcLabel, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.js';
+import {buyingGuide, parseNumberedReference} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
+const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.json', import.meta.url)));
+const novels = parseNumberedReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/numbered-novels.tsv', import.meta.url), 'utf8'));
 const entry = (title, extra={}) => ({book:{title, series:1, kind:0, format:0, ownership:0, isbn:'', bookNumber:'', ...extra}});
 const guide = (entries, series=null, arc='', format=null, print=true) => buyingGuide(entries,novels,arcs,series,format,1,63,print,true,arc);
 const filters = {ownership:0,search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title'};

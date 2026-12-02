@@ -13,7 +13,7 @@ internal static class AccountEmail
                 "Verify your email address and choose a password to create your library account.",
                 "Verify email and set password", "two hours", "verify"),
             "enroll" => ("Set up your Starfleet Library password", "Set up your library password",
-                "To keep your existing collection, open this link in the same browser where you started account setup, then choose a password.",
+                "Open this link in the browser where you requested it to verify your email and choose your library password.",
                 "Set up my password", "two hours", "verify"),
             "reset" => ("Reset your Starfleet Library password", "Reset your password",
                 "Use this link to choose a new password for your library account.",

@@ -9,8 +9,6 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     public DbSet<PasswordAccount> PasswordAccounts => Set<PasswordAccount>();
     public DbSet<EmailTicket> EmailTickets => Set<EmailTicket>();
     public DbSet<ExternalIdentity> Identities => Set<ExternalIdentity>();
-    public DbSet<NativeSession> Sessions => Set<NativeSession>();
-    public DbSet<NativeLogin> NativeLogins => Set<NativeLogin>();
     public DbSet<Work> Works => Set<Work>();
     public DbSet<Definition> Definitions => Set<Definition>();
     public DbSet<Proposal> Proposals => Set<Proposal>();
@@ -21,8 +19,6 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     public DbSet<CoverAsset> CoverAssets => Set<CoverAsset>();
     public DbSet<CoverUpload> CoverUploads => Set<CoverUpload>();
     public DbSet<CatalogReport> Reports => Set<CatalogReport>();
-    public DbSet<CollectionImport> Imports => Set<CollectionImport>();
-    public DbSet<ImportSelection> ImportSelections => Set<ImportSelection>();
     public DbSet<ImportReceipt> ImportReceipts => Set<ImportReceipt>();
     public DbSet<SpreadsheetCandidate> SpreadsheetCandidates => Set<SpreadsheetCandidate>();
     public DbSet<SpreadsheetCopy> SpreadsheetCopies => Set<SpreadsheetCopy>();
@@ -59,11 +55,6 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<ExternalIdentity>().Property(x => x.Provider).HasMaxLength(40);
         model.Entity<ExternalIdentity>().Property(x => x.Subject).HasMaxLength(255);
         model.Entity<ExternalIdentity>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
-        model.Entity<NativeSession>().HasKey(x => x.TokenHash);
-        model.Entity<NativeSession>().Property(x => x.TokenHash).HasMaxLength(64);
-        model.Entity<NativeSession>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
-        model.Entity<NativeLogin>().Property(x => x.Challenge).HasMaxLength(64);
-        model.Entity<NativeLogin>().Property(x => x.Client).HasMaxLength(30);
         model.Entity<Work>().Property(x => x.Title).HasMaxLength(500);
         model.Entity<Definition>().HasOne<Work>().WithMany().HasForeignKey(x => x.WorkId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Definition>().Property(x => x.Isbn13).HasMaxLength(13);
@@ -95,12 +86,6 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<CatalogReport>().Property(x => x.Reason).HasMaxLength(2000);
         model.Entity<CatalogReport>().Property(x => x.Resolution).HasMaxLength(2000);
         model.Entity<CatalogReport>().Property(x => x.ClosedAt).IsConcurrencyToken();
-        model.Entity<CollectionImport>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
-        model.Entity<CollectionImport>().Property(x => x.Fingerprint).HasMaxLength(64);
-        model.Entity<CollectionImport>().HasIndex(x => new { x.MemberId, x.Fingerprint }).IsUnique();
-        model.Entity<ImportSelection>().HasKey(x => new { x.ImportId, x.SourceId });
-        model.Entity<ImportSelection>().HasOne<CollectionImport>().WithMany().HasForeignKey(x => x.ImportId).OnDelete(DeleteBehavior.Restrict);
-        model.Entity<ImportSelection>().HasOne<Definition>().WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<ImportReceipt>().HasKey(x => new { x.MemberId, x.SourceId });
         model.Entity<ImportReceipt>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<ImportReceipt>().HasOne<Definition>().WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Restrict);
@@ -134,21 +119,6 @@ public sealed class ExternalIdentity
     public string Provider { get; set; } = "";
     public string Subject { get; set; } = "";
     public Guid MemberId { get; set; }
-}
-public sealed class NativeSession
-{
-    public string TokenHash { get; set; } = "";
-    public Guid MemberId { get; set; }
-    public int SecurityVersion { get; set; }
-    public long ExpiresAt { get; set; }
-}
-public sealed class NativeLogin
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public string Challenge { get; set; } = "";
-    public string Client { get; set; } = "";
-    public Guid? MemberId { get; set; }
-    public long ExpiresAt { get; set; }
 }
 public sealed class Work
 {
@@ -236,21 +206,6 @@ public sealed class CatalogReport
     public string Resolution { get; set; } = "";
 }
 
-public sealed class CollectionImport
-{
-    public Guid Id { get; set; } = Guid.NewGuid();
-    public Guid MemberId { get; set; }
-    public string Fingerprint { get; set; } = "";
-    public string CatalogJson { get; set; } = "";
-    public string CoversJson { get; set; } = "{}";
-    public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-}
-public sealed class ImportSelection
-{
-    public Guid ImportId { get; set; }
-    public Guid SourceId { get; set; }
-    public Guid EditionId { get; set; }
-}
 public sealed class ImportReceipt
 {
     public Guid MemberId { get; set; }

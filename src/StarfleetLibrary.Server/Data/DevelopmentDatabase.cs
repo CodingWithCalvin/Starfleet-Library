@@ -46,6 +46,8 @@ internal static class DevelopmentDatabase
                 await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IX_SharingProfiles_PublicHandle ON SharingProfiles (PublicHandle) WHERE PublicHandle IS NOT NULL");
             }
         }
+        await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS NativeLogins");
+        await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS Sessions");
         await transaction.CommitAsync();
     }
 }

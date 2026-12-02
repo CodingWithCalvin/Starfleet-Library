@@ -26,9 +26,4 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
-  <ItemGroup>
-    <Content Include="../../cloudflare/public/series.js;../../cloudflare/public/catalog.js;../../cloudflare/public/cover-groups.js;../../cloudflare/public/story-arcs.js;../../cloudflare/public/buying-guide.js;../../cloudflare/public/story-arcs.json;../../cloudflare/public/numbered-novels.tsv;../../cloudflare/public/logo.svg"
-             Link="Shared/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
-
 </Project>

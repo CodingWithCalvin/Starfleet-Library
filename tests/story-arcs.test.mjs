@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {arcIsbnKey, arcMatches, storyArcReport} from '../cloudflare/public/story-arcs.js';
-const arcs = JSON.parse(await readFile(new URL('../cloudflare/public/story-arcs.json', import.meta.url)));
+import {arcIsbnKey, arcMatches, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.js';
+const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.json', import.meta.url)));
 const helix = arcs.find(arc => arc.id === 'double-helix');
 const entry = (title, extra = {}) => ({book: {title, isbn:'', series:1, kind:0, format:0, ownership:0, bookNumber:'', ...extra}});
 test('story reference has complete, sourced sets with valid ISBNs', () => {

@@ -16,7 +16,7 @@ internal static class StoryArcChecks
         var books = helix.Parts.Take(5).Select(part => new Book { Title = $"Double Helix, Book {part.Number}: {part.Title}", Series = TrekSeries.NextGeneration, Isbn = part.Isbns[0], Format = BookFormat.Paperback }).ToList();
         books.Add(books[0] with { Id = Guid.NewGuid() });
         books.Add(new Book { Title = "Double Helix Omnibus", Series = TrekSeries.NextGeneration, Format = BookFormat.Ebook });
-        var before = CatalogBackup.Encode(books);
+        var before = books.Select(book => book with { }).ToArray();
         var physical = StoryArcs.Analyze(books, helix, null, physicalOnly: true);
         Check.Equal(5, physical.OwnedCount);
         Check.Equal("Part 6: The First Virtue", physical.MissingTitles);
@@ -24,7 +24,7 @@ internal static class StoryArcChecks
         Check.Equal(6, StoryArcs.Analyze(books, helix, null).OwnedCount);
         Check.Equal("Owned via omnibus", StoryArcs.Analyze(books, helix, null).Slots[5].Status);
         Check.True(StoryArcs.Analyze(books, helix, BookFormat.Ebook).Slots.All(slot => slot.Status == "Owned via omnibus"));
-        Check.True(before.SequenceEqual(CatalogBackup.Encode(books)), "Story-arc report changed the catalog");
+        Check.True(before.SequenceEqual(books), "Story-arc report changed the catalog");
         books.Add(new Book { Title = "The First Virtue", Series = TrekSeries.NextGeneration, Format = BookFormat.Paperback, Ownership = OwnershipStatus.Wishlist });
         Check.Equal("On wishlist", StoryArcs.Analyze(books, helix, null, true).Slots[5].Status);
         books.Add(new Book { Title = "The First Virtue", Series = TrekSeries.NextGeneration, Format = BookFormat.Hardcover });

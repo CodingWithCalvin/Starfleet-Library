@@ -1,5 +1,3 @@
-using System.Text.Json.Nodes;
-using System.Text;
 using StarfleetLibrary.Core;
 using BookKinds = StarfleetLibrary.Core.BookClassification;
 
@@ -49,18 +47,13 @@ internal static class SeriesArcChecks
         Check.Equal(6, Guide([], TrekSeries.NextGeneration, "double-helix").Items.Length);
         var first = NumberedBooks.Reference.Single(n => n.Series == TrekSeries.NextGeneration && n.Number == 1);
         Book[] books = [new() { Title = first.Title, Isbn = first.Isbn, Series = first.Series }, new() { Title = "Titan wish", Series = TrekSeries.Titan, Ownership = OwnershipStatus.Wishlist }];
-        var before = CatalogBackup.Encode(books); var all = Guide(books);
+        var before = books.Select(book => book with { }).ToArray(); var all = Guide(books);
         Check.Equal(62, all.Items.Count(i => i.Key.StartsWith("number:1:"))); Check.Equal("Titan wish", all.Items[0].Title);
-        Check.True(before.SequenceEqual(CatalogBackup.Encode(books)));
+        Check.True(before.SequenceEqual(books));
     }
-    public static void Persistence()
+    public static void ValidateParts()
     {
         var book = new Book { Title = "Custom title", Series = TrekSeries.Titan, StoryArcId = "destiny", StoryArcPart = 3 };
-        Check.Equal(book, CatalogBackup.Decode(CatalogBackup.Encode([book])).Single());
-        var legacy = JsonNode.Parse(CatalogBackup.Encode([book with { Series = TrekSeries.Other }]))!;
-        var row = legacy["books"]![0]!.AsObject(); row.Remove("storyArcId"); row.Remove("storyArcPart");
-        var imported = CatalogBackup.Decode(Encoding.UTF8.GetBytes(legacy.ToJsonString())).Single();
-        Check.Equal("", imported.StoryArcId); Check.True(imported.StoryArcPart is null);
         foreach (var invalid in new[] { book with { StoryArcId = "", StoryArcPart = 1 }, book with { StoryArcId = "none", StoryArcPart = 0 }, book with { StoryArcPart = -1 }, book with { StoryArcPart = 99 }, book with { StoryArcId = "invalid id" } })
             Check.True(invalid.ValidationError is not null);
     }

@@ -35,7 +35,7 @@ internal static class SpreadsheetChecks
         return output.ToArray();
     }
 
-    public static async Task Run(IReadOnlyList<HttpClient> clients, HttpClient anonymous, EditionMetadata known, Guid knownEdition, Guid legacyId)
+    public static async Task Run(IReadOnlyList<HttpClient> clients, HttpClient anonymous, EditionMetadata known, Guid knownEdition)
     {
         const string root = "/api/spreadsheet-imports";
         const string title = "Unknown spreadsheet edition";
@@ -98,8 +98,6 @@ internal static class SpreadsheetChecks
         await Ok(await shelf.PostAsJsonAsync("/api/collection", resolved with { Deleted = true }));
         Check((await Ok(await Upload(shelf, sheet))).GetProperty("skipped").GetInt32()==3 && (await Copies(shelf)).Single(x=>x.Id==resolved.Id).Deleted,
             "Repeat import resurrected a deleted copy");
-        var legacyRetry=Workbook(["ISBN","Copy ID"],[known.Isbn, legacyId.ToString()]);
-        Check((await Ok(await Upload(clients[3], legacyRetry))).GetProperty("skipped").GetInt32()==1, "An existing legacy receipt was imported twice");
 
         var noFormat = Workbook(["Title","Author","Notes"], [title,writer,"Unspecified binding"]);
         Check((await Ok(await Upload(shelf, noFormat))).GetProperty("added").GetInt32() == 1, "An unambiguous title/author did not import");
