@@ -56,11 +56,14 @@ test('explicitly selected arcs show unstarted gaps and intersect the main series
   assert.deepEqual(guide([],1,'section-31').items.map(i=>i.title),['Control','Rogue']);
   assert.equal(guide([entry('Rogue: Section 31')],null,'section-31').items.length,5);
   assert.equal(guide([entry('Rogue: Section 31',{format:2})],null,'section-31').items.length,6);
-  assert.ok(guide([],null,'section-31').items.every(i=>i.reasons.includes('Section 31 · Novel')));
+  assert.ok(guide([],null,'section-31').items.every(i=>i.reasons.includes('Missing Section 31 · Novel')));
   const print=guide([],null,'typhon-pact'), ebooks=guide([],null,'typhon-pact',2,false);
   assert.equal(print.items.length,7); assert.equal(ebooks.items.length,8);
   assert.ok(!print.items.some(i=>i.title==='The Struggle Within'));
-  assert.deepEqual(ebooks.items.find(i=>i.title==='The Struggle Within').reasons,['Typhon Pact · Ebook novella']);
+  const novella=ebooks.items.find(i=>i.title==='The Struggle Within');
+  assert.deepEqual(novella.reasons,['Missing Typhon Pact · Ebook novella']);
+  assert.deepEqual(novella.formats,['E-book']);
+  assert.deepEqual(guide([],null,'typhon-pact',null,false).items.find(i=>i.title===novella.title).formats,['E-book']);
   assert.equal(guide([],null,'destiny').items.length,3);
   assert.equal(guide([],9,'destiny').items.length,3);
 });
@@ -68,7 +71,7 @@ test('numbered reports restrict arc slots and all-series guide combines started 
   const report=numberedReport([],1,null,1,63,true,'double-helix',arcs,novels);
   assert.deepEqual(report.slots.map(s=>s.number),[51,52,53,54,55,56]);
   const selected=guide([],1,'double-helix');
-  assert.equal(selected.items.length,6); assert.ok(selected.items.every(i=>i.reasons.some(r=>r.startsWith('Double Helix'))));
+  assert.equal(selected.items.length,6); assert.ok(selected.items.every(i=>i.reasons.some(r=>r.startsWith('Missing Double Helix'))));
   const books=[entry('Ghost ship',{isbn:novels.find(n=>n.series===1 && n.number===1).isbn}),entry('Titan wish',{series:9,ownership:1})];
   const before=JSON.stringify(books), all=guide(books);
   assert.equal(all.items.filter(i=>i.key.startsWith('number:1:')).length,62);

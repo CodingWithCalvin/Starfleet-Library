@@ -2,9 +2,9 @@
 
 ## Buying guide
 
-**Buying guide** combines your wishlist, missing numbered volumes and missing story-arc parts. Wishlist entries appear first. When one book fills several gaps, its row shows the matching series number or arc part, format and a reference ISBN when available. Tap **Print this list** for a printable checklist.
+**Buying guide** tells you why each title appears. A wishlist reason identifies a format you requested. A numbered gap identifies the series and missing number. A story-arc gap identifies the missing installment. A title can have several reasons and still appears only once. Wishlist entries come first. Choose **Print this list** for a checklist to take shopping.
 
-Open **Filters** and choose **Series**, **Story / arc collection** or **Format** to narrow the list. **Print editions only** is on by default and counts paperbacks and hardcovers. For an ebook or audiobook search, turn it off and choose the format. A hardcover on your wishlist still appears if you own the paperback.
+Choose **Series**, **Story / arc collection** or **Format** to narrow the list. On a phone, open **Filters** first. **Print editions only** shows paperback and hardcover needs. With **All formats** selected, switching it off keeps those print needs and includes needs from other formats. Owning an ebook can explain why you still see a missing print volume. Choose **E-book** or **Audiobook** to shop specifically for that format. A hardcover on your wishlist still appears if you own the paperback.
 
 **All series** checks numbered runs you have started. Choose a particular series to set an inclusive **First number** and **Last number**. The suggested classic Pocket Books ranges are TOS 1–97, TNG 1–63, DS9 1–27 and Voyager 1–21. You can choose a custom range for other series. When a range is invalid, the guide can still show wishlist and story-arc entries.
 
