@@ -20,6 +20,7 @@ builder.Services.AddDbContext<LibraryDatabase>(options =>
 builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<SpreadsheetImports>();
 builder.Services.AddSingleton<CoverStorage>();
+builder.Services.AddSingleton<PublicCollectionPreviews>();
 builder.Services.AddHttpClient<StarfleetLibrary.Core.ISBNLookup>();
 builder.Services.AddHttpClient("coverLookup", client => client.Timeout = TimeSpan.FromSeconds(20))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
@@ -107,6 +108,7 @@ CoverStorage.Map(app);
 ModerationEndpoints.Map(app);
 SpreadsheetImportEndpoints.Map(app);
 SharingEndpoints.Map(app);
+PublicCollectionPreviews.Map(app);
 app.MapGet("/health", async (LibraryDatabase db) => await db.Database.CanConnectAsync()
     ? Results.Ok(new { status = "ready" }) : Results.Json(new { status = "starting" }, statusCode: 503));
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))

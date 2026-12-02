@@ -34,8 +34,8 @@
     })();
   </script>
   <link rel="manifest" href="/site.webmanifest"><link rel="apple-touch-icon" href="/email/starfleet-library.png">
-  <link rel="icon" href="/shared/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css?v=profile">
-  <script type="module" src="/app.js?v=profile"></script>
+  <link rel="icon" href="/shared/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css?v=collection-profile">
+  <script type="module" src="/app.js?v=collection-profile"></script>
 </head>
 <body>
   <a href="#main" class="skip">Skip to library</a>
@@ -53,7 +53,13 @@
     </div>
   </header>
   <div class="app-shell"><nav aria-label="Library"><p class="nav-label">YOUR LIBRARY</p><button data-view="collection">Collection</button><button data-view="wishlist">Wishlist</button><button data-view="guide">Buying guide</button><button data-view="import">Import collection</button><p class="nav-label">COMMUNITY</p><button data-view="friends">Friends</button><button data-view="catalog">Book catalog</button><button data-view="reviews">Review submissions</button><button data-view="submissions">My submissions</button><button data-view="admin" id="admin-nav" hidden>Administration</button></nav>
-  <main id="main" tabindex="-1"><div id="page-heading"><div><p class="eyebrow">A SHARED UNIVERSE. YOUR OWN LIBRARY.</p><h1 id="page-title">Book catalog</h1><p id="page-description"></p></div><button id="submit-book" class="primary">Submit a book</button></div>
+  <main id="main" tabindex="-1"><div id="page-heading">
+    <div class="heading-copy"><p class="eyebrow">A SHARED UNIVERSE. YOUR OWN LIBRARY.</p>
+      <div class="heading-identity"><span id="collection-avatar" class="avatar" aria-hidden="true" hidden></span>
+        <div><h1 id="page-title">Book catalog</h1><p id="page-description"></p></div>
+      </div>
+      <div id="collection-profile" hidden></div>
+    </div><button id="submit-book" class="primary">Submit a book</button></div>
     <div id="public-friendship" aria-live="polite" hidden></div>
     <p id="notice" class="notice" role="status" hidden></p>
     <section id="controls" hidden class="controls" aria-label="Search and filters"><div class="search-row"><label class="search"><span class="sr-only">Search titles, authors or ISBNs</span><input id="search" type="search" placeholder="Search title, author or ISBN…"></label><button id="scan-button" type="button" aria-haspopup="dialog" hidden>Scan barcode</button><button id="filter-button" aria-expanded="false" aria-controls="filters">Filters</button><label><span class="sr-only">Layout</span><select id="layout"><option value="covers">Covers</option><option value="cards">Cards</option><option value="table">Table</option></select></label></div>

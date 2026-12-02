@@ -216,6 +216,12 @@ try
         await ProfileChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), SignIn, anonymous, clients[6]);
     Pass("profile edits stay private and avatar uploads, Gravatar and removal honor account boundaries");
     await using (var scope = factory.Services.CreateAsyncScope())
+        await CollectionProfileChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), SignIn, anonymous, clients[1]);
+    Pass("shared collection profile fields and pictures respect consent, friendship and public link revocation");
+    await using (var scope = factory.Services.CreateAsyncScope())
+        await CollectionPreviewChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), SignIn, anonymous, editionId, seed.GetProperty("editionId").GetGuid());
+    Pass("public share links provide crawler-ready preview cards and remove access when the shelf goes private");
+    await using (var scope = factory.Services.CreateAsyncScope())
         await MemberChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), SignIn, anonymous, clients, members, coverId);
     Pass("member directory permissions, owner deletion and preservation of shared catalog contributions");
     await using (var scope = factory.Services.CreateAsyncScope())
@@ -245,12 +251,23 @@ try
         using var signupClient = Client();
         var signupToken = await PasswordChecks.PrepareBrowserSignup(signupClient, mailbox);
         var profileSignups = new Dictionary<string, string>();
+        var collectionProfileCookies = new Dictionary<string, string>();
         foreach (var engine in new[] { "chromium", "firefox", "webkit" })
+        {
             profileSignups[engine] = await PasswordChecks.PrepareBrowserSignup(signupClient, mailbox, $"profile-{engine}@example.test");
+            var reader = new Member { DisplayName = "Collection profile reader" };
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
+            db.Members.Add(reader);
+            await db.SaveChangesAsync();
+            using var session = await SignIn(reader);
+            await Status(await session.PostAsJsonAsync("/api/collection", new CollectionCopy { EditionId = editionId }), HttpStatusCode.OK);
+            collectionProfileCookies[engine] = SessionCookie(session);
+        }
         var fixture = Path.Combine(checkout!.FullName, "work", "browser-fixture.json"); Directory.CreateDirectory(Path.GetDirectoryName(fixture)!);
         var importWorkbook = Convert.ToBase64String(SpreadsheetChecks.Workbook(["ISBN","Title","Author"], [metadata.Isbn,"",""],
             ["","Browser spreadsheet candidate","Fixture Author"], ["","Browser off-topic candidate","Fixture Author"]));
-        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, profileSignups, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook,
+        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, profileSignups, collectionProfileCookies, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook,
             sharingOwnerCookie = SessionCookie(clients[6]), sharingFriendCookie = SessionCookie(clients[7]), scannerCookie = SessionCookie(shoppingClient) }));
         Console.WriteLine("BROWSER_FIXTURE_READY");
         await Task.Delay(Timeout.Infinite);

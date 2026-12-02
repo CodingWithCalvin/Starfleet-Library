@@ -12,9 +12,61 @@ function displayAvatar(container, member) {
   if (url.origin !== location.origin) return;
   const image = new Image();
   image.alt = '';
+  image.referrerPolicy = 'origin';
   image.addEventListener('error', () => image.remove(), {once:true});
   image.src = url.href;
   container.append(image);
+}
+
+export function clearCollectionProfile() {
+  const heading = document.getElementById('page-heading');
+  if (!heading.classList.contains('has-collector')) return;
+  heading.classList.remove('has-collector');
+  for (const id of ['collection-avatar', 'collection-profile']) {
+    const element = document.getElementById(id);
+    element.hidden = true;
+    element.replaceChildren();
+  }
+  document.getElementById('page-description').textContent = '';
+}
+
+export function showCollectionProfile(profile, own = false) {
+  const heading = document.getElementById('page-heading');
+  const avatar = document.getElementById('collection-avatar');
+  const info = document.getElementById('collection-profile');
+  heading.classList.add('has-collector');
+  displayAvatar(avatar, profile);
+  avatar.hidden = false;
+  if (own) document.getElementById('page-description').textContent = profile.displayName;
+  info.replaceChildren();
+
+  const facts = document.createElement('dl');
+  for (const [label, value] of [['Location', profile.location], ['Favorite series', profile.favoriteSeries]]) {
+    if (!value) continue;
+    const pair = document.createElement('div');
+    const term = document.createElement('dt');
+    const description = document.createElement('dd');
+    term.textContent = label;
+    description.textContent = value;
+    pair.append(term, description);
+    facts.append(pair);
+  }
+  if (facts.childElementCount) info.append(facts);
+
+  if (profile.bio) {
+    const bio = document.createElement('p');
+    bio.textContent = profile.bio;
+    if (profile.bio.length > 90 || profile.bio.includes('\n')) {
+      const disclosure = document.createElement('details');
+      disclosure.innerHTML = '<summary><span class="bio-preview" aria-hidden="true"></span><span class="bio-more">Read full bio</span><span class="bio-less">Hide bio</span></summary>';
+      disclosure.querySelector('.bio-preview').textContent = profile.bio;
+      disclosure.append(bio);
+      info.append(disclosure);
+    } else {
+      info.append(bio);
+    }
+  }
+  info.hidden = !info.childElementCount;
 }
 
 export function accountMenu(signIn) {
@@ -79,13 +131,23 @@ export function showPreferences(content) {
 export function showProfile({content, member, profile, api, busy, modal, closeModal, message, saved, deleted, current}) {
   content.innerHTML = `<div class="profile-page">
     <section class="profile-card"><h2>Profile details</h2>
-      <p class="muted">Other members can see your display name. Your location, bio, and favorite series are private.</p>
+      <p class="muted">Your display name appears on your shared collection and catalog contributions.</p>
       <form id="profile-details" class="form-grid">
         <label>Display name<input name="displayName" autocomplete="nickname" maxlength="120" required></label>
         <label>Location<input name="location" maxlength="120"></label>
         <label class="full">Bio<textarea name="bio" rows="3" maxlength="1000"></textarea></label>
         <label>Favorite Star Trek series<input name="favoriteSeries" list="trek-series" maxlength="120"></label>
         <datalist id="trek-series"></datalist>
+        <fieldset class="collection-visibility full" aria-describedby="visibility-help">
+          <legend>Shared collection details</legend>
+          <p id="visibility-help">Choose what friends and public visitors can see when they have access to your collection. You can see all your details on your own collection.</p>
+          <div>
+            <label><input type="checkbox" value="avatar">Show profile picture</label>
+            <label><input type="checkbox" value="bio">Show bio</label>
+            <label><input type="checkbox" value="location">Show location</label>
+            <label><input type="checkbox" value="favoriteSeries">Show favorite series</label>
+          </div>
+        </fieldset>
         <div class="actions full"><button type="submit" class="primary">Save profile</button></div>
       </form>
     </section>
@@ -124,7 +186,17 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
   const picture = avatar.querySelector('.profile-avatar');
   for (const value of seriesNames) content.querySelector('datalist').append(new Option(value));
   for (const name of ['displayName','bio','location','favoriteSeries']) details.elements[name].value = profile[name] ?? '';
+  const visibilityInputs = [...details.querySelectorAll('.collection-visibility input')];
+  for (const input of visibilityInputs) input.checked = profile.collectionVisibility?.[input.value] === true;
   displayAvatar(picture, profile);
+  // A picture-sharing change and a picture upload can both replace the avatar URL.
+  const saveButtons = [details, avatar].map(form => form.querySelector('[type="submit"]'));
+  async function save(action) {
+    if (saveButtons.some(button => button.disabled)) return;
+    for (const button of saveButtons) button.disabled = true;
+    try { await busy(null, action); }
+    finally { for (const button of saveButtons) button.disabled = false; }
+  }
   function changed(values, text) {
     Object.assign(profile, values);
     saved(profile);
@@ -133,9 +205,10 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
   details.onsubmit = event => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(details));
-    busy(event.submitter, async () => {
+    values.collectionVisibility = Object.fromEntries(visibilityInputs.map(input => [input.value, input.checked]));
+    save(async () => {
       const updated = await api('/api/account/profile','PUT',values);
-      changed({displayName:updated.displayName}, 'Profile saved.');
+      changed(updated, 'Profile saved.');
     });
   };
   function selectSource() {
@@ -152,7 +225,7 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
     event.preventDefault();
     const source = avatar.elements.source.value;
     const file = avatar.elements.image.files[0];
-    busy(event.submitter, async () => {
+    save(async () => {
       if (source === 'upload' && file.size > 5 * 1024 * 1024) throw new Error('Choose an image no larger than 5 MB.');
       const result = source === 'gravatar' ? await api('/api/account/profile/gravatar','POST') :
         await api('/api/account/profile/avatar', source === 'upload' ? 'PUT' : 'DELETE', source === 'upload' ? file : undefined);

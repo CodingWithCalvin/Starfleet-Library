@@ -6,6 +6,10 @@ public sealed class MemberProfile
     public string Bio { get; set; } = "";
     public string Location { get; set; } = "";
     public string FavoriteSeries { get; set; } = "";
+    public bool ShareBio { get; set; }
+    public bool ShareLocation { get; set; }
+    public bool ShareFavoriteSeries { get; set; }
+    public bool ShareAvatar { get; set; }
     public string AvatarSource { get; set; } = "initials";
     public byte[]? AvatarJpeg { get; set; }
     public Guid? AvatarVersion { get; set; }

@@ -4,7 +4,7 @@ import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
 import {bookScanner} from './book-scanner.js';
 import {adminSections, showMembers} from './admin-members.js?v=reports';
-import {accountMenu, showProfile, showPreferences} from './profile.js';
+import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js';
 
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -148,6 +148,7 @@ async function navigate(view, push=true) {
   if(state.view) snapshotFilters();state.view=view;const generation=++state.generation;
   if(push) history.pushState(null,'','/?view='+view);
   state.shared=null;
+  clearCollectionProfile();
   hidePublicFriendship();
   const sharedRoute=view==='shared'?sharedCollectionRoute():null;
   document.body.dataset.view=view;$('#page-title').textContent=titles[view];$('#page-description').textContent=descriptions[view];
@@ -198,6 +199,7 @@ async function navigate(view, push=true) {
       state.shared=collection;
       $('#page-title').textContent=collection.displayName+'’s collection';
       $('#page-description').textContent=sharedRoute.type==='friend'?'Books owned by your friend.':'Public book collection.';
+      showCollectionProfile({...collection.profile, displayName:collection.displayName});
       $('#controls').hidden=false;
       if (sharedRoute.type !== 'friend') {
         void showPublicFriendship({
@@ -210,6 +212,11 @@ async function navigate(view, push=true) {
       }
     }
     if(['collection','wishlist','guide','import'].includes(view))await loadCollection();
+    if(view==='collection' && generation===state.generation && state.account?.member) {
+      const member = state.account.member;
+      showCollectionProfile(member, true);
+      void loadOwnCollectionProfile(member.id, generation);
+    }
     if(view==='catalog')await Promise.all([loadCatalog(),loadCollection()]);
     if(['reviews','submissions'].includes(view)){
       const [proposals, validation]=await Promise.all([api('/api/proposals?mine='+(view==='submissions')),view==='reviews'?api('/api/spreadsheet-imports/validation'):[]]);
@@ -221,6 +228,13 @@ async function navigate(view, push=true) {
     if(generation===state.generation)render();
   } catch(error){if(generation===state.generation){if(view==='shared'&&error.status===404){sharedUnavailable();return;}$('#content').innerHTML='<p class="empty">This view could not be loaded. Your saved library is unchanged.</p>';message(error.message);}}
 }
+async function loadOwnCollectionProfile(memberId, generation) {
+  let profile;
+  try { profile = await api('/api/account/profile'); }
+  catch { return; } // The account name and picture still identify this shelf.
+  if (generation === state.generation && state.account?.member?.id === memberId)
+    showCollectionProfile(profile, true);
+}
 function hidePublicFriendship() {
   const panel = $('#public-friendship');
   panel.hidden = true;
@@ -228,6 +242,7 @@ function hidePublicFriendship() {
 }
 function sharedUnavailable() {
   state.shared=null;
+  clearCollectionProfile();
   hidePublicFriendship();
   if ($('#dialog').open) closeModal();
   $('#controls').hidden=true;
@@ -245,6 +260,7 @@ async function refreshAccount() {
 }
 function applyAccount(account) {
   if(state.account?.member && state.account.member.id!==account.member?.id){
+    clearCollectionProfile();
     Object.assign(state,{copies:[], ownEditions:[], withdrawn:[], proposals:[], validation:[], shared:null, filters:{}, view:null});
   }
   state.account=account;
@@ -676,6 +692,8 @@ async function start() {
 
 async function loadPage() {
   memberMenu.close();
+  ++state.generation;
+  clearCollectionProfile();
   state.shared=null;
   hidePublicFriendship();
   $('#account-button').disabled = true;

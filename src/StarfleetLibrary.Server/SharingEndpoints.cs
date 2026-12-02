@@ -27,16 +27,15 @@ public static class SharingEndpoints
         routes.MapDelete("/relationships/{id:guid}", RemoveRelationship).RequireRateLimiting("write");
         routes.MapPut("/public", SetPublicSharing).RequireRateLimiting("write");
         routes.MapPut("/handle", SetPublicHandle).RequireRateLimiting("write");
-        routes.MapGet("/relationships/{id:guid}/collection", GetFriendCollection);
+        routes.MapGet("/relationships/{id:guid}/collection", (Guid id, HttpContext ctx, LibraryDatabase db, CancellationToken ct) =>
+            ReadCollection(FriendOwners(db, id, AccountAuthentication.UserId(ctx.User)), $"/api/sharing/relationships/{id}/collection", db, ct));
+        routes.MapGet("/relationships/{id:guid}/collection/avatar/{version:guid}", (Guid id, Guid version, HttpContext ctx, LibraryDatabase db, CancellationToken ct) =>
+            ReadAvatar(FriendOwners(db, id, AccountAuthentication.UserId(ctx.User)), version, db, ct)).WithMetadata(new FirstPartyImage());
         app.MapGet("/api/public/collections/{token}", (string token, LibraryDatabase db, CancellationToken ct) =>
-            ReadCollection(PublicOwners(db, null, token), db, ct));
+            ReadCollection(PublicOwners(db, null, token), $"/api/public/collections/{token}", db, ct));
+        app.MapGet("/api/public/collections/{token}/avatar/{version:guid}", (string token, Guid version, LibraryDatabase db, CancellationToken ct) =>
+            ReadAvatar(PublicOwners(db, null, token), version, db, ct)).WithMetadata(new FirstPartyImage());
         app.MapGet("/api/public/collections/by-handle/{handle}", GetCollectionByHandle);
-        app.MapMethods("/u/{handle}", [HttpMethods.Get, HttpMethods.Head], (string handle, HttpContext ctx, IWebHostEnvironment env) =>
-        {
-            if (NormalizeHandle(handle) is null) return Results.NotFound();
-            ctx.Response.Headers.CacheControl = "no-cache";
-            return Results.Stream(env.WebRootFileProvider.GetFileInfo("index.html").CreateReadStream(), "text/html; charset=utf-8");
-        });
     }
 
     private static async Task<SharingProfile> GetProfile(LibraryDatabase db, Guid member, CancellationToken ct)
@@ -61,7 +60,7 @@ public static class SharingEndpoints
         }
     }
 
-    private static string DisplayName(string name) =>
+    internal static string DisplayName(string name) =>
         string.IsNullOrWhiteSpace(name) || name.Contains('@') ? "Library member" : name;
 
     private static IQueryable<Friendship> Relationships(LibraryDatabase db, Guid member) =>
@@ -181,17 +180,13 @@ public static class SharingEndpoints
         return Results.Ok(new { publicToken = await profile.Select(x => x.PublicToken).SingleAsync(ct) });
     }
 
-    private static Task<IResult> GetFriendCollection(Guid id, HttpContext ctx, LibraryDatabase db, CancellationToken ct)
-    {
-        var member = AccountAuthentication.UserId(ctx.User);
-        var owner = from f in Relationships(db, member)
-                    join peer in db.Members on (f.FirstMemberId == member ? f.SecondMemberId : f.FirstMemberId) equals peer.Id
-                    where f.Id == id && f.Accepted && !peer.Suspended
-                    select peer;
-        return ReadCollection(owner, db, ct);
-    }
+    private static IQueryable<Member> FriendOwners(LibraryDatabase db, Guid id, Guid member) =>
+        from f in Relationships(db, member)
+        join peer in db.Members on (f.FirstMemberId == member ? f.SecondMemberId : f.FirstMemberId) equals peer.Id
+        where f.Id == id && f.Accepted && !peer.Suspended
+        select peer;
 
-    private static string? NormalizeHandle(string handle)
+    internal static string? NormalizeHandle(string handle)
     {
         if (handle.Length is < 3 or > 30 || handle[0] == '-' || handle[^1] == '-' || handle.Contains("--", StringComparison.Ordinal)
             || !handle.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')) return null;
@@ -217,7 +212,7 @@ public static class SharingEndpoints
         return Results.Ok(new { publicHandle = handle });
     }
 
-    private static IQueryable<Member> PublicOwners(LibraryDatabase db, string? handle, string? token)
+    internal static IQueryable<Member> PublicOwners(LibraryDatabase db, string? handle, string? token)
     {
         var profiles = db.SharingProfiles.Where(p => p.PublicToken != null);
         if (handle is not null && NormalizeHandle(handle) is { } name)
@@ -243,7 +238,7 @@ public static class SharingEndpoints
 
         // A handle can be claimed by another member. Bind the displayed collection and its follow-up actions to the same link.
         var owners = PublicOwners(db, null, token).Where(m => profiles.Any(p => p.MemberId == m.Id));
-        var collection = await ReadCollection(owners, db, ct);
+        var collection = await ReadCollection(owners, "/api/public/collections/" + token, db, ct);
         if (collection is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK })
             ctx.Response.Headers.ContentLocation = "/api/public/collections/" + token;
         return collection;
@@ -273,28 +268,60 @@ public static class SharingEndpoints
         public int CopyCount { get; init; }
     }
 
-    private static async Task<IResult> ReadCollection(IQueryable<Member> accessibleOwner, LibraryDatabase db, CancellationToken ct)
+    private static async Task<IResult> ReadAvatar(IQueryable<Member> accessibleOwner, Guid version, LibraryDatabase db, CancellationToken ct)
     {
-        var owner = await accessibleOwner.Select(m => new { m.Id, m.DisplayName }).SingleOrDefaultAsync(ct);
-        if (owner is null) return MissingCollection();
+        var jpeg = await (from member in accessibleOwner
+                          join p in db.MemberProfiles on member.Id equals p.MemberId
+                          where p.ShareAvatar && p.AvatarVersion == version
+                          select p.AvatarJpeg).SingleOrDefaultAsync(ct);
+        return jpeg is null ? Results.NotFound() : Results.Bytes(jpeg, "image/jpeg");
+    }
 
+    internal sealed class OwnedEdition
+    {
+        public required Definition Edition { get; init; }
+        public int CopyCount { get; init; }
+    }
+
+    internal static IQueryable<OwnedEdition> ShareableEditions(LibraryDatabase db, Guid ownerId)
+    {
         // Project only the owned, live edition counts from the existing copy JSON. Notes and reading data never leave the database.
         var owned = db.Database.IsSqlite()
             ? db.Database.SqlQuery<OwnedEditionCount>($"""
-                SELECT EditionId, COUNT(*) AS CopyCount FROM Copies WHERE MemberId = {owner.Id}
+                SELECT EditionId, COUNT(*) AS CopyCount FROM Copies WHERE MemberId = {ownerId}
                 AND json_extract(Data, '$.ownership') = {(int)OwnershipStatus.Owned} AND json_extract(Data, '$.deleted') = 0 GROUP BY EditionId
                 """)
             : db.Database.SqlQuery<OwnedEditionCount>($"""
-                SELECT EditionId, COUNT(*) AS CopyCount FROM Copies WHERE MemberId = {owner.Id}
+                SELECT EditionId, COUNT(*) AS CopyCount FROM Copies WHERE MemberId = {ownerId}
                 AND JSON_VALUE(Data, '$.ownership') = {((int)OwnershipStatus.Owned).ToString(System.Globalization.CultureInfo.InvariantCulture)}
                 AND JSON_VALUE(Data, '$.deleted') = 'false' GROUP BY EditionId
                 """);
-        var editions = await (from c in owned
-                              join d in db.Definitions on c.EditionId equals d.Id
-                              where d.Version > 0 && !d.Withdrawn && d.ApprovedMetadata != null && accessibleOwner.Any(m => m.Id == owner.Id)
-                              orderby d.Title, d.Id
-                              select new { d.Id, d.WorkId, d.ApprovedMetadata, c.CopyCount }).ToArrayAsync(ct);
-        return Results.Ok(new { displayName = DisplayName(owner.DisplayName), editions = editions.Select(e =>
+        return from c in owned
+               join d in db.Definitions.AsNoTracking() on c.EditionId equals d.Id
+               where d.Version > 0 && !d.Withdrawn && d.ApprovedMetadata != null
+               select new OwnedEdition { Edition = d, CopyCount = c.CopyCount };
+    }
+
+    private static async Task<IResult> ReadCollection(IQueryable<Member> accessibleOwner, string collectionPath, LibraryDatabase db, CancellationToken ct)
+    {
+        var ownerId = await accessibleOwner.Select(member => (Guid?)member.Id).SingleOrDefaultAsync(ct);
+        if (ownerId is null) return MissingCollection();
+        var editions = await ShareableEditions(db, ownerId.Value).OrderBy(x => x.Edition.Title).ThenBy(x => x.Edition.Id)
+            .Select(x => new { x.Edition.Id, x.Edition.WorkId, x.Edition.ApprovedMetadata, x.CopyCount }).ToArrayAsync(ct);
+        // Recheck access and project the member's current disclosure choices immediately before returning the shelf.
+        var owner = await (from m in accessibleOwner
+                           join p in db.MemberProfiles on m.Id equals p.MemberId into profiles
+                           from p in profiles.DefaultIfEmpty()
+                           where m.Id == ownerId.Value
+                           select new { m.DisplayName, Bio = p != null && p.ShareBio ? p.Bio : null,
+                               Location = p != null && p.ShareLocation ? p.Location : null,
+                               FavoriteSeries = p != null && p.ShareFavoriteSeries ? p.FavoriteSeries : null,
+                               AvatarVersion = p != null && p.ShareAvatar ? p.AvatarVersion : null }).SingleOrDefaultAsync(ct);
+        if (owner is null) return MissingCollection();
+        return Results.Ok(new { displayName = DisplayName(owner.DisplayName),
+            profile = new { owner.Bio, owner.Location, owner.FavoriteSeries,
+                avatarUrl = owner.AvatarVersion is Guid version ? $"{collectionPath}/avatar/{version:N}" : null },
+            editions = editions.Select(e =>
         {
             var m = JsonSerializer.Deserialize<EditionMetadata>(e.ApprovedMetadata!, CatalogService.Json)!;
             return new { e.Id, e.WorkId, count = e.CopyCount, metadata = new { m.Title, m.Authors, m.Isbn, m.Format, m.Kind,
