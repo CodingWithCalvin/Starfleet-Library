@@ -5,7 +5,6 @@ using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
-using SkiaSharp;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server.Data;
 
@@ -36,34 +35,9 @@ public sealed class CoverStorage
 
     public async Task<CoverAsset> SaveAsync(Stream input, Guid member, LibraryDatabase db, CancellationToken ct)
     {
-        using var bytes = new MemoryStream();
-        var buffer = new byte[65536];
-        int length;
-        while ((length = await input.ReadAsync(buffer, ct)) > 0)
-        {
-            if (bytes.Length + length > MaximumBytes) throw new CatalogException("Choose an image smaller than 5 MB.", 413);
-            bytes.Write(buffer, 0, length);
-        }
-        using var encoded = SKData.CreateCopy(bytes.ToArray());
-        using var codec = SKCodec.Create(encoded);
-        if (codec is null || codec.EncodedFormat is not (SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Png or SKEncodedImageFormat.Webp))
-            throw new CatalogException("Upload a JPEG, PNG or WebP cover image.");
-        if (codec.Info.Width < 20 || codec.Info.Height < 20 || (long)codec.Info.Width * codec.Info.Height > 16000000)
-            throw new CatalogException("Choose an image between 20 pixels and 16 megapixels.");
-        using var decoded = new SKBitmap(new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
-        if (codec.GetPixels(decoded.Info, decoded.GetPixels()) != SKCodecResult.Success)
-            throw new CatalogException("The image could not be decoded completely.");
-        var scale = Math.Min(1d, 1600d / Math.Max(decoded.Width, decoded.Height));
-        var width = Math.Max(1, (int)(decoded.Width * scale)); var height = Math.Max(1, (int)(decoded.Height * scale));
-        using var normalized = new SKBitmap(width, height);
-        using (var canvas = new SKCanvas(normalized))
-        {
-            canvas.Clear(SKColors.White);
-            canvas.DrawBitmap(decoded, new SKRect(0, 0, width, height));
-        }
-        // Re-encoding strips EXIF/location data and rejects active SVG/HTML payloads.
-        using var jpeg = normalized.Encode(SKEncodedImageFormat.Jpeg, 90);
-        var content = jpeg.ToArray(); var hash = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
+        var image = await UploadedImage.ReadAsync(input, 1600, square: false, ct);
+        var (content, width, height) = image;
+        var hash = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
         var asset = await db.CoverAssets.FindAsync([hash], ct);
         if (asset is null)
         {

@@ -1,0 +1,103 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using SkiaSharp;
+using StarfleetLibrary.Server.Data;
+
+namespace StarfleetLibrary.Server.Tests;
+
+internal sealed class GravatarFixture : HttpMessageHandler
+{
+    internal const string Missing = "missing-gravatar@example.test";
+    internal const string Unavailable = "unavailable-gravatar@example.test";
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var uri = request.RequestUri!;
+        var prefix = "https://gravatar.com/avatar/";
+        if (!uri.AbsoluteUri.StartsWith(prefix, StringComparison.Ordinal) || uri.Query != "?s=256&d=404&r=g" ||
+            uri.Segments[^1].Length != 64 || uri.Segments[^1].Any(c => !char.IsAsciiHexDigitLower(c)))
+            throw new InvalidOperationException("Unexpected Gravatar image request.");
+        if (uri.Segments[^1] == AccountAuthentication.Hash(Missing)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        if (uri.Segments[^1] == AccountAuthentication.Hash(Unavailable)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway));
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ProfileChecks.Image()) });
+    }
+}
+
+internal static class ProfileChecks
+{
+    private const string Path = "/api/account/profile";
+    internal static byte[] Image()
+    {
+        using var bitmap = new SKBitmap(512, 288);
+        using (var canvas = new SKCanvas(bitmap)) canvas.Clear(SKColors.DeepSkyBlue);
+        using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        return png.ToArray();
+    }
+
+    internal static async Task Run(LibraryDatabase db, Func<Member, Task<HttpClient>> signIn, HttpClient visitor, HttpClient anotherMember)
+    {
+        var member = new Member { DisplayName = "Profile test" };
+        var account = new PasswordAccount { MemberId = member.Id, Email = "  Missing-Gravatar@EXAMPLE.TEST ", PasswordHash = "fixture" };
+        db.Members.Add(member);
+        db.PasswordAccounts.Add(account);
+        await db.SaveChangesAsync();
+        using var client = await signIn(member);
+        Check((await visitor.GetAsync(Path)).StatusCode == HttpStatusCode.Unauthorized, "Profile was readable anonymously.");
+        var initial = await Read(await client.GetAsync(Path));
+        Check(initial.GetProperty("avatarUrl").ValueKind == JsonValueKind.Null && initial.GetProperty("avatarSource").GetString() == "initials",
+            "An existing account should start with initials.");
+        var input = new { displayName = "  Reader One ", bio = "First line\nSecond line", location = "San Francisco", favoriteSeries = "Deep Space Nine" };
+        var saved = await Read(await client.PutAsJsonAsync(Path, input));
+        Check(saved.GetProperty("displayName").GetString() == "Reader One" && saved.GetProperty("bio").GetString() == input.bio &&
+            saved.GetProperty("location").GetString() == input.location && saved.GetProperty("favoriteSeries").GetString() == input.favoriteSeries,
+            "Profile details were not persisted.");
+        var other = await Read(await anotherMember.GetAsync(Path));
+        Check(other.GetProperty("bio").GetString() == "", "A different member received private profile details.");
+        Check((await client.PutAsJsonAsync(Path, new { displayName = input.displayName, bio = new string('a', 1001) })).StatusCode == HttpStatusCode.BadRequest,
+            "An oversized bio was accepted.");
+        var upload = await Read(await client.PutAsync(Path + "/avatar", new ByteArrayContent(Image())));
+        var url = upload.GetProperty("avatarUrl").GetString()!;
+        Check(upload.GetProperty("avatarSource").GetString() == "upload" && url.StartsWith(Path + "/avatar?v=", StringComparison.Ordinal),
+            "Expected a versioned local avatar URL.");
+        using var image = await client.GetAsync(url);
+        var avatar = await image.Content.ReadAsByteArrayAsync();
+        using var bitmap = SKBitmap.Decode(avatar);
+        Check(image.Content.Headers.ContentType?.MediaType == "image/jpeg" && bitmap?.Width == 256 && bitmap.Height == 256,
+            "Uploaded photograph was not cropped and normalized to a thumbnail.");
+        Check((await visitor.GetAsync(url)).StatusCode == HttpStatusCode.Unauthorized && (await anotherMember.GetAsync(url)).StatusCode == HttpStatusCode.NotFound,
+            "Private avatar was readable through a different account.");
+        Check((await client.PutAsync(Path + "/avatar", new StringContent("<svg/>"))).StatusCode == HttpStatusCode.BadRequest, "Unsupported upload was accepted.");
+        Check((await client.PostAsync(Path + "/gravatar", null)).StatusCode == HttpStatusCode.NotFound,
+            "Missing Gravatar did not use the trimmed lowercase email identifier.");
+        account.Email = GravatarFixture.Unavailable;
+        await db.SaveChangesAsync();
+        Check((await client.PostAsync(Path + "/gravatar", null)).StatusCode == HttpStatusCode.BadGateway, "Gravatar failure was not surfaced.");
+        Check((await client.GetByteArrayAsync(url)).SequenceEqual(avatar), "An invalid image or failed Gravatar request erased the previous avatar.");
+        account.Email = "reader-with-gravatar@example.test";
+        await db.SaveChangesAsync();
+        var gravatar = await Read(await client.PostAsync(Path + "/gravatar", null));
+        var refreshedUrl = gravatar.GetProperty("avatarUrl").GetString();
+        var menu = (await Read(await client.GetAsync("/api/account"))).GetProperty("member");
+        Check(gravatar.GetProperty("avatarSource").GetString() == "gravatar" && refreshedUrl != url &&
+            menu.GetProperty("avatarUrl").GetString() == refreshedUrl && menu.GetProperty("displayName").GetString() == "Reader One",
+            "Updated name and Gravatar were missing from the account menu.");
+        var cleared = await Read(await client.DeleteAsync(Path + "/avatar"));
+        Check(cleared.GetProperty("avatarSource").GetString() == "initials" && cleared.GetProperty("avatarUrl").ValueKind == JsonValueKind.Null &&
+            (await client.GetAsync(refreshedUrl)).StatusCode == HttpStatusCode.NotFound, "Removing the avatar left image bytes accessible.");
+    }
+
+    private static async Task<JsonElement> Read(HttpResponseMessage response)
+    {
+        using (response)
+        {
+            if (response.StatusCode != HttpStatusCode.OK) throw new InvalidOperationException(await response.Content.ReadAsStringAsync());
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+    }
+
+    private static void Check(bool ok, string message)
+    {
+        if (!ok) throw new InvalidOperationException(message);
+    }
+}

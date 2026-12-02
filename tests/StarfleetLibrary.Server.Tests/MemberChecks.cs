@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server.Data;
@@ -27,6 +28,7 @@ internal static class MemberChecks
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlRawAsync("""
             ALTER TABLE Members DROP COLUMN IsHistoricalContributor;
+            DROP TABLE MemberProfiles;
             CREATE TABLE Imports (
                 Id TEXT PRIMARY KEY, MemberId TEXT NOT NULL REFERENCES Members(Id) ON DELETE RESTRICT,
                 Fingerprint TEXT NOT NULL, CatalogJson TEXT NOT NULL, CoversJson TEXT NOT NULL, CreatedAt INTEGER NOT NULL);
@@ -159,6 +161,59 @@ internal static class MemberChecks
         Check(await db.Reports.AnyAsync(r => r.Id == report.Id && r.ReporterId != reader.Id)
             && await db.Audit.AnyAsync(a => a.Action == "member.deleted" && a.SubjectId == reader.Id && a.ActorId == members[5].Id),
             "Deletion lost the moderation report or its owner audit record.");
+    }
+
+    public static async Task CheckSelfDeletion(LibraryDatabase db, Func<Member, Task<HttpClient>> signIn,
+        HttpClient visitor, Member collector)
+    {
+        var reader = new Member { DisplayName = "Departing author" };
+        var password = Guid.NewGuid().ToString("N");
+        var work = new Work { Title = "Star Trek retirement test title" };
+        var metadata = JsonSerializer.Serialize(new EditionMetadata { Title = work.Title, Authors = "Fixture" }, CatalogService.Json);
+        var edition = new Definition { WorkId = work.Id, Title = work.Title, Version = 1, ApprovedMetadata = metadata };
+        var proposal = new Proposal { EditionId = edition.Id, SubmitterId = reader.Id, State = ReviewState.Approved, Metadata = metadata };
+        db.Members.Add(reader);
+        db.PasswordAccounts.Add(new() { MemberId = reader.Id, Email = "self-deletion@example.test",
+            PasswordHash = new PasswordHasher<Member>().HashPassword(reader, password) });
+        db.Works.Add(work);
+        db.Definitions.Add(edition);
+        db.Proposals.Add(proposal);
+        foreach (var (member, ownership) in new[] { (reader, OwnershipStatus.Owned), (reader, OwnershipStatus.Wishlist), (collector, OwnershipStatus.Owned) })
+        {
+            var copy = new CollectionCopy { EditionId = edition.Id, Ownership = ownership, Notes = "Private fixture" };
+            db.Copies.Add(new() { MemberId = member.Id, Id = copy.Id, EditionId = edition.Id, Data = JsonSerializer.Serialize(copy, CatalogService.Json), Revision = 1 });
+        }
+        await db.SaveChangesAsync();
+        using var first = await signIn(reader);
+        using var second = await signIn(reader);
+        await Expect(first.PutAsJsonAsync("/api/account/profile", new { displayName = reader.DisplayName, bio = "Private biography" }), HttpStatusCode.OK);
+        await Expect(first.PutAsync("/api/account/profile/avatar", new ByteArrayContent(ProfileChecks.Image())), HttpStatusCode.OK);
+        await Expect(DeleteSelf(visitor, password, "DELETE"), HttpStatusCode.Unauthorized);
+        second.DefaultRequestHeaders.Remove("X-CSRF-Token");
+        await Expect(DeleteSelf(second, password, "DELETE"), HttpStatusCode.Forbidden);
+        await Expect(DeleteSelf(first, password, "wrong"), HttpStatusCode.BadRequest);
+        await Expect(DeleteSelf(first, "wrong", "DELETE"), HttpStatusCode.BadRequest);
+        Check(await db.Copies.CountAsync(c => c.MemberId == reader.Id) == 2, "A rejected deletion changed the member's library.");
+        Check(await db.PasswordAccounts.Where(a => a.MemberId == reader.Id).Select(a => a.FailedAttempts).SingleAsync() == 1,
+            "Incorrect deletion credentials did not count against the password attempt limit.");
+        await Expect(DeleteSelf(first, password, "DELETE"), HttpStatusCode.NoContent);
+        await Expect(first.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
+        await Expect(second.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
+        Check(!await db.Members.IgnoreQueryFilters().AnyAsync(m => m.Id == reader.Id)
+            && !await db.Copies.AnyAsync(c => c.MemberId == reader.Id)
+            && !await db.MemberProfiles.AnyAsync(p => p.MemberId == reader.Id)
+            && !await db.PasswordAccounts.AnyAsync(a => a.MemberId == reader.Id), "Self-deletion retained private data.");
+        Check(await db.Copies.AnyAsync(c => c.MemberId == collector.Id && c.EditionId == edition.Id), "Self-deletion removed another collector's copy.");
+        await Expect(visitor.GetAsync($"/api/catalog/{edition.Id}"), HttpStatusCode.OK);
+        var history = await visitor.GetFromJsonAsync<JsonElement>($"/api/catalog/{edition.Id}/history");
+        Check(history.EnumerateArray().Single().GetProperty("contributor").GetString() == "Deleted member",
+            "Self-deletion removed or failed to anonymize a catalog contribution.");
+    }
+
+    private static async Task<HttpResponseMessage> DeleteSelf(HttpClient client, string password, string confirmation)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, "/api/account") { Content = JsonContent.Create(new { password, confirmation }) };
+        return await client.SendAsync(request);
     }
 
     private static async Task CheckDirectory(LibraryDatabase db, HttpClient owner, HttpClient admin, HttpClient member, HttpClient visitor, Member reader)

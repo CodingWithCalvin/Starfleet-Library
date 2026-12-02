@@ -336,6 +336,46 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.ToTable("Members");
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.MemberProfile", b =>
+                {
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("AvatarJpeg")
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("AvatarSource")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<Guid?>("AvatarVersion")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Bio")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("FavoriteSeries")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("MemberId");
+
+                    b.ToTable("MemberProfiles");
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.PasswordAccount", b =>
                 {
                     b.Property<Guid>("MemberId")
@@ -674,6 +714,15 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .WithMany()
                         .HasForeignKey("MemberId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.MemberProfile", b =>
+                {
+                    b.HasOne("StarfleetLibrary.Server.Data.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

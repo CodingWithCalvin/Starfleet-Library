@@ -30,6 +30,7 @@ await using var factory = new WebApplicationFactory<CatalogService>().WithWebHos
     builder.ConfigureServices(services =>
     {
         services.AddSingleton<IAccountEmailSender>(mailbox);
+        services.AddHttpClient("gravatar").ConfigurePrimaryHttpMessageHandler(() => new GravatarFixture());
         services.AddHttpClient<ISBNLookup>().ConfigurePrimaryHttpMessageHandler(() => new ScannerIsbnHandler());
         services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(root, "keys")));
         if (browserTests)
@@ -212,8 +213,14 @@ try
     var loginFixture = await PasswordChecks.Run(Client, mailbox, clients[5], members[5].Id);
     Pass("email verification, password recovery, session revocation and existing owner enrollment");
     await using (var scope = factory.Services.CreateAsyncScope())
+        await ProfileChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), SignIn, anonymous, clients[6]);
+    Pass("profile edits stay private and avatar uploads, Gravatar and removal honor account boundaries");
+    await using (var scope = factory.Services.CreateAsyncScope())
         await MemberChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), SignIn, anonymous, clients, members, coverId);
     Pass("member directory permissions, owner deletion and preservation of shared catalog contributions");
+    await using (var scope = factory.Services.CreateAsyncScope())
+        await MemberChecks.CheckSelfDeletion(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), SignIn, anonymous, members[1]);
+    Pass("self-deletion confirms the current password, removes both shelves, revokes sessions and keeps shared books");
     await using (var scope = factory.Services.CreateAsyncScope())
         await MemberChecks.CheckArchivedImports(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), clients[5], archivedMembers);
     Pass("upgraded databases delete only the selected member's archived import and selections");
@@ -237,10 +244,13 @@ try
         await Status(await shoppingClient.PostAsJsonAsync("/api/collection", new CollectionCopy { EditionId = seed.GetProperty("editionId").GetGuid() }), HttpStatusCode.OK);
         using var signupClient = Client();
         var signupToken = await PasswordChecks.PrepareBrowserSignup(signupClient, mailbox);
+        var profileSignups = new Dictionary<string, string>();
+        foreach (var engine in new[] { "chromium", "firefox", "webkit" })
+            profileSignups[engine] = await PasswordChecks.PrepareBrowserSignup(signupClient, mailbox, $"profile-{engine}@example.test");
         var fixture = Path.Combine(checkout!.FullName, "work", "browser-fixture.json"); Directory.CreateDirectory(Path.GetDirectoryName(fixture)!);
         var importWorkbook = Convert.ToBase64String(SpreadsheetChecks.Workbook(["ISBN","Title","Author"], [metadata.Isbn,"",""],
             ["","Browser spreadsheet candidate","Fixture Author"], ["","Browser off-topic candidate","Fixture Author"]));
-        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook,
+        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, profileSignups, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook,
             sharingOwnerCookie = SessionCookie(clients[6]), sharingFriendCookie = SessionCookie(clients[7]), scannerCookie = SessionCookie(shoppingClient) }));
         Console.WriteLine("BROWSER_FIXTURE_READY");
         await Task.Delay(Timeout.Infinite);

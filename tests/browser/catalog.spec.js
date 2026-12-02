@@ -94,8 +94,10 @@ test('phone layout keeps filters collapsed and changes theme immediately',async(
   await expect(page.locator('.cover-tile').first()).toBeVisible();
   await expect(page.locator('#filters')).toBeHidden();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+  await page.getByRole('banner').getByRole('button',{name:'Preferences'}).click();
   await page.getByLabel('Appearance').selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+  await page.goBack();
   await page.getByRole('button',{name:'Filters',exact:true}).click();
   await expect(page.getByRole('combobox',{name:'Format',exact:true})).toBeVisible();
   const colors=await page.getByRole('combobox',{name:'Format',exact:true}).evaluate(el=>({text:getComputedStyle(el).color,background:getComputedStyle(el).backgroundColor}));

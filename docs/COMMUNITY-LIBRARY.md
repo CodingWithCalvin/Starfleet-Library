@@ -12,7 +12,13 @@ Starfleet Library is a web app for managing Star Trek books and comics on your p
 
 Choose **Create an account** and enter an email address. Open the verification email to choose a password. To recover your account, choose **Sign in → Forgot password?** and enter your library email. The reset link works once and expires after 30 minutes. Saving the new password signs you out on every device. Sign in again with the new password to open your library.
 
-Each copy in your library references a catalog edition. Add an edition more than once to track duplicate copies, and add each format you own separately. Your ownership, reading progress, rating and notes belong to each copy. **Your account → Export my library** downloads your account data.
+Open your name in the upper-right corner and choose **Profile** to edit your display name, bio, location and favorite Star Trek series. Your display name appears on your shared collection and catalog contributions. Your bio, location and favorite series are private. Choose initials, upload a profile picture, or import your Gravatar using your account email. Choosing Gravatar sends a hash of your email to Gravatar to retrieve the image.
+
+The appearance setting in **Profile** lets you choose System, Light or Dark for this browser. **Sign Out** is in the menu under your name.
+
+Each copy in your library references a catalog edition. Add an edition more than once to track duplicate copies, and add each format you own separately. Your ownership, reading progress, rating and notes belong to each copy. **Profile → Export my library** downloads your library data.
+
+To permanently close your account, open the danger section at the bottom of **Profile**, enter your current password and type `DELETE`. Deletion signs you out on every device and removes your profile, collection, wishlist and sharing links. Book definitions you contributed remain in the shared catalog, with their history attributed to “Deleted member.” Other readers keep their copies.
 
 ## Catalog submissions and corrections
 

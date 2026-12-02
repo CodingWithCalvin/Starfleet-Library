@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using StarfleetLibrary.Server.Data;
@@ -39,6 +40,7 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
 {
     public sealed record EmailRequest(string? Email);
     public sealed record LoginRequest(string? Email, string? Password);
+    public sealed record DeleteAccountRequest(string? Password, string? Confirmation);
     public sealed record ConfirmRequest(string? Token, string? Password, string? DisplayName);
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private static IResult InvalidLink() => Results.BadRequest(new { error = "This link is invalid or expired. Request a new email." });
@@ -50,10 +52,13 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
             var id = AccountAuthentication.UserId(context.User);
             var member = id == Guid.Empty ? null : await db.Members.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
             var account = member is null ? null : await db.PasswordAccounts.AsNoTracking().SingleOrDefaultAsync(x => x.MemberId == id);
+            var avatar = member is null ? null : await db.MemberProfiles.Where(p => p.MemberId == id)
+                .Select(p => new { p.AvatarSource, p.AvatarVersion }).SingleOrDefaultAsync();
             return Results.Ok(new
             {
                 member = member is null ? null : new { member.Id, member.DisplayName, isAdmin = member.IsAdmin || member.IsOwner,
-                    member.IsOwner, email = account?.Email, hasPassword = account?.PasswordHash is not null },
+                    member.IsOwner, email = account?.Email, hasPassword = account?.PasswordHash is not null,
+                    avatarSource = avatar?.AvatarSource ?? "initials", avatarUrl = ProfileEndpoints.AvatarUrl(avatar?.AvatarVersion) },
                 csrf = csrf.GetAndStoreTokens(context).RequestToken
             });
         });
@@ -71,6 +76,8 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
             service.Confirm(r, true, ctx));
         routes.MapPost("/login", (LoginRequest r, HttpContext ctx, PasswordAccounts service) =>
             service.Login(r, ctx));
+        app.MapDelete("/api/account", ([FromBody] DeleteAccountRequest request, HttpContext context, PasswordAccounts service) =>
+            service.DeleteAccount(request, context)).RequireAuthorization().RequireRateLimiting("password");
     }
 
     private async Task<IResult> RequestEmail(EmailRequest request, string purpose, HttpContext context)
@@ -141,12 +148,18 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
         var result = await (from account in db.PasswordAccounts.AsNoTracking()
                             join member in db.Members.AsNoTracking() on account.MemberId equals member.Id
                             where account.Email == email select new { Account = account, Member = member }).SingleOrDefaultAsync();
-        var hash = result?.Account.PasswordHash;
-        var verified = hasher.VerifyHashedPassword(result?.Member ?? new Member(), hash ?? dummy.Hash, request.Password);
-        if (result is null || hash is null || result.Member.Suspended || result.Account.RetryAfter > Now)
-            return LoginFailed();
+        if (!await VerifyPassword(result?.Member, result?.Account, request.Password) || result is null) return LoginFailed();
+        await SignIn(context, result.Member);
+        return Results.NoContent();
+    }
 
-        var credential = db.PasswordAccounts.Where(x => x.MemberId == result.Member.Id && x.PasswordHash == hash);
+    private async Task<bool> VerifyPassword(Member? member, PasswordAccount? account, string password)
+    {
+        var hash = account?.PasswordHash;
+        var verified = hasher.VerifyHashedPassword(member ?? new Member(), hash ?? dummy.Hash, password);
+        if (member is null || member.Suspended || account is null || hash is null || account.RetryAfter > Now) return false;
+
+        var credential = db.PasswordAccounts.Where(x => x.MemberId == member.Id && x.PasswordHash == hash);
         if (verified == PasswordVerificationResult.Failed)
         {
             var now = Now;
@@ -154,14 +167,40 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
             await credential.Where(x => x.RetryAfter <= now).ExecuteUpdateAsync(update => update
                 .SetProperty(x => x.RetryAfter, x => x.FailedAttempts >= 9 ? retryAfter : 0)
                 .SetProperty(x => x.FailedAttempts, x => x.FailedAttempts >= 9 ? 0 : x.FailedAttempts + 1));
-            return LoginFailed();
+            return false;
         }
 
-        var updatedHash = verified == PasswordVerificationResult.SuccessRehashNeeded ? hasher.HashPassword(result.Member, request.Password) : hash;
+        var updatedHash = verified == PasswordVerificationResult.SuccessRehashNeeded ? hasher.HashPassword(member, password) : hash;
         var matched = await credential.Where(x => x.RetryAfter <= Now).ExecuteUpdateAsync(update => update
             .SetProperty(x => x.FailedAttempts, 0).SetProperty(x => x.RetryAfter, 0L).SetProperty(x => x.PasswordHash, updatedHash));
-        if (matched != 1) return LoginFailed();
-        await SignIn(context, result.Member);
+        return matched == 1;
+    }
+
+    private async Task<IResult> DeleteAccount(DeleteAccountRequest request, HttpContext context)
+    {
+        if (request.Confirmation != "DELETE")
+            return Results.BadRequest(new { error = "Type DELETE to confirm account deletion." });
+        if (request.Password is not { Length: > 0 and <= 128 })
+            return Results.BadRequest(new { error = "Enter your current password." });
+
+        var ct = context.RequestAborted;
+        var id = AccountAuthentication.UserId(context.User);
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var member = await db.Members.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (member is null) return Results.Unauthorized();
+        var account = await db.PasswordAccounts.AsNoTracking().SingleOrDefaultAsync(x => x.MemberId == id, ct);
+        if (account?.PasswordHash is null)
+            return Results.BadRequest(new { error = "Set up your password in Profile before deleting your account." });
+        if (!await VerifyPassword(member, account, request.Password))
+        {
+            await transaction.CommitAsync(ct);
+            return Results.BadRequest(new { error = "Unable to confirm your current password. Check it or try again later." });
+        }
+        await AccountRemoval.DeleteAsync(db, member, account.Email, ct);
+        db.Audit.Add(new() { ActorId = id, SubjectId = id, Action = "member.self-deleted", Reason = "Account deleted by its member." });
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        await context.SignOutAsync(AccountAuthentication.Cookie);
         return Results.NoContent();
     }
 

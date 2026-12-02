@@ -34,12 +34,24 @@
     })();
   </script>
   <link rel="manifest" href="/site.webmanifest"><link rel="apple-touch-icon" href="/email/starfleet-library.png">
-  <link rel="icon" href="/shared/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css?v=reports">
-  <script type="module" src="/app.js?v=reports"></script>
+  <link rel="icon" href="/shared/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css?v=profile">
+  <script type="module" src="/app.js?v=profile"></script>
 </head>
 <body>
   <a href="#main" class="skip">Skip to library</a>
-  <header class="masthead"><a class="brand" href="/"><img src="/shared/logo.svg" alt=""><span>STARFLEET <b>LIBRARY</b></span></a><div class="header-actions"><label class="theme-label"><span class="sr-only">Appearance</span><select id="theme"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label><button id="account-button" disabled>Sign in</button></div></header>
+  <header class="masthead">
+    <a class="brand" href="/"><img src="/shared/logo.svg" alt=""><span>STARFLEET <b>LIBRARY</b></span></a>
+    <div class="header-actions">
+      <button id="guest-preferences" data-go="profile" hidden>Preferences</button>
+      <div class="account-dropdown">
+        <button id="account-button" type="button" disabled>Sign in</button>
+        <div id="account-menu" role="menu" aria-labelledby="account-button" hidden>
+          <button role="menuitem" tabindex="-1" data-go="profile">Profile</button>
+          <button role="menuitem" tabindex="-1" data-action="signout">Sign out</button>
+        </div>
+      </div>
+    </div>
+  </header>
   <div class="app-shell"><nav aria-label="Library"><p class="nav-label">YOUR LIBRARY</p><button data-view="collection">Collection</button><button data-view="wishlist">Wishlist</button><button data-view="guide">Buying guide</button><button data-view="import">Import collection</button><p class="nav-label">COMMUNITY</p><button data-view="friends">Friends</button><button data-view="catalog">Book catalog</button><button data-view="reviews">Review submissions</button><button data-view="submissions">My submissions</button><button data-view="admin" id="admin-nav" hidden>Administration</button></nav>
   <main id="main" tabindex="-1"><div id="page-heading"><div><p class="eyebrow">A SHARED UNIVERSE. YOUR OWN LIBRARY.</p><h1 id="page-title">Book catalog</h1><p id="page-description"></p></div><button id="submit-book" class="primary">Submit a book</button></div>
     <div id="public-friendship" aria-live="polite" hidden></div>
@@ -49,6 +61,10 @@
     <div class="result-bar"><span id="result-count" role="status"></span><button id="share-collection" data-go="friends" hidden>Share collection</button><button id="print" hidden>Print this list</button></div>
     <section id="content" aria-label="Library results"><p class="empty">Loading the catalog…</p></section>
   </main></div>
+  <section id="appearance-settings" class="profile-card" hidden>
+    <h2>Appearance</h2>
+    <label>Theme<select id="theme" aria-label="Appearance"><option value="system">System theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  </section>
   <dialog id="dialog" aria-labelledby="dialog-title"><div class="dialog-header"><h2 id="dialog-title"></h2><button id="close-dialog" aria-label="Close and return to the list">✕</button></div><div id="dialog-content"></div><p id="dialog-error" class="error" role="alert" hidden></p></dialog>
   <dialog id="book-scanner" aria-labelledby="scan-heading">
     <div class="dialog-header"><h2 id="scan-heading" tabindex="-1">Scan barcode</h2><button id="scan-close" type="button" aria-label="Close scanner">✕</button></div>

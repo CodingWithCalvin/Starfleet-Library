@@ -6,6 +6,7 @@ namespace StarfleetLibrary.Server.Data;
 public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) : DbContext(options)
 {
     public DbSet<Member> Members => Set<Member>();
+    public DbSet<MemberProfile> MemberProfiles => Set<MemberProfile>();
     public DbSet<PasswordAccount> PasswordAccounts => Set<PasswordAccount>();
     public DbSet<EmailTicket> EmailTickets => Set<EmailTicket>();
     public DbSet<ExternalIdentity> Identities => Set<ExternalIdentity>();
@@ -30,6 +31,13 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<Member>().Property(x => x.DisplayName).HasMaxLength(120);
         // Anonymous attribution for completed catalog work is never a sign-in or a directory entry.
         model.Entity<Member>().HasQueryFilter(x => !x.IsHistoricalContributor);
+        model.Entity<MemberProfile>().HasKey(x => x.MemberId);
+        model.Entity<MemberProfile>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
+        model.Entity<MemberProfile>().Property(x => x.Bio).HasMaxLength(1000);
+        model.Entity<MemberProfile>().Property(x => x.Location).HasMaxLength(120);
+        model.Entity<MemberProfile>().Property(x => x.FavoriteSeries).HasMaxLength(120);
+        model.Entity<MemberProfile>().Property(x => x.AvatarSource).HasMaxLength(10);
+        model.Entity<MemberProfile>().Property(x => x.Revision).IsConcurrencyToken();
         model.Entity<SharingProfile>().HasKey(x => x.MemberId);
         model.Entity<SharingProfile>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<SharingProfile>().Property(x => x.FriendCode).HasMaxLength(20);
