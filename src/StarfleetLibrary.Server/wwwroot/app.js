@@ -555,13 +555,7 @@ async function renderAdmin() {
   document.querySelectorAll('.bootstrap-approve').forEach(button=>button.onclick=()=>decisionForm('Approve initial definition','Record your verification of this edition and its official Star Trek licensing evidence. This is an audited exception for the initial catalog only.',async reason=>{await api('/api/bootstrap/approve/'+button.dataset.bootstrapId,'POST',{reason});closeModal();await renderAdmin();}));
   if($('#close-bootstrap'))$('#close-bootstrap').onclick=()=>decisionForm('Permanently close initial import','After closing, administrators cannot approve further initial definitions. This cannot be reopened.',async()=>{await api('/api/bootstrap/'+overview.bootstrap.id+'/close','POST');closeModal();await renderAdmin();});
 }
-function appearance() {
-  const preference=$('#theme').value;document.documentElement.dataset.theme=preference==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):preference;
-  try{localStorage.setItem('starfleet.appearance',preference);}catch{}
-}
 async function start() {
-  try{$('#theme').value=localStorage.getItem('starfleet.appearance')||'system';}catch{} appearance();
-  $('#theme').onchange=appearance;matchMedia('(prefers-color-scheme: dark)').addEventListener('change',appearance);
   $('#close-dialog').onclick=closeModal;$('#account-button').onclick=()=>state.account.member?navigate('account'):accountAction('signin');
   $('#dialog').addEventListener('close',()=>{if(!$('#dialog').open){clearDialog();scanner.takeSignInCode();}});
   $('#scan-button').onclick=scanner.open;
