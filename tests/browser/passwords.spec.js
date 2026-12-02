@@ -50,6 +50,7 @@ test('following the email verification link sets the password and restores the w
   await expect(dialog).not.toBeVisible();
   await expect(page.locator('#page-title')).toHaveText('Wishlist');
   await page.getByRole('button', {name: 'Browser member'}).click();
+  await page.getByRole('menuitem', {name:'Profile'}).click();
   await expect(page.locator('#content')).toContainText('browser-verification@example.test');
 });
 

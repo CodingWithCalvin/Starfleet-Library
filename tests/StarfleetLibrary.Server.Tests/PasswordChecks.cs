@@ -102,9 +102,8 @@ internal static class PasswordChecks
         return (email, newPassword);
     }
 
-    public static async Task<string> PrepareBrowserSignup(HttpClient client, TestMailbox mailbox)
+    public static async Task<string> PrepareBrowserSignup(HttpClient client, TestMailbox mailbox, string email = "browser-verification@example.test")
     {
-        const string email = "browser-verification@example.test";
         await Refresh(client);
         await Expected(client.PostAsJsonAsync("/api/account/register", new { email }), HttpStatusCode.Accepted);
         return mailbox.TakeToken(email, "verify");

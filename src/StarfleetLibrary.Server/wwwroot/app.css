@@ -75,3 +75,39 @@ body[data-view=members] .result-bar,body[data-view=reports] .result-bar{display:
 #member-access .check input{width:auto}
 #member-delete strong{overflow-wrap:anywhere}
 @media(max-width:600px){#member-results th,#member-results td{padding:8px}#member-results .manage-member{padding:6px 8px}}
+
+.account-dropdown{position:relative;min-width:0}
+#account-button[aria-haspopup]{max-width:min(42vw,260px);gap:9px}
+.member-name{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu-chevron{width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin:-3px 2px 0;flex:none}
+#account-button[aria-expanded=true] .menu-chevron{transform:rotate(225deg);margin:3px 2px 0}
+#account-menu{position:absolute;z-index:10;right:0;top:calc(100% + 6px);min-width:160px;padding:5px;background:var(--surface);border:1px solid var(--line);border-radius:9px;box-shadow:var(--shadow)}
+#account-menu button{display:flex;width:100%;justify-content:flex-start;border:0;border-radius:4px}
+.avatar{width:28px;height:28px;flex:none;position:relative;overflow:hidden;display:inline-grid;place-items:center;border-radius:50%;background:var(--button);color:var(--on-button);font-weight:700;font-size:12px;letter-spacing:.03em}
+.avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+body[data-view=profile] .result-bar{display:none}
+.profile-page{display:grid;gap:16px;max-width:780px}
+.profile-card{width:100%;max-width:780px;padding:22px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.profile-card h2{margin:0 0 16px;font-size:20px}
+.profile-card .actions{margin:0;flex-wrap:wrap}
+.profile-card label{min-width:0}
+#appearance-settings label{max-width:220px}
+.avatar-options{display:flex;gap:18px;align-items:center}
+.profile-avatar{width:64px;height:64px;font-size:22px}
+.avatar-options fieldset{min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0;padding:0;border:0}
+.avatar-options legend{font-size:13px;font-weight:600;margin-bottom:6px}
+.avatar-options label{display:inline-flex;flex-direction:row;align-items:center;gap:6px}
+.avatar-options input{margin:0;accent-color:var(--accent)}
+#profile-avatar .actions,#avatar-upload,#avatar-gravatar{margin:16px 0 0}
+#avatar-upload small{color:var(--muted)}
+#avatar-upload input{max-width:100%}
+.delete-account{border-color:var(--danger)}
+.delete-account h2{color:var(--danger)}
+.delete-account p{max-width:60ch}
+.delete-account .danger,#confirm-account-deletion .danger{background:#ac232c;border-color:#ac232c;color:white}
+.delete-account .danger:hover,#confirm-account-deletion .danger:hover{background:#8b1720;border-color:#8b1720}
+@media(max-width:500px){
+  #account-button[aria-haspopup]{gap:6px;max-width:43vw}
+  #guest-preferences{padding:8px;font-size:12px}
+  .profile-card{padding:16px}
+}

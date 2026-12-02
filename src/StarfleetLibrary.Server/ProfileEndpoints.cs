@@ -1,0 +1,122 @@
+using System.Net;
+using Microsoft.EntityFrameworkCore;
+using StarfleetLibrary.Server.Data;
+
+namespace StarfleetLibrary.Server;
+
+public static class ProfileEndpoints
+{
+    private const string Path = "/api/account/profile";
+    public sealed record EditProfile(string? DisplayName, string? Bio, string? Location, string? FavoriteSeries);
+
+    public static void Map(WebApplication app)
+    {
+        var routes = app.MapGroup(Path).RequireAuthorization();
+        routes.MapGet("", (HttpContext context, LibraryDatabase db, CancellationToken ct) =>
+            ReadProfile(db, AccountAuthentication.UserId(context.User), ct));
+        routes.MapPut("", Update).RequireRateLimiting("write");
+        routes.MapGet("/avatar", ReadAvatar);
+        routes.MapPut("/avatar", UploadAvatar).RequireRateLimiting("write");
+        routes.MapPost("/gravatar", UseGravatar).RequireRateLimiting("write");
+        routes.MapDelete("/avatar", (HttpContext context, LibraryDatabase db, CancellationToken ct) =>
+            SaveAvatar(db, AccountAuthentication.UserId(context.User), "initials", null, ct)).RequireRateLimiting("write");
+    }
+
+    internal static string? AvatarUrl(Guid? version) => version.HasValue ? $"{Path}/avatar?v={version:N}" : null;
+
+    private static async Task<IResult> ReadProfile(LibraryDatabase db, Guid id, CancellationToken ct)
+    {
+        var row = await (from member in db.Members
+                         join details in db.MemberProfiles on member.Id equals details.MemberId into profiles
+                         from profile in profiles.DefaultIfEmpty()
+                         where member.Id == id
+                         select new { member.DisplayName, profile.Bio, profile.Location, profile.FavoriteSeries,
+                             profile.AvatarSource, profile.AvatarVersion }).SingleAsync(ct);
+        return Results.Ok(new { row.DisplayName, bio = row.Bio ?? "", location = row.Location ?? "",
+            favoriteSeries = row.FavoriteSeries ?? "", avatarSource = row.AvatarSource ?? "initials", avatarUrl = AvatarUrl(row.AvatarVersion) });
+    }
+
+    private static async Task<MemberProfile> GetOrCreate(LibraryDatabase db, Guid id, CancellationToken ct)
+    {
+        var profile = await db.MemberProfiles.FindAsync([id], ct);
+        return profile ?? db.MemberProfiles.Add(new MemberProfile { MemberId = id }).Entity;
+    }
+
+    private static async Task<IResult> Update(EditProfile input, HttpContext context, LibraryDatabase db, CancellationToken ct)
+    {
+        var name = input.DisplayName?.Trim();
+        var bio = input.Bio?.Trim() ?? "";
+        var location = input.Location?.Trim() ?? "";
+        var series = input.FavoriteSeries?.Trim() ?? "";
+        if (name is not { Length: > 0 and <= 120 } || name.Any(char.IsControl))
+            return Results.BadRequest(new { error = "Enter a display name of 1 to 120 characters." });
+        if (bio.Length > 1000 || bio.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
+            return Results.BadRequest(new { error = "Enter a bio of up to 1,000 characters." });
+        if (location.Length > 120 || location.Any(char.IsControl) || series.Length > 120 || series.Any(char.IsControl))
+            return Results.BadRequest(new { error = "Location and favorite series can each be up to 120 characters on one line." });
+        var id = AccountAuthentication.UserId(context.User);
+        var member = await db.Members.SingleAsync(x => x.Id == id, ct);
+        var profile = await GetOrCreate(db, id, ct);
+        member.DisplayName = name;
+        profile.Bio = bio;
+        profile.Location = location;
+        profile.FavoriteSeries = series;
+        profile.Revision = Guid.NewGuid();
+        await db.SaveChangesAsync(ct);
+        return await ReadProfile(db, id, ct);
+    }
+
+    private static async Task<IResult> ReadAvatar(Guid? v, HttpContext context, LibraryDatabase db, CancellationToken ct)
+    {
+        var memberId = AccountAuthentication.UserId(context.User);
+        context.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+        context.Response.Headers.CacheControl = "private, no-store";
+        var bytes = await db.MemberProfiles.Where(p => p.MemberId == memberId && (!v.HasValue || p.AvatarVersion == v))
+            .Select(p => p.AvatarJpeg).SingleOrDefaultAsync(ct);
+        return bytes is null ? Results.NotFound() : Results.Bytes(bytes, "image/jpeg");
+    }
+
+    private static async Task<IResult> UploadAvatar(HttpContext context, LibraryDatabase db, CancellationToken ct)
+    {
+        var image = await UploadedImage.ReadAsync(context.Request.Body, 256, square: true, ct);
+        return await SaveAvatar(db, AccountAuthentication.UserId(context.User), "upload", image.Jpeg, ct);
+    }
+
+    private static async Task<IResult> UseGravatar(HttpContext context, LibraryDatabase db, IHttpClientFactory clients, CancellationToken ct)
+    {
+        var id = AccountAuthentication.UserId(context.User);
+        var email = await db.PasswordAccounts.Where(p => p.MemberId == id && p.PasswordHash != null).Select(p => p.Email).SingleOrDefaultAsync(ct);
+        if (email is null) return Results.BadRequest(new { error = "Set up a verified account email to use Gravatar." });
+        var hash = AccountAuthentication.Hash(email.Trim().ToLowerInvariant());
+        using var client = clients.CreateClient("gravatar");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        byte[] jpeg;
+        try
+        {
+            using var response = await client.GetAsync($"https://gravatar.com/avatar/{hash}?s=256&d=404&r=g", HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                return Results.NotFound(new { error = "Gravatar has no matching image for your account email." });
+            response.EnsureSuccessStatusCode();
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
+            jpeg = (await UploadedImage.ReadAsync(stream, 256, square: true, timeout.Token, allowGif: true)).Jpeg;
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or CatalogException ||
+                                      error is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return Results.Json(new { error = "Gravatar could not supply an image. Please try again later." }, statusCode: 502);
+        }
+        return await SaveAvatar(db, id, "gravatar", jpeg, ct);
+    }
+
+    private static async Task<IResult> SaveAvatar(LibraryDatabase db, Guid id, string source, byte[]? image, CancellationToken ct)
+    {
+        var profile = await GetOrCreate(db, id, ct);
+        profile.AvatarSource = source;
+        profile.AvatarJpeg = image;
+        profile.AvatarVersion = image is null ? null : Guid.NewGuid();
+        profile.Revision = Guid.NewGuid();
+        await db.SaveChangesAsync(ct);
+        return await ReadProfile(db, id, ct);
+    }
+}

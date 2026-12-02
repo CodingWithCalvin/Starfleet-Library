@@ -23,6 +23,8 @@ builder.Services.AddSingleton<CoverStorage>();
 builder.Services.AddHttpClient<StarfleetLibrary.Core.ISBNLookup>();
 builder.Services.AddHttpClient("coverLookup", client => client.Timeout = TimeSpan.FromSeconds(20))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient("gravatar").RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 AccountAuthentication.Configure(builder);
 var protection = builder.Services.AddDataProtection().SetApplicationName("StarfleetLibrary.Server");
 if (builder.Environment.IsProduction())
@@ -99,6 +101,7 @@ app.Use(async (context, next) =>
 });
 app.UseDefaultFiles(); app.UseStaticFiles();
 AccountAuthentication.Map(app);
+ProfileEndpoints.Map(app);
 CatalogEndpoints.Map(app);
 CoverStorage.Map(app);
 ModerationEndpoints.Map(app);
