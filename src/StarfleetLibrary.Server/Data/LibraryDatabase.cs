@@ -28,6 +28,8 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<Member>().Property(x => x.DisplayName).HasMaxLength(120);
+        // Anonymous attribution for completed catalog work is never a sign-in or a directory entry.
+        model.Entity<Member>().HasQueryFilter(x => !x.IsHistoricalContributor);
         model.Entity<SharingProfile>().HasKey(x => x.MemberId);
         model.Entity<SharingProfile>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<SharingProfile>().Property(x => x.FriendCode).HasMaxLength(20);
@@ -111,6 +113,7 @@ public sealed class Member
     public bool IsAdmin { get; set; }
     public bool IsOwner { get; set; }
     public bool Suspended { get; set; }
+    public bool IsHistoricalContributor { get; set; }
     public int SecurityVersion { get; set; }
     public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 }

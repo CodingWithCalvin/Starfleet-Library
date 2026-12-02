@@ -1,5 +1,6 @@
 using System.Data;
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server.Data;
@@ -13,7 +14,7 @@ public static class ModerationEndpoints
         app.MapGet("/api/catalog/{id:guid}/history", async (Guid id, LibraryDatabase db) =>
         {
             if (!await db.Definitions.AnyAsync(x => x.Id == id && x.Version > 0 && !x.Withdrawn)) return Results.NotFound();
-            var rows = await (from p in db.Proposals.AsNoTracking() join member in db.Members on p.SubmitterId equals member.Id
+            var rows = await (from p in db.Proposals.AsNoTracking() join member in db.Members.IgnoreQueryFilters() on p.SubmitterId equals member.Id
                 where p.EditionId == id && p.State == ReviewState.Approved orderby p.BaseVersion descending
                 select new { p.Id, p.BaseVersion, p.Metadata, p.SubmittedAt, member.DisplayName, p.BootstrapImportId }).ToArrayAsync();
             return Results.Ok(rows.Select(p => new { p.Id, version = p.BaseVersion + 1, metadata = JsonSerializer.Deserialize<EditionMetadata>(p.Metadata, CatalogService.Json),
@@ -92,15 +93,8 @@ public static class ModerationEndpoints
             proposal.State = ReviewState.Rejected; Audit(db, context, id, "proposal.rejected", request.Reason);
             await db.SaveChangesAsync(); await transaction.CommitAsync(); return Results.NoContent();
         });
-        admin.MapGet("/members", async (string? q, HttpContext context, LibraryDatabase db) =>
-        {
-            if (!await Owner(context, db)) return Results.Forbid();
-            var query = db.Members.AsNoTracking(); var search = q?.Trim() ?? "";
-            if (search.Length > 120) return Results.BadRequest();
-            if (search.Length > 0) query = query.Where(x => x.DisplayName.Contains(search));
-            return Results.Ok(await query.OrderBy(x => x.DisplayName).ThenBy(x => x.Id).Take(100)
-                .Select(x => new { x.Id, x.DisplayName, x.IsAdmin, x.IsOwner, x.Suspended }).ToArrayAsync());
-        });
+        admin.MapGet("/members", ListMembers);
+        admin.MapDelete("/members/{id:guid}", DeleteMember).RequireRateLimiting("write");
         admin.MapPost("/members/{id:guid}", async (Guid id, MemberAccess request, HttpContext context, LibraryDatabase db) =>
         {
             if (!await Owner(context, db)) return Results.Forbid(); Reason(request.Reason);
@@ -111,6 +105,76 @@ public static class ModerationEndpoints
             await db.SaveChangesAsync(); return Results.NoContent();
         });
     }
+
+    private static async Task<IResult> ListMembers(string? q, int? skip, HttpContext context, LibraryDatabase db, CancellationToken ct)
+    {
+        var search = q?.Trim().ToLowerInvariant() ?? "";
+        if (search.Length > 254 || skip < 0)
+            return Results.BadRequest(new { error = "Enter a search of up to 254 characters and a valid page." });
+
+        var owner = await Owner(context, db);
+        var query = db.Members.AsNoTracking().Select(member => new
+        {
+            member.Id, DisplayName = !owner && member.DisplayName.Contains("@") ? "Library member" : member.DisplayName,
+            member.IsAdmin, member.IsOwner, member.Suspended,
+            Email = owner ? db.PasswordAccounts.Where(account => account.MemberId == member.Id).Select(account => account.Email).SingleOrDefault() : null
+        });
+        if (search.Length > 0)
+            query = query.Where(member => member.DisplayName.ToLower().Contains(search) || member.Email != null && member.Email.Contains(search));
+        return Results.Ok(new
+        {
+            total = await query.CountAsync(ct),
+            items = await query.OrderBy(member => member.DisplayName).ThenBy(member => member.Id).Skip(skip ?? 0).Take(50).ToArrayAsync(ct)
+        });
+    }
+
+    private static async Task<IResult> DeleteMember(Guid id, [FromBody] DeleteMemberRequest request, HttpContext context, LibraryDatabase db, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        if (!await Owner(context, db)) return Results.Forbid();
+        var member = await db.Members.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (member is null) return Results.NotFound();
+        if (id == AccountAuthentication.UserId(context.User) || member.IsOwner || member.IsAdmin)
+            return Results.Conflict(new { error = "Only ordinary member accounts can be deleted." });
+
+        Reason(request.Reason);
+        if (string.IsNullOrWhiteSpace(request.Confirmation))
+            return Results.BadRequest(new { error = "Enter the account identifier to confirm deletion." });
+        var email = await db.PasswordAccounts.Where(x => x.MemberId == id).Select(x => x.Email).SingleOrDefaultAsync(ct);
+        var confirmed = email is null ? member.DisplayName == request.Confirmation.Trim() : email == PasswordAccount.NormalizeEmail(request.Confirmation);
+        if (!confirmed) return Results.Conflict(new { error = "The confirmation does not match the selected account." });
+
+        await db.EmailTickets.Where(x => x.MemberId == id || email != null && x.Email == email).ExecuteDeleteAsync(ct);
+        await db.PasswordAccounts.Where(x => x.MemberId == id).ExecuteDeleteAsync(ct);
+        await db.Identities.Where(x => x.MemberId == id).ExecuteDeleteAsync(ct);
+        await db.Friendships.Where(x => x.FirstMemberId == id || x.SecondMemberId == id).ExecuteDeleteAsync(ct);
+        await db.SharingProfiles.Where(x => x.MemberId == id).ExecuteDeleteAsync(ct);
+        await db.SpreadsheetCopies.Where(x => x.MemberId == id).ExecuteDeleteAsync(ct);
+        await db.ImportReceipts.Where(x => x.MemberId == id).ExecuteDeleteAsync(ct);
+        await db.Copies.Where(x => x.MemberId == id).ExecuteDeleteAsync(ct);
+        await db.CoverUploads.Where(x => x.MemberId == id).ExecuteDeleteAsync(ct);
+        await db.Reviews.Where(r => r.MemberId == id && db.Proposals.Any(p => p.Id == r.ProposalId && p.State == ReviewState.Pending)).ExecuteDeleteAsync(ct);
+
+        var proposals = db.Proposals.Where(x => x.SubmitterId == id);
+        var reviews = db.Reviews.Where(x => x.MemberId == id);
+        var reports = db.Reports.Where(x => x.ReporterId == id);
+        if (await proposals.AnyAsync(ct) || await reviews.AnyAsync(ct) || await reports.AnyAsync(ct))
+        {
+            // A distinct anonymous author preserves independent reviews, including their eligibility when the account was removed.
+            var contributor = new Member { DisplayName = "Deleted member", IsHistoricalContributor = true, Suspended = member.Suspended };
+            db.Members.Add(contributor);
+            await db.SaveChangesAsync(ct);
+            await proposals.ExecuteUpdateAsync(set => set.SetProperty(x => x.SubmitterId, contributor.Id), ct);
+            await reviews.ExecuteUpdateAsync(set => set.SetProperty(x => x.MemberId, contributor.Id), ct);
+            await reports.ExecuteUpdateAsync(set => set.SetProperty(x => x.ReporterId, contributor.Id), ct);
+        }
+
+        await db.Members.Where(x => x.Id == id).ExecuteDeleteAsync(ct);
+        Audit(db, context, id, "member.deleted", request.Reason);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return Results.NoContent();
+    }
     private static async Task<bool> Owner(HttpContext context, LibraryDatabase db) => await db.Members.AnyAsync(x => x.Id == AccountAuthentication.UserId(context.User) && x.IsOwner && !x.Suspended);
     private static void Reason(string? reason) { if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new CatalogException("Record a reason (up to 2,000 characters)."); }
     private static void Audit(LibraryDatabase db, HttpContext context, Guid subject, string action, string reason) => db.Audit.Add(new() { ActorId = AccountAuthentication.UserId(context.User), SubjectId = subject, Action = action, Reason = reason.Trim() });
@@ -118,4 +182,5 @@ public static class ModerationEndpoints
     public sealed record Decision(string Reason);
     public sealed record Availability(bool Withdrawn, string Reason);
     public sealed record MemberAccess(bool IsAdmin, bool Suspended, string Reason);
+    public sealed record DeleteMemberRequest(string? Confirmation, string Reason);
 }

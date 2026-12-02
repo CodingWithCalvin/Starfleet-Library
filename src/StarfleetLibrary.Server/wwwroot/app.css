@@ -61,3 +61,16 @@ body[data-view=friends] .result-bar{display:none}
 }
 @page{size:auto;margin:.5in}
 @media print{ :root{color-scheme:light;--bg:white;--surface:white;--text:black;--muted:#333;--line:#bbb}body{background:white;color:black;font-size:11pt}.masthead,nav,.controls,.result-bar,dialog,#submit-book,#notice,.eyebrow{display:none!important}.app-shell{display:block}main{padding:0;max-width:none}h1{font-size:22pt}#page-heading{margin-bottom:15pt}.guide-item{break-inside:avoid;padding:9pt 0}.book-card{break-inside:avoid}.card-grid{display:block}.cover-grid{grid-template-columns:repeat(5,1fr)}a{color:black;text-decoration:none}}
+.admin-sections{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px;border-bottom:1px solid var(--line)}
+.admin-sections button,.admin-sections span{padding:8px 2px;min-height:42px;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-weight:600}
+.admin-sections [aria-current=page]{border-bottom-color:var(--accent);color:var(--text)}
+.admin-sections button:hover{color:var(--text)}
+body[data-view=members] .result-bar{display:none}
+#member-results{margin-top:20px}
+#member-results th[scope=row]{background:var(--surface);color:var(--text);font-size:14px;letter-spacing:0;white-space:normal;overflow-wrap:anywhere}
+#member-results th small{display:block;font-weight:400}
+.member-pages{align-items:center}
+.member-delete{padding-top:18px;margin-top:24px;border-top:1px solid var(--line)}
+#member-access .check input{width:auto}
+#member-delete strong{overflow-wrap:anywhere}
+@media(max-width:600px){#member-results th,#member-results td{padding:8px}#member-results .manage-member{padding:6px 8px}}

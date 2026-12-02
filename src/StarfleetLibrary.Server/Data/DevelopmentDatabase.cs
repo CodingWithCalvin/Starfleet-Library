@@ -46,6 +46,16 @@ internal static class DevelopmentDatabase
                 await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IX_SharingProfiles_PublicHandle ON SharingProfiles (PublicHandle) WHERE PublicHandle IS NOT NULL");
             }
         }
+        var memberColumns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('Members')").ToListAsync();
+        if (!memberColumns.Contains(nameof(Member.IsHistoricalContributor)))
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE Members ADD COLUMN IsHistoricalContributor INTEGER NOT NULL DEFAULT 0");
+        if (tables.Contains("Imports") && tables.Contains("ImportSelections"))
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER IF NOT EXISTS DeleteMemberImportArchive BEFORE DELETE ON Members BEGIN
+                    DELETE FROM ImportSelections WHERE ImportId IN (SELECT Id FROM Imports WHERE MemberId = OLD.Id);
+                    DELETE FROM Imports WHERE MemberId = OLD.Id;
+                END
+                """);
         await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS NativeLogins");
         await db.Database.ExecuteSqlRawAsync("DROP TABLE IF EXISTS Sessions");
         await transaction.CommitAsync();

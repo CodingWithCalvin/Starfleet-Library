@@ -45,6 +45,49 @@ test('owner reviews underlying catalog data and adds approved copies without exp
   await expect(page.getByRole('alert')).toContainText('Verify the official Star Trek');
 });
 
+test('administrators can propose a correction from a filtered definition list or its details',async({page,context})=>{
+  const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
+  await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
+  await page.goto('/?view=admin');
+  const list=page.locator('#admin-definitions');
+  const pending=list.getByRole('row').filter({has:page.getByRole('cell',{name:'Pending',exact:true})}).first();
+  await expect(pending).toBeVisible();
+  await expect(pending.getByRole('button',{name:'Propose correction'})).toHaveCount(0);
+  const selector=`[data-admin-definition="${fixture.editionId}"]`;
+  const details=list.locator(selector);
+  const row=list.getByRole('row').filter({has:page.locator(selector)});
+  const title=await details.innerText();
+  const isbn=await row.getByRole('cell').nth(1).innerText();
+  const search=page.getByRole('searchbox',{name:'Search all definitions'});
+  await search.fill(isbn);
+  await page.locator('#admin-search').getByRole('button',{name:'Search'}).click();
+  await expect(list.getByRole('row')).toHaveCount(2);
+  await row.getByRole('button',{name:'Propose correction'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByLabel('Title',{exact:true})).toHaveValue(title);
+  await expect(dialog.getByLabel('ISBN',{exact:true})).toHaveValue(/\S/);
+  await expect(dialog.getByRole('combobox',{name:'Format',exact:true})).toBeDisabled();
+  await dialog.getByRole('button',{name:'Back to definition'}).click();
+  await expect(dialog.getByRole('heading',{name:'Audit history'})).toBeVisible();
+  await dialog.getByRole('button',{name:'Propose correction'}).click();
+  await dialog.getByLabel('Title',{exact:true}).fill(title+' (correction)');
+  const [response]=await Promise.all([
+    page.waitForResponse(r=>r.url().endsWith('/api/proposals')&&r.request().method()==='POST'),
+    dialog.getByRole('button',{name:'Submit for review'}).click()
+  ]);
+  expect(response.ok()).toBe(true);
+  const proposal=await response.json();
+  expect(proposal.editionId).toBe(fixture.editionId);
+  expect(response.request().postDataJSON().baseVersion).toBeGreaterThan(0);
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#notice')).toHaveText('Submitted for three independent reviews.');
+  await expect(search).toHaveValue(isbn);
+  await expect(list.getByRole('row')).toHaveCount(2);
+  await expect(details).toHaveText(title);
+  await details.click();
+  await expect(dialog.locator(`[data-proposal="${proposal.id}"]`)).toContainText('Pending');
+});
+
 test('phone layout keeps filters collapsed and changes theme immediately',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto('/?view=catalog');

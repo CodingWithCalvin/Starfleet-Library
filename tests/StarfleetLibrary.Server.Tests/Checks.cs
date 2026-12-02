@@ -20,6 +20,8 @@ Directory.CreateDirectory(root);
 var checkout = new DirectoryInfo(AppContext.BaseDirectory);
 while (checkout is not null && !File.Exists(Path.Combine(checkout.FullName, "StarfleetLibrary.slnx"))) checkout = checkout.Parent;
 var serverRoot = Path.Combine(checkout?.FullName ?? throw new InvalidOperationException("Checkout not found."), "src", "StarfleetLibrary.Server");
+var localLibrary = "Data Source=" + Path.Combine(root, "library.db");
+var archivedMembers = await MemberChecks.PrepareArchivedImports(localLibrary);
 var browserTests = args.Contains("--browser");
 var mailbox = new TestMailbox();
 await using var factory = new WebApplicationFactory<CatalogService>().WithWebHostBuilder(builder =>
@@ -37,7 +39,7 @@ await using var factory = new WebApplicationFactory<CatalogService>().WithWebHos
     builder.UseEnvironment("Testing");
     builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
     {
-        ["ConnectionStrings:LocalLibrary"] = "Data Source=" + Path.Combine(root, "library.db"),
+        ["ConnectionStrings:LocalLibrary"] = localLibrary,
         ["Covers:LocalDirectory"] = Path.Combine(root, "covers"),
         ["Site:Origin"] = "https://library.example/",
         ["Logging:LogLevel:Default"] = "Warning"
@@ -165,7 +167,7 @@ try
     await Status(await clients[0].SendAsync(crossOrigin), HttpStatusCode.Forbidden);
     Pass("cookie-authenticated changes require CSRF protection and reject foreign origins");
     await Status(await clients[0].GetAsync("/api/admin/overview"), HttpStatusCode.Forbidden);
-    await Status(await clients[4].GetAsync("/api/admin/members"), HttpStatusCode.Forbidden);
+    await Status(await clients[4].GetAsync("/api/admin/members"), HttpStatusCode.OK);
     await Status(await clients[5].GetAsync("/api/admin/members"), HttpStatusCode.OK);
     var report = await Json(await clients[0].PostAsJsonAsync("/api/reports", new ModerationEndpoints.ReportRequest(editionId, false, "Please verify the license source.")));
     await Status(await clients[0].PostAsJsonAsync("/api/reports", new ModerationEndpoints.ReportRequest(editionId, false, "Repeated report")), HttpStatusCode.Conflict);
@@ -201,6 +203,12 @@ try
     Pass("signing out everywhere revokes each browser session for that member");
     var loginFixture = await PasswordChecks.Run(Client, mailbox, clients[5], members[5].Id);
     Pass("email verification, password recovery, session revocation and existing owner enrollment");
+    await using (var scope = factory.Services.CreateAsyncScope())
+        await MemberChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), SignIn, anonymous, clients, members, coverId);
+    Pass("member directory permissions, owner deletion and preservation of shared catalog contributions");
+    await using (var scope = factory.Services.CreateAsyncScope())
+        await MemberChecks.CheckArchivedImports(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), clients[5], archivedMembers);
+    Pass("upgraded databases delete only the selected member's archived import and selections");
     Console.WriteLine($"{checks}/{checks} server checks passed.");
     if (browserTests)
     {
@@ -211,7 +219,9 @@ try
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
-            db.Members.Add(shopper);
+            var directoryReader = new Member { DisplayName = "Directory test reader" };
+            db.Members.AddRange(shopper, directoryReader);
+            db.PasswordAccounts.Add(new PasswordAccount { MemberId = directoryReader.Id, Email = "directory.reader@example.test" });
             await db.SaveChangesAsync();
         }
         using var shoppingClient = await SignIn(shopper);

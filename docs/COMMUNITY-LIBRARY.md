@@ -10,7 +10,7 @@ Starfleet Library is a web app for managing Star Trek books and comics on your p
 
 ## Accounts and collections
 
-Choose **Create an account** and enter an email address. Open the verification email to choose a password. Use **Forgot password?** to request a single-use reset link. Resetting the password signs the account out of all browser sessions.
+Choose **Create an account** and enter an email address. Open the verification email to choose a password. To recover your account, choose **Sign in → Forgot password?** and enter your library email. The reset link works once and expires after 30 minutes. Saving the new password signs you out on every device. Sign in again with the new password to open your library.
 
 Each copy in your library references a catalog edition. Add an edition more than once to track duplicate copies, and add each format you own separately. Your ownership, reading progress, rating and notes belong to each copy. **Your account → Export my library** downloads your account data.
 
@@ -27,9 +27,9 @@ Editions of the same story can share a work identifier. This groups formats toge
 
 ## Administration
 
-Administrators can review reports, inspect submissions and revision history, and withdraw or restore a catalog edition with a recorded reason. A withdrawn definition becomes unavailable for new additions. Existing owners retain their personal records.
+In **Administration → Book definitions**, open an approved edition and choose **Propose correction**. Administrators submit changes for the same three independent approvals as other members. They can also investigate reports and withdraw or restore an edition with a recorded reason. A withdrawn definition becomes unavailable for new additions. Existing owners retain their personal records.
 
-Owners can appoint administrators and suspend members. Set up the first owner using the database administration tool. [Azure deployment and owner setup](../infra/azure/README.md#database-and-first-owner)
+**Administration → Members** lists accounts, roles and access status. Owners can also search by email. To appoint an administrator or suspend an account, choose **Manage**, update access, enter a reason and save. To delete an ordinary member, the owner must confirm the account and give a reason. Deletion removes the member’s private library and pending votes. Shared editions and completed reviews retain anonymous attribution. Set up the first owner using the database administration tool. [Azure deployment and owner setup](../infra/azure/README.md#database-and-first-owner)
 
 ## Friends and public collections
 
