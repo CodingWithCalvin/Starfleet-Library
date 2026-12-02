@@ -26,7 +26,7 @@ Edition definitions cover officially licensed Star Trek publications, including 
 
 Fork the repository and use .NET 10. The account website and API are in `src/StarfleetLibrary.Server`. For local development they use SQLite. Production uses Azure App Service, SQL, Blob Storage, Key Vault and Communication Services for account email. The deployment guide covers configuring your own subscription, domain, email sender and initial owner. [Azure deployment and local development](infra/azure/README.md)
 
-GitHub Actions tests the website, API and mobile browser experience. The **Azure community service** workflow publishes the deployable website and API together.
+GitHub Actions tests the website, API and mobile browser experience on pull requests. Once you configure production, the **Azure community service** workflow tests changes pushed to `main`, applies database migrations, deploys the website and API together, and verifies the live release. [Set up automatic production deployment](infra/azure/README.md#automatic-production-deployment)
 
 ## Checks
 
