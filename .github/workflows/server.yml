@@ -40,6 +40,8 @@ jobs:
       - name: Validate deployment and migration tooling
         run: |
           az bicep build --file infra/azure/main.bicep --stdout > /dev/null
+          az bicep build --file infra/azure/account-email-domain.bicep --stdout > /dev/null
+          az bicep build --file infra/azure/account-email.bicep --stdout > /dev/null
           dotnet build tools/StarfleetLibrary.Admin -c Release
           dotnet tool restore
           dotnet ef migrations has-pending-model-changes --project src/StarfleetLibrary.Server
