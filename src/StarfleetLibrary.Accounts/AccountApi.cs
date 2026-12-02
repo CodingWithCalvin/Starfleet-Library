@@ -21,6 +21,29 @@ public sealed class AccountApi(HttpClient http)
         client.DefaultRequestHeaders.Authorization = new("Bearer", session.Token); return client;
     }
     public Task<AccountProfile> ProfileAsync(CancellationToken ct = default) => Get("api/account", AccountJson.Default.AccountProfile, ct);
+    public Task<SharingProfile> SharingAsync(CancellationToken ct = default) => Get("api/sharing", AccountJson.Default.SharingProfile, ct);
+    public Task<SharedCollection> FriendCollectionAsync(Guid relationshipId, CancellationToken ct = default) =>
+        Get($"api/sharing/relationships/{relationshipId}/collection", AccountJson.Default.SharedCollection, ct);
+    public async Task RequestFriendAsync(string friendCode, CancellationToken ct = default)
+    {
+        using var response = await http.PostAsJsonAsync("api/sharing/requests", new FriendRequest(friendCode), AccountJson.Default.FriendRequest, ct);
+        await Check(response, ct);
+    }
+    public async Task AcceptFriendAsync(Guid relationshipId, CancellationToken ct = default)
+    {
+        using var response = await http.PostAsync($"api/sharing/relationships/{relationshipId}/accept", null, ct);
+        await Check(response, ct);
+    }
+    public async Task RemoveRelationshipAsync(Guid relationshipId, CancellationToken ct = default)
+    {
+        using var response = await http.DeleteAsync($"api/sharing/relationships/{relationshipId}", ct);
+        await Check(response, ct);
+    }
+    public async Task SetPublicSharingAsync(bool enabled, CancellationToken ct = default)
+    {
+        using var response = await http.PutAsJsonAsync("api/sharing/public", new PublicSharingRequest(enabled), AccountJson.Default.PublicSharingRequest, ct);
+        await Check(response, ct);
+    }
     public Task<CollectionSnapshot> CollectionAsync(CancellationToken ct = default) => Get("api/collection", AccountJson.Default.CollectionSnapshot, ct);
     public Task<CatalogEdition> EditionAsync(Guid id, CancellationToken ct = default) => Get("api/catalog/" + id, AccountJson.Default.CatalogEdition, ct);
     public Task<CollectionCopy> SaveAsync(CollectionCopy copy, CancellationToken ct = default) => Post("api/collection", copy, AccountJson.Default.CollectionCopy, AccountJson.Default.CollectionCopy, ct);

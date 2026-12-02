@@ -18,7 +18,11 @@ internal static class DevelopmentDatabase
         // Add tables from the SQLite model without rebuilding existing library data.
         await using var transaction = await db.Database.BeginTransactionAsync();
         var tables = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_master WHERE type='table'").ToListAsync();
-        var missing = new HashSet<string> { nameof(db.PasswordAccounts), nameof(db.EmailTickets), nameof(db.SpreadsheetCandidates), nameof(db.SpreadsheetCopies) };
+        var missing = new HashSet<string>
+        {
+            nameof(db.PasswordAccounts), nameof(db.EmailTickets), nameof(db.SpreadsheetCandidates), nameof(db.SpreadsheetCopies),
+            nameof(db.SharingProfiles), nameof(db.Friendships)
+        };
         missing.ExceptWith(tables);
         if (missing.Count != 0)
         {

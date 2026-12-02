@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Media;
+using StarfleetLibrary.Accounts;
 using StarfleetLibrary.Controls;
 using StarfleetLibrary.Core;
 
@@ -22,6 +23,8 @@ public sealed partial class MainPage
         SyncStatus.Content = "Appearance check · local test data";
         string? lastStep = null;
         Task? filterPopup = null;
+        ContentDialog? friendDialog = null;
+        Task? friendPopup = null;
         while (true)
         {
             await Task.Delay(100);
@@ -31,6 +34,23 @@ public sealed partial class MainPage
             lastStep = parts[0];
             try
             {
+                if (parts[3] == "friends")
+                {
+                    var edition = new SharedEdition(Guid.NewGuid(), Guid.NewGuid(),
+                        new EditionMetadata { Title = "The Genesis Wave", Authors = "John Vornholt", Isbn = "9780671047238" }, 2);
+                    friendDialog = FriendCollectionDialog(new SharedCollection("Test reader", [edition]), new Uri("https://library.example/"));
+                    friendPopup = friendDialog.ShowAsync().AsTask();
+                    await CheckFriendCollectionAsync(friendDialog, edition);
+                    File.WriteAllText(result, $"{lastStep}:PASS");
+                    continue;
+                }
+                if (friendDialog is not null && friendPopup is not null)
+                {
+                    friendDialog.Hide();
+                    await friendPopup.WaitAsync(TimeSpan.FromSeconds(10));
+                    friendDialog = null;
+                    friendPopup = null;
+                }
                 if (filterPopup is not null)
                 {
                     var before = (type, format, shelfSeries, shelfArc, numberedSeries, numberedArc, numberedFormat, firstNumber, lastNumber, onlyMissingNumbers, startedArcsOnly);
@@ -111,6 +131,30 @@ public sealed partial class MainPage
                 return;
             }
         }
+    }
+
+    private static async Task CheckFriendCollectionAsync(ContentDialog dialog, SharedEdition edition)
+    {
+        static async Task WaitFor(Func<bool> check, string message)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (!check() && DateTime.UtcNow < deadline) await Task.Delay(100);
+            Check(check(), message);
+        }
+        await WaitFor(() => dialog.IsLoaded, "Shared collection did not open");
+        var grid = (Grid)dialog.Content;
+        var listView = grid.Children.OfType<ListView>().Single();
+        var search = grid.Children.OfType<TextBox>().Single();
+        var count = grid.Children.OfType<TextBlock>().Single();
+        await WaitFor(() => listView.Items.Count == 1 && count.Text == "2 copies", "Shared collection copy count is incorrect");
+        var row = (IShelfCard)listView.Items[0];
+        Check(row.Title == edition.Metadata.Title && row.Format == "Paperback ×2", "Shared edition card has incorrect bibliographic details");
+        search.Text = "not present";
+        await WaitFor(() => listView.Items.Count == 0, "Shared collection search did not filter");
+        search.Text = edition.Metadata.Isbn;
+        await WaitFor(() => listView.Items.Count == 1, "Shared ISBN search failed");
+        search.Text = "";
+        Console.WriteLine("STARFLEET_FRIEND_COLLECTION_PASS");
     }
 
     private static IEnumerable<DependencyObject> Visuals(DependencyObject parent)

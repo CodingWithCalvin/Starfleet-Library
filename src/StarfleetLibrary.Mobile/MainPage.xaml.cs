@@ -250,7 +250,17 @@ public sealed partial class MainPage : Page
     internal static SolidColorBrush Brush(string role) => AppAppearance.Brush(role);
 }
 
-public sealed class MobileRow(Book book,string? cover,Book[] copies)
+public interface IShelfCard
+{
+    string Title { get; }
+    string Authors { get; }
+    string Label { get; }
+    string Format { get; }
+    string AccessibleName { get; }
+    ImageSource? Cover { get; }
+}
+
+public sealed class MobileRow(Book book,string? cover,Book[] copies) : IShelfCard
 {
     public Book Book=>book;
     public string Title=>book.Title;

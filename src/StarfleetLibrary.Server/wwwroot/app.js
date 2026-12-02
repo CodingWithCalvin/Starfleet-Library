@@ -1,6 +1,7 @@
 import {seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
 import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js';
+import {sharedCollectionRoute, sharedCollectionUrl, showFriends} from './sharing.js';
 
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -9,12 +10,15 @@ const publicationTypes = ['Novel','Comic','Reference book','Technical manual','G
 const states = ['Pending','Approved','Rejected','Superseded'];
 const titles = {catalog:'Book catalog',collection:'Collection',wishlist:'Wishlist',guide:'Buying guide',reviews:'Review submissions',submissions:'My submissions',account:'Your account',admin:'Administration'};
 titles.import='Import collection';
+titles.friends='Friends';
+titles.shared='Shared collection';
 const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the edition and its licensing evidence. Three other members must approve each revision.',submissions:'Track your definitions and proposed corrections.',account:'Manage your library sign-in and devices.'};
-descriptions.admin='Review shared book data, handle reports and manage catalog availability. Personal libraries remain private.';
+descriptions.admin='Review shared book data, handle reports and manage catalog availability.';
 descriptions.import='Import your collection and wishlist from an Excel workbook.';
+descriptions.friends='Manage your friends and choose who can see your collection.';
+descriptions.shared='';
 const defaults = () => ({search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',layout:'covers',first:1,last:97,physical:true});
 const state = {account:null, editions:[], copies:[], ownEditions:[], withdrawn:[], proposals:[], arcs:[], novels:[], view:'catalog', filters:{}, generation:0};
-let detailEdition = null;
 const passwordLink = readPasswordLink();
 const passwords = passwordDialogs({api, modal, busy, finishSignIn, rememberDestination, refreshAccount});
 const destinationKey = 'starfleet.signin.destination';
@@ -41,6 +45,11 @@ function modal(title, html) {
   if (!$('#dialog').open) $('#dialog').showModal();
 }
 function closeModal() {$('#dialog').close();}
+function clearDialog() {
+  $('#dialog-content').replaceChildren();
+  $('#dialog-title').textContent='';
+  $('#dialog-error').textContent='';
+}
 async function busy(button, action) {
   if(button) button.disabled=true;
   try {await action();}
@@ -65,8 +74,11 @@ function restoreFilters() {
   $('#physical').checked=f.physical;
 }
 async function loadCollection() {
-  if(!state.account?.member){state.copies=[];state.ownEditions=[];state.withdrawn=[];return;}
-  const data=await api('/api/collection');state.copies=data.copies;state.ownEditions=data.editions;state.withdrawn=data.withdrawn;
+  const memberId=state.account?.member?.id;
+  if(!memberId){state.copies=[];state.ownEditions=[];state.withdrawn=[];return;}
+  const data=await api('/api/collection');
+  if(state.account?.member?.id!==memberId)return;
+  state.copies=data.copies;state.ownEditions=data.editions;state.withdrawn=data.withdrawn;
 }
 async function loadCatalog() {
   const result=[];let total=1;
@@ -74,20 +86,40 @@ async function loadCatalog() {
   state.editions=result;
 }
 async function navigate(view, push=true) {
-  if(!titles[view])view='catalog';
+  if(!Object.hasOwn(titles,view))view='catalog';
+  if($('#dialog').open)closeModal();
+  clearDialog();
   if(state.view) snapshotFilters();state.view=view;const generation=++state.generation;
   if(push) history.pushState(null,'','/?view='+view);
+  state.shared=null;
+  const sharedRoute=view==='shared'?sharedCollectionRoute(new URLSearchParams(location.search)):null;
   document.body.dataset.view=view;$('#page-title').textContent=titles[view];$('#page-description').textContent=descriptions[view];
-  document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-current',b.dataset.view===view?'page':'false'));
-  $('#controls').hidden=['account','reviews','submissions','admin','import'].includes(view);
-  $('#submit-book').hidden=['account','import'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
-  $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog'].includes(view);
+  const navView=sharedRoute?.type==='friend'?'friends':view;
+  document.querySelectorAll('nav [data-view]').forEach(b => b.setAttribute('aria-current',b.dataset.view===navView?'page':'false'));
+  $('#controls').hidden=['account','reviews','submissions','admin','import','friends','shared'].includes(view);
+  $('#submit-book').hidden=['account','import','friends','shared'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
+  $('#share-collection').hidden=view!=='collection'||!state.account?.member;
+  $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog','shared'].includes(view);
+  $('#reading').closest('label').hidden=view==='shared';
+  $('#sort option[value="newest"]').hidden=view==='shared';
   restoreFilters();message('');$('#result-count').textContent='';
-  if(view!=='catalog'&&!state.account?.member){renderSignIn();return;}
+  if(view!=='catalog'&&!(view==='shared'&&sharedRoute?.type!=='friend')&&!state.account?.member){renderSignIn();return;}
   $('#content').innerHTML='<p class="empty">Loading…</p>';
   try {
-    if(['collection','wishlist','guide'].includes(view))await loadCollection();
-    if(view==='catalog')await loadCatalog();
+    if(view==='friends'){
+      await showFriends({api,busy,escape,message,current:()=>generation===state.generation});return;
+    }
+    if(view==='shared'){
+      if(!sharedRoute){sharedUnavailable();return;}
+      const collection=await api(sharedRoute.endpoint);
+      if(generation!==state.generation)return;
+      state.shared=collection;
+      $('#page-title').textContent=collection.displayName+'’s collection';
+      $('#page-description').textContent=sharedRoute.type==='friend'?'Books owned by your friend.':'Public book collection.';
+      $('#controls').hidden=false;
+    }
+    if(['collection','wishlist','guide','import'].includes(view))await loadCollection();
+    if(view==='catalog')await Promise.all([loadCatalog(),loadCollection()]);
     if(['reviews','submissions'].includes(view)){
       const [proposals, validation]=await Promise.all([api('/api/proposals?mine='+(view==='submissions')),view==='reviews'?api('/api/spreadsheet-imports/validation'):[]]);
       if(generation!==state.generation)return;
@@ -96,17 +128,28 @@ async function navigate(view, push=true) {
     if(view==='admin'){await renderAdmin();return;}
     if(view==='import'){await renderImport();return;}
     if(generation===state.generation)render();
-  } catch(error){if(generation===state.generation){$('#content').innerHTML='<p class="empty">This view could not be loaded. Your saved library is unchanged.</p>';message(error.message);}}
+  } catch(error){if(generation===state.generation){if(view==='shared'&&error.status===404){sharedUnavailable();return;}$('#content').innerHTML='<p class="empty">This view could not be loaded. Your saved library is unchanged.</p>';message(error.message);}}
+}
+function sharedUnavailable() {
+  $('#controls').hidden=true;
+  $('#page-title').textContent='Collection unavailable';
+  $('#content').innerHTML='<p class="empty">Check the link or ask the member if they are still sharing this collection.</p>';
 }
 function signInButtons() {
   return '<div class="actions"><button data-action="signin" class="primary">Sign in</button><button data-action="register">Create an account</button></div>';
 }
 
 async function refreshAccount() {
-  state.account = await api('/api/account');
-  $('#account-button').textContent = state.account.member?.displayName ?? 'Sign in';
-  $('#admin-nav').hidden = !state.account.member?.isAdmin;
+  applyAccount(await api('/api/account'));
   return state.account.member;
+}
+function applyAccount(account) {
+  if(state.account?.member && state.account.member.id!==account.member?.id){
+    Object.assign(state,{copies:[], ownEditions:[], withdrawn:[], proposals:[], validation:[], importId:null, importPreview:null, importRow:null, shared:null, filters:{}, view:null});
+  }
+  state.account=account;
+  $('#account-button').textContent=account.member?.displayName??'Sign in';
+  $('#admin-nav').hidden=!account.member?.isAdmin;
 }
 
 function rememberDestination() {
@@ -116,6 +159,7 @@ function rememberDestination() {
     view: state.view,
     connect: query.get('connect'),
     definition: query.get('definition'),
+    friend: state.view==='shared'?query.get('friend'):null,
     expires: Date.now() + 30 * 60 * 1000
   };
   try { sessionStorage.setItem(destinationKey, JSON.stringify(destination)); } catch {}
@@ -135,27 +179,39 @@ async function finishSignIn() {
   const view = current.get('view') || remembered?.view || (state.view === 'catalog' ? 'collection' : state.view);
   const connect = current.get('connect') || remembered?.connect;
   const definition = current.get('definition') || remembered?.definition;
+  const shared = sharedCollectionRoute(current) || (remembered?.friend ? {type:'friend',key:remembered.friend} : null);
+  if(view==='shared'&&shared) history.replaceState(null,'',sharedCollectionUrl(shared.type,shared.key));
   await navigate(definition ? 'catalog' : view, false);
   const destination = new URLSearchParams({view: state.view});
   if (connect) destination.set('connect', connect);
   if (definition) destination.set('definition', definition);
+  if (state.view==='shared'&&shared) destination.set(shared.type,shared.key);
   history.replaceState(null, '', '/?' + destination);
   if (connect) await nativeConnect(connect);
   else if (definition) showEdition(definition);
   return true;
 }
 function renderSignIn() {
-  $('#content').innerHTML=`<section class="account-panel"><h2>Sign in to your library</h2><p>Use your library email and password to see your collection and wishlist.</p>${signInButtons()}</section>`;
+  const prompt=state.view==='friends'?'Sign in to add friends and manage collection sharing.':state.view==='shared'?'Sign in with the account your friend connected with.':'Use your library email and password to see your collection and wishlist.';
+  $('#content').innerHTML=`<section class="account-panel"><h2>Sign in to your library</h2><p>${prompt}</p>${signInButtons()}</section>`;
 }
 function render() {
-  if(['admin','import'].includes(state.view))return;
+  if(['admin','import','friends'].includes(state.view))return;
   if(state.view==='account'){renderAccount();return;}
   if(['reviews','submissions'].includes(state.view)){renderReviews();return;}
   if(state.view==='guide'){renderGuide();return;}
   const f=filters(),ownership=state.view==='wishlist'?1:0;
-  const source=state.view==='catalog'?state.editions.map(e=>({id:e.id,edition:e,book:{...e.metadata,ownership:0,readingStatus:0,workId:e.workId}})):entries();
+  const shared=state.view==='shared';
+  if(shared&&!state.shared)return;
+  const available=shared?state.shared.editions:state.editions;
+  const source=state.view==='catalog'||shared?available.map(e=>({id:e.id,edition:e,count:e.count??1,book:{...e.metadata,ownership:0,readingStatus:0,workId:e.workId}})):entries();
   const rows=filterBooks(source,{...f,ownership},state.arcs);
-  $('#result-count').textContent=`${rows.length} ${state.view==='catalog'?'editions':'copies'}`;
+  const itemCount=rows.reduce((sum,row)=>sum+(row.count??1),0);
+  $('#result-count').textContent=state.view==='catalog'?`${itemCount} editions`:`${itemCount} ${itemCount===1?'copy':'copies'}`;
+  if(shared&&!rows.length){
+    $('#content').innerHTML=source.length?'<p class="empty">No books match these filters.</p>':'<p class="empty">There are no books to show in this collection yet.</p>';
+    return;
+  }
   if(!rows.length){$('#content').innerHTML=`<div class="empty"><h2>${source.length?'No matching books':'Your next discovery starts here'}</h2><p>${source.length?'Try another search or clear your filters.':state.view==='catalog'?'The community catalog is waiting for its first approved editions.':'Browse the book catalog to add an approved edition.'}</p>${state.view==='catalog'?'':'<button data-go="catalog">Browse book catalog</button>'}</div>`;return;}
   if(f.layout==='table') {
     $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th><th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button></td><td>${escape(r.book.authors)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td><td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -164,7 +220,17 @@ function render() {
   } else {
     const groups=new Map();for(const row of rows){const key=row.edition.workId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
     $('#result-count').textContent+=` · ${groups.size} covers`;
-    $('#content').innerHTML=`<div class="cover-grid">${[...groups.values()].map(group=>{const first=group.find(r=>r.book.coverAssetId)||group[0];const counts=new Map();for(const r of group)counts.set(r.book.format,(counts.get(r.book.format)||0)+1);return `<button class="cover-tile" data-edition="${first.edition.id}" data-work="${first.edition.workId}" aria-label="${escape(first.book.title)}; ${group.length} ${state.view==='catalog'?'editions':'copies'}">${cover(first.book)}<span class="badges">${[...counts].map(([format,count])=>`<span class="badge">${formats[format]}${count>1?' ×'+count:''}</span>`).join('')}</span></button>`;}).join('')}</div>`;
+    $('#content').innerHTML=`<div class="cover-grid">${[...groups.values()].map(group=>{
+      const first=group.find(row=>row.book.coverAssetId)||group[0], counts=new Map();
+      let quantity=0;
+      for(const row of group){
+        const copies=row.count??1;
+        counts.set(row.book.format,(counts.get(row.book.format)||0)+copies);
+        quantity+=copies;
+      }
+      const units=state.view==='catalog'?(quantity===1?'edition':'editions'):(quantity===1?'copy':'copies');
+      return `<button class="cover-tile" data-edition="${first.edition.id}" data-work="${first.edition.workId}" aria-label="${escape(first.book.title)}; ${quantity} ${units}">${cover(first.book)}<span class="badges">${[...counts].map(([format,count])=>`<span class="badge">${formats[format]}${count>1?' ×'+count:''}</span>`).join('')}</span></button>`;
+    }).join('')}</div>`;
   }
 }
 function renderGuide() {
@@ -188,10 +254,21 @@ function renderAccount() {
   const credentials = member.hasPassword
     ? `<p>${escape(member.email)}</p><button data-action="forgot-password">Reset password</button>`
     : '<p>Set up email sign-in to keep access to this library after you sign out.</p><button class="primary" data-action="enroll">Set up email sign-in</button>';
-  $('#content').innerHTML = `<div class="account-panel"><p class="account-name">${escape(member.displayName)}</p>${credentials}<div class="actions"><button data-action="export">Export my library</button><button data-action="signout">Sign out</button><button data-action="revoke" class="danger">Sign out all devices</button></div></div>`;
+  $('#content').innerHTML = `<div class="account-panel"><p class="account-name">${escape(member.displayName)}</p>${credentials}<div class="actions"><button data-go="friends">Friends and collection sharing</button><button data-action="export">Export my library</button><button data-action="signout">Sign out</button><button data-action="revoke" class="danger">Sign out all devices</button></div></div>`;
+}
+function showSharedEdition(id,workId) {
+  const item=state.shared?.editions.find(e=>e.id===id);
+  if(!item)return;
+  const m=item.metadata;
+  const arc=state.arcs.find(a=>a.id===m.storyArcId);
+  const details=[['Author',m.authors],['Series',seriesNames[m.series]],['Series number',m.bookNumber],['Story / arc',arc?.name],['Part',m.storyArcPart===0?'Omnibus':m.storyArcPart],['Type',m.kind===1?'Comic':'Book']];
+  const editions=workId?state.shared.editions.filter(e=>e.workId===workId):[item];
+  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<dl>${details.filter(([,v])=>v!==undefined&&v!==null&&v!=='').map(([label,value])=>`<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join('')}</dl></div>
+    <h3 class="form-section">Editions in this collection</h3><ul class="shared-editions">${editions.map(({metadata:book,count})=>`<li><strong>${escape(formats[book.format])}${count>1?' ×'+count:''}</strong> ${escape([book.publisher,book.publicationYear].filter(Boolean).join(' · '))}${book.isbn?'<small>ISBN '+escape(book.isbn)+'</small>':''}</li>`).join('')}</ul>`);
 }
 function showEdition(id,copyId,workId) {
-  const e=edition(id);if(!e)return;detailEdition=e;
+  if(state.view==='shared'){showSharedEdition(id,workId);return;}
+  const e=edition(id);if(!e)return;
   const m=e.metadata, copies=activeCopies().filter(c=>{const d=edition(c.editionId);return d&&(workId?d.workId===workId:d.id===id);});
   modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${escape(m.authors)}</p><dl><dt>Series / number</dt><dd>${escape(seriesNames[m.series])}${m.bookNumber?' · #'+escape(m.bookNumber):''}</dd><dt>Edition</dt><dd>${formats[m.format]} · ${escape(m.publisher)} ${escape(m.publicationYear)}</dd><dt>ISBN / publisher identifier</dt><dd>${escape(m.isbn||m.publisherIdentifier)}</dd><dt>Publication type</dt><dd>${publicationTypes[m.publicationType]}</dd></dl></div></div>
     ${state.withdrawn.includes(e.id)?'<p class="notice">This definition has been withdrawn. Your existing copies remain in your library.</p>':''}
@@ -301,7 +378,9 @@ async function accountAction(action) {
     const data=await api('/api/collection');const url=URL.createObjectURL(new Blob([JSON.stringify({exportedAt:new Date().toISOString(),...data},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='starfleet-library.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
   }
   if(action==='revoke'&&!confirm('Sign out on every device, including this browser? Your library will remain saved.'))return;
-  await api('/api/account/'+(action==='revoke'?'revoke-all':'signout'),'POST');await refreshAccount();state.copies=[];state.ownEditions=[];state.proposals=[];state.validation=[];state.importId=null;state.importPreview=null;state.importRow=null;closeModal();await navigate('catalog');
+  await api('/api/account/'+(action==='revoke'?'revoke-all':'signout'),'POST');
+  await refreshAccount();
+  await navigate('catalog');
 }
 async function renderImport() {
   const generation=state.generation;
@@ -423,7 +502,9 @@ async function adminDefinition(id) {
 }
 async function renderAdmin() {
   if(!state.account.member?.isAdmin){$('#content').innerHTML='<p class="empty">Administrator access is required.</p>';return;}
+  const generation=state.generation;
   const [overview,reports]=await Promise.all([api('/api/admin/overview'),api('/api/admin/reports')]);
+  if(generation!==state.generation)return;
   $('#result-count').textContent='Shared catalog administration';
   $('#content').innerHTML=`<div class="stats"><div><strong>${overview.approved}</strong><span>Approved editions</span></div><div><strong>${overview.pending}</strong><span>Pending revisions</span></div><div><strong>${overview.reports}</strong><span>Open reports</span></div></div>
     <h2 class="form-section">Book definitions</h2><form id="admin-search" class="lookup-row"><label>Search all definitions<input name="query" type="search" placeholder="Title or canonical ISBN"></label><button type="submit">Search</button></form><div id="admin-definitions" class="form-section"></div>
@@ -448,12 +529,13 @@ async function start() {
   try{$('#theme').value=localStorage.getItem('starfleet.appearance')||'system';}catch{} appearance();
   $('#theme').onchange=appearance;matchMedia('(prefers-color-scheme: dark)').addEventListener('change',appearance);
   $('#close-dialog').onclick=closeModal;$('#account-button').onclick=()=>state.account.member?navigate('account'):accountAction('signin');
+  $('#dialog').addEventListener('close',()=>{if(!$('#dialog').open)clearDialog();});
   $('#filter-button').onclick=()=>{const visible=$('#filters').hidden;$('#filters').hidden=!visible;$('#filter-button').setAttribute('aria-expanded',String(visible));};
   $('#submit-book').onclick=()=>metadataForm();$('#print').onclick=()=>window.print();
-  $('#search').oninput=()=>{snapshotFilters();if(state.account?.member||state.view==='catalog')render();};
-  for(const id of ['series','arc','format','kind','reading','sort','layout','first','last','physical'])$('#'+id).onchange=()=>{if(id==='series')$('#last').value=suggestedNumberEnd(entries(),Number($('#series').value))||1;snapshotFilters();if(state.account?.member||state.view==='catalog')render();};
+  $('#search').oninput=()=>{snapshotFilters();if(state.account?.member||['catalog','shared'].includes(state.view))render();};
+  for(const id of ['series','arc','format','kind','reading','sort','layout','first','last','physical'])$('#'+id).onchange=()=>{if(id==='series'&&state.view==='guide')$('#last').value=suggestedNumberEnd(entries(),Number($('#series').value))||1;snapshotFilters();if(state.account?.member||['catalog','shared'].includes(state.view))render();};
   $('#reset-filters').onclick=()=>{state.filters[state.view]=defaults();restoreFilters();render();};
-  document.addEventListener('click',event=>{const button=event.target.closest('button,a[data-go]');if(!button||!Object.keys(button.dataset).length)return;busy(button,async()=>{
+  document.addEventListener('click',event=>{const button=event.target.closest('button,a[data-go]');if(!button||button.closest('.sharing-dashboard')||!Object.keys(button.dataset).length)return;busy(button,async()=>{
     if(button.dataset.view)await navigate(button.dataset.view);
     if(button.dataset.go)await navigate(button.dataset.go);
     if(button.dataset.edition)showEdition(button.dataset.edition,button.dataset.copy,button.dataset.work);
@@ -476,11 +558,20 @@ async function start() {
   });});
   document.addEventListener('error',event=>{const img=event.target;if(img instanceof HTMLImageElement&&img.src.includes('/api/covers/')){const placeholder=document.createElement('span');placeholder.className='cover-placeholder '+img.className;placeholder.textContent=img.alt.replace(/^Cover of /,'');img.replaceWith(placeholder);}},true);
   addEventListener('popstate',()=>navigate(new URLSearchParams(location.search).get('view')||'catalog',false));
+  addEventListener('pageshow',event=>{
+    if(event.persisted){
+      if($('#dialog').open)closeModal();
+      clearDialog();
+      loadPage();
+    }
+  });
   await loadPage();
 }
 
 async function loadPage() {
   $('#account-button').disabled = true;
+  $('#controls').hidden=true;$('#submit-book').hidden=true;$('#share-collection').hidden=true;$('#print').hidden=true;
+  $('#page-title').textContent='Starfleet Library';$('#page-description').textContent='';$('#result-count').textContent='';
   message('');
   $('#content').innerHTML = '<p class="empty">Loading the library…</p>';
   try {
@@ -495,11 +586,11 @@ async function loadPage() {
 
 async function loadInitialView() {
   const [account,arcs,reference]=await Promise.all([api('/api/account'),fetch('/shared/story-arcs.json').then(r=>r.json()),fetch('/shared/numbered-novels.tsv').then(r=>r.text())]);
-  state.account=account;state.arcs=arcs;state.novels=parseNumberedReference(reference);$('#account-button').textContent=account.member?.displayName||'Sign in';$('#admin-nav').hidden=!account.member?.isAdmin;
+  applyAccount(account);state.arcs=arcs;state.novels=parseNumberedReference(reference);
   $('#series').innerHTML=options(seriesNames,'All series');$('#format').innerHTML=options(formats,'All formats');$('#reading').innerHTML=options(readingStates,'All reading states');
   $('#arc').innerHTML='<option value="">All story / arc collections</option>'+arcs.map(a=>`<option value="${a.id}">${escape(a.name)}</option>`).join('');
   // Preserve filters separately for each view; opening and closing details never resets them.
-  restoreFilters();await loadCollection();const query=new URLSearchParams(location.search);
+  restoreFilters();const query=new URLSearchParams(location.search);
   await navigate(query.get('view')||(account.member?'collection':'catalog'),false);
   if(query.has('definition')){const id=query.get('definition');if(!edition(id))state.editions.push(await api('/api/catalog/'+encodeURIComponent(id)));showEdition(id);}
   if(passwordLink) passwords.fromLink(passwordLink, account.member);

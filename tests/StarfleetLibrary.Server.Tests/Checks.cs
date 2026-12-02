@@ -42,7 +42,8 @@ await using var factory = new WebApplicationFactory<CatalogService>().WithWebHos
 });
 if (browserTests) factory.UseKestrel(options => options.ListenLocalhost(5268));
 using var anonymous = Client();
-var members = Enumerable.Range(0, 6).Select(i => new Member { DisplayName = "Member " + i, IsAdmin = i == 4, IsOwner = i == 5 }).ToArray();
+var members = Enumerable.Range(0, 8).Select(i => new Member { DisplayName = "Member " + i, IsAdmin = i == 4, IsOwner = i == 5 }).ToArray();
+members[7].DisplayName = "legacy-display-name@example.test";
 await using (var scope = factory.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
@@ -227,6 +228,8 @@ try
     Pass("private import previews preserve duplicates, notes and covers, reject format mismatches, and safely retry without overwriting");
     await SpreadsheetChecks.Run(clients, anonymous, changed, editionId, original.Id);
     Pass("spreadsheet imports deliver approved copies and privately release queued requests after publication");
+    await SharingChecks.Run(anonymous, clients[6], members[6], clients[7], members[7], clients[4], editionId, seed.GetProperty("editionId").GetGuid(), coverId);
+    Pass("friend consent, public link revocation and privacy of shared copies");
     var verifier = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     var start = await Json(await anonymous.PostAsJsonAsync("/api/native/start", new AccountAuthentication.NativeStart("iphone", AccountAuthentication.Challenge(verifier))));
     var loginId = start.GetProperty("id").GetGuid();
@@ -259,13 +262,16 @@ try
     Console.WriteLine($"{checks}/{checks} server checks passed.");
     if (browserTests)
     {
-        var cookie = clients[5].DefaultRequestHeaders.GetValues("Cookie").Single().Split(';', StringSplitOptions.TrimEntries).Single(pair => pair.StartsWith("Starfleet.Session=", StringComparison.Ordinal))["Starfleet.Session=".Length..];
+        static string SessionCookie(HttpClient client) => client.DefaultRequestHeaders.GetValues("Cookie").Single().Split(';', StringSplitOptions.TrimEntries)
+            .Single(pair => pair.StartsWith("Starfleet.Session=", StringComparison.Ordinal))["Starfleet.Session=".Length..];
+        var cookie = SessionCookie(clients[5]);
         using var signupClient = Client();
         var signupToken = await PasswordChecks.PrepareBrowserSignup(signupClient, mailbox);
         var fixture = Path.Combine(checkout!.FullName, "work", "browser-fixture.json"); Directory.CreateDirectory(Path.GetDirectoryName(fixture)!);
         var importWorkbook = Convert.ToBase64String(SpreadsheetChecks.Workbook(["ISBN","Title","Author"], [metadata.Isbn,"",""],
             ["","Browser spreadsheet candidate","Fixture Author"], ["","Browser off-topic candidate","Fixture Author"]));
-        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook, importId }));
+        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook, importId,
+            sharingOwnerCookie = SessionCookie(clients[6]), sharingFriendCookie = SessionCookie(clients[7]) }));
         Console.WriteLine("BROWSER_FIXTURE_READY");
         await Task.Delay(Timeout.Infinite);
     }
