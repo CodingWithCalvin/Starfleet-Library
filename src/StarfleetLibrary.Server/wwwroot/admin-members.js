@@ -1,19 +1,15 @@
-export function adminSections(view) {
+export function adminSections(view, reportCount) {
   const section = (name, label) => view === name
     ? `<span aria-current="page">${label}</span>`
     : `<button type="button" data-go="${name}">${label}</button>`;
   return `<div class="admin-sections" role="navigation" aria-label="Administration sections">
-    ${section('admin', 'Catalog administration')}${section('members', 'Members')}
+    ${section('admin', 'Book definitions')}${section('reports', `Reports (${reportCount})`)}${section('members', 'Members')}
   </div>`;
 }
 
-export async function showMembers({api, member, busy, escape, modal, closeModal, message, current}) {
+export async function showMembers({api, member, sections, busy, escape, modal, closeModal, message, current}) {
   const content = document.querySelector('#content');
-  if (!member?.isAdmin && !member?.isOwner) {
-    content.innerHTML = '<p class="empty">Administrator access is required.</p>';
-    return;
-  }
-  content.innerHTML = `${adminSections('members')}
+  content.innerHTML = `${sections}
     <form id="member-search" class="lookup-row">
       <label>Search by ${member.isOwner ? 'name or email' : 'name'}<input type="search" name="query" maxlength="254"></label>
       <button type="submit">Search members</button>

@@ -50,8 +50,9 @@ public static class ModerationEndpoints
             staged = await db.Proposals.AsNoTracking().Where(x => x.BootstrapImportId != null && x.State == ReviewState.Pending)
                 .Select(x => new { x.Id, x.EditionId, x.Metadata }).ToArrayAsync()
         }));
-        admin.MapGet("/reports", async (LibraryDatabase db) => Results.Ok(await db.Reports.AsNoTracking()
-            .Where(x => x.ClosedAt == null).OrderBy(x => x.CreatedAt).Take(200).ToArrayAsync()));
+        admin.MapGet("/reports", async (int? skip, LibraryDatabase db) => Results.Ok(await db.Reports.AsNoTracking()
+            .Where(x => x.ClosedAt == null).OrderBy(x => x.CreatedAt).ThenBy(x => x.Id)
+            .Skip(Math.Max(0, skip ?? 0)).Take(200).ToArrayAsync()));
         admin.MapPost("/reports/{id:guid}/resolve", async (Guid id, Decision request, HttpContext context, LibraryDatabase db) =>
         {
             Reason(request.Reason); var report = await db.Reports.FindAsync(id); if (report is null) return Results.NotFound();

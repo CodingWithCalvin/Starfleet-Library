@@ -27,7 +27,9 @@ Editions of the same story can share a work identifier. This groups formats toge
 
 ## Administration
 
-In **Administration → Book definitions**, open an approved edition and choose **Propose correction**. Administrators submit changes for the same three independent approvals as other members. They can also investigate reports and withdraw or restore an edition with a recorded reason. A withdrawn definition becomes unavailable for new additions. Existing owners retain their personal records.
+In **Administration → Book definitions**, open an approved edition and choose **Propose correction**. Administrators submit changes for the same three independent approvals as other members. They can withdraw or restore an edition with a recorded reason. A withdrawn definition becomes unavailable for new additions. Existing owners retain their personal records.
+
+**Administration → Reports** shows reports awaiting review, oldest first. The tab shows the open count. Inspect the reported edition or submission, then choose **Resolve report** to record the outcome and remove it from the queue.
 
 **Administration → Members** lists accounts, roles and access status. Owners can also search by email. To appoint an administrator or suspend an account, choose **Manage**, update access, enter a reason and save. To delete an ordinary member, the owner must confirm the account and give a reason. Deletion removes the member’s private library and pending votes. Shared editions and completed reviews retain anonymous attribution. Set up the first owner using the database administration tool. [Azure deployment and owner setup](../infra/azure/README.md#database-and-first-owner)
 

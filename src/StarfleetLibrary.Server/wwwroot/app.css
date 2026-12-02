@@ -66,7 +66,7 @@ body[data-view=friends] .result-bar{display:none}
 .admin-sections button,.admin-sections span{padding:8px 2px;min-height:42px;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-weight:600}
 .admin-sections [aria-current=page]{border-bottom-color:var(--accent);color:var(--text)}
 .admin-sections button:hover{color:var(--text)}
-body[data-view=members] .result-bar{display:none}
+body[data-view=members] .result-bar,body[data-view=reports] .result-bar{display:none}
 #member-results{margin-top:20px}
 #member-results th[scope=row]{background:var(--surface);color:var(--text);font-size:14px;letter-spacing:0;white-space:normal;overflow-wrap:anywhere}
 #member-results th small{display:block;font-weight:400}
