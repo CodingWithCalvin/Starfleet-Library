@@ -49,6 +49,9 @@ test('friends share owned books by consent and a member can revoke a public coll
     await expect(visitor.locator('.cover-tile')).toHaveCount(1);
     await expect(visitor.getByRole('dialog')).not.toBeVisible();
     await expect(visitor.locator('.cover-tile')).toContainText('Paperback ×2');
+    const sharedCover = visitor.locator('.cover-tile img');
+    await sharedCover.scrollIntoViewIfNeeded();
+    await expect.poll(() => sharedCover.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
     const layout = visitor.getByRole('combobox', {name:'Layout'});
     await layout.selectOption('cards');
     await expect(visitor.locator('.book-card')).toContainText('2 copies');

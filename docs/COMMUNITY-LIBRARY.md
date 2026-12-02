@@ -43,6 +43,8 @@ When you visit another member’s public collection, choose **Add friend** to se
 
 Shared views show the member’s display name and owned editions from the approved catalog. Wishlists, notes, ratings, reading progress and dates stay private.
 
+To share a cover, link to the book’s catalog page or a public collection. Cover images display within Starfleet Library. Direct image links and embeds on other websites are blocked.
+
 ## Scanning while shopping
 
 Open Collection, Wishlist, Buying guide or Book catalog on your phone and tap **Scan barcode** beside search. Allow the camera and point it at the ISBN barcode. You can also enter a printed ISBN-10 or ISBN-13, including its hyphens and any final X. The website reads camera frames on the device and sends the decoded number to Starfleet Library for an online catalog lookup.

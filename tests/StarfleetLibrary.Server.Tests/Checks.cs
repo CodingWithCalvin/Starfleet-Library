@@ -78,17 +78,17 @@ try
     using var encodedCover = bitmap.Encode(SKEncodedImageFormat.Png, 100);
     var uploaded = await Json(await clients[0].PostAsync("/api/covers", new ByteArrayContent(encodedCover.ToArray())));
     var coverId = uploaded.GetProperty("id").GetString()!;
-    await Status(await anonymous.GetAsync("/api/covers/" + coverId), HttpStatusCode.NotFound);
-    await Status(await clients[1].GetAsync("/api/covers/" + coverId), HttpStatusCode.NotFound);
-    await Status(await clients[0].GetAsync("/api/covers/" + coverId), HttpStatusCode.OK);
+    await Status(await CoverChecks.Image(anonymous, coverId), HttpStatusCode.NotFound);
+    await Status(await CoverChecks.Image(clients[1], coverId), HttpStatusCode.NotFound);
+    await Status(await CoverChecks.Image(clients[0], coverId), HttpStatusCode.OK);
     Pass("browser assets load and unpublished cover uploads remain private");
     var metadata = new EditionMetadata { Title = "The Genesis Wave, Book One", Authors = "John Vornholt", Publisher = "Pocket Books", Isbn = "067104723X",
         Format = BookFormat.Paperback, Series = TrekSeries.NextGeneration, PageCount = 300, CoverAssetId = coverId,
         OfficialSourceUrl = "https://www.simonandschuster.com/books/test-reference", EligibilityNotes = "Fixture: official Star Trek publication evidence." };
     Assert(metadata.ValidationError is null, metadata.ValidationError ?? "");
     var proposal = await Submit(clients[0], metadata);
-    await Status(await clients[1].GetAsync("/api/covers/" + coverId), HttpStatusCode.OK);
-    await Status(await anonymous.GetAsync("/api/covers/" + coverId), HttpStatusCode.NotFound);
+    await Status(await CoverChecks.Image(clients[1], coverId), HttpStatusCode.OK);
+    await Status(await CoverChecks.Image(anonymous, coverId), HttpStatusCode.NotFound);
     var proposalId = proposal.GetProperty("id").GetGuid(); var editionId = proposal.GetProperty("editionId").GetGuid();
     var copy = new CollectionCopy { EditionId = editionId, Notes = "Private notes", Rating = 4, CurrentPage = 100 };
     await Status(await clients[0].PostAsJsonAsync("/api/collection", copy), HttpStatusCode.Conflict);
@@ -100,9 +100,17 @@ try
     await Status(await Review(clients[2], proposalId), HttpStatusCode.OK);
     await Status(await clients[0].PostAsJsonAsync("/api/collection", copy), HttpStatusCode.Conflict);
     await Status(await Review(clients[3], proposalId), HttpStatusCode.OK);
-    var publicCover = await anonymous.GetAsync("/api/covers/" + coverId);
+    using var publicCover = await CoverChecks.Image(anonymous, coverId);
     await Status(publicCover, HttpStatusCode.OK);
     Assert(publicCover.Content.Headers.ContentType?.MediaType == "image/jpeg", "Approved cover was not normalized to JPEG");
+    CoverChecks.CheckImageHeaders(publicCover);
+    await Status(await CoverChecks.Image(anonymous, coverId, legacy: true), HttpStatusCode.OK);
+    await CoverChecks.CheckDirectAccess(anonymous, coverId);
+    await Status(await clients[4].PostAsJsonAsync($"/api/admin/definitions/{editionId}/availability", new ModerationEndpoints.Availability(true, "Check public cover withdrawal.")), HttpStatusCode.NoContent);
+    await Status(await CoverChecks.Image(anonymous, coverId), HttpStatusCode.NotFound);
+    await Status(await clients[4].PostAsJsonAsync($"/api/admin/definitions/{editionId}/availability", new ModerationEndpoints.Availability(false, "Restore verified cover.")), HttpStatusCode.NoContent);
+    await Status(await CoverChecks.Image(anonymous, coverId), HttpStatusCode.OK);
+    Pass("published covers load as first-party images and withdrawal revokes public image access");
     var saved = await Read<CollectionCopy>(await clients[0].PostAsJsonAsync("/api/collection", copy));
     Assert(saved.Revision == 1, "Copy has an initial revision");
     Pass("three distinct other accounts publish once; duplicate votes do not advance the count");
