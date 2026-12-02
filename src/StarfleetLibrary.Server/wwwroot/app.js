@@ -85,7 +85,7 @@ async function busy(button, action) {
   } finally {if(button) button.disabled=false;}
 }
 function cover(metadata, css='') {
-  return metadata.coverAssetId ? `<img class="${css}" src="/api/covers/${encodeURIComponent(metadata.coverAssetId)}" alt="Cover of ${escape(metadata.title)}" loading="lazy">` :
+  return metadata.coverAssetId ? `<img class="${css}" referrerpolicy="origin" src="/api/covers/${encodeURIComponent(metadata.coverAssetId)}" alt="Cover of ${escape(metadata.title)}" loading="lazy">` :
     `<span class="cover-placeholder ${css}"><small>STAR TREK</small>${escape(metadata.title)}</span>`;
 }
 function edition(id) {return [...state.editions,...state.ownEditions].find(e => e.id === id);}

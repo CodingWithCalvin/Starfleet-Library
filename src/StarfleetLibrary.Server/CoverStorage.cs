@@ -4,6 +4,7 @@ using Azure.Identity;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Net.Http.Headers;
 using SkiaSharp;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server.Data;
@@ -13,6 +14,7 @@ namespace StarfleetLibrary.Server;
 public sealed class CoverStorage
 {
     public const int MaximumBytes = 5 * 1024 * 1024;
+    private const string ImageEndpoint = "ReadCoverImage";
     private readonly BlobContainerClient? container;
     private readonly string? localDirectory;
     public CoverStorage(IConfiguration config, IWebHostEnvironment environment)
@@ -82,6 +84,63 @@ public sealed class CoverStorage
         ? (await container.GetBlobClient(id + ".jpg").DownloadStreamingAsync(cancellationToken: ct)).Value.Content
         : File.OpenRead(Path.Combine(localDirectory!, id + ".jpg"));
 
+    public static async Task ProtectImageRequests(HttpContext context, RequestDelegate next)
+    {
+        if (context.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == ImageEndpoint)
+        {
+            context.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
+            context.Response.Headers["X-Robots-Tag"] = "noindex";
+            context.Response.Headers.CacheControl = "private, no-store";
+            if (!IsFirstPartyImage(context.Request))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+        }
+        await next(context);
+    }
+
+    private static bool IsFirstPartyImage(HttpRequest request)
+    {
+        var headers = request.Headers;
+        var site = headers["Sec-Fetch-Site"].ToString().ToLowerInvariant();
+        var destination = headers["Sec-Fetch-Dest"].ToString().ToLowerInvariant();
+        var mode = headers["Sec-Fetch-Mode"].ToString().ToLowerInvariant();
+        if (headers.ContainsKey("Sec-Fetch-User") ||
+            headers.ContainsKey("Sec-Fetch-Site") && site != "same-origin" ||
+            headers.ContainsKey("Sec-Fetch-Dest") && destination != "image" ||
+            headers.ContainsKey("Sec-Fetch-Mode") && mode is not ("no-cors" or "cors" or "same-origin"))
+            return false;
+
+        var hasReferrer = headers.ContainsKey(HeaderNames.Referer);
+        if (hasReferrer && !MatchesOrigin(request, HeaderNames.Referer) ||
+            headers.ContainsKey(HeaderNames.Origin) && !MatchesOrigin(request, HeaderNames.Origin))
+            return false;
+
+        var hasImageContext = site == "same-origin" && destination == "image";
+        if (!hasImageContext && !hasReferrer) return false;
+        if (!headers.ContainsKey(HeaderNames.Accept)) return hasImageContext;
+        if (!MediaTypeHeaderValue.TryParseStrictList(headers.Accept, out var types)) return false;
+        var accepted = types.Where(type => type.Quality != 0);
+        if (accepted.Any(type => type.MediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) ||
+            type.MediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase))) return false;
+        // Browsers without Fetch Metadata need both a first-party referrer and an explicit image Accept.
+        return accepted.Any(type => type.Type.Equals("image", StringComparison.OrdinalIgnoreCase) ||
+            hasImageContext && type.MediaType.Equals("*/*", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool MatchesOrigin(HttpRequest request, string header)
+    {
+        var values = request.Headers[header];
+        if (values.Count != 1 || values[0] is not { } value || value.Contains(',') ||
+            !Uri.TryCreate(value, UriKind.Absolute, out var source) || !source.IsWellFormedOriginalString() ||
+            source.UserInfo.Length != 0 || source.Fragment.Length != 0 ||
+            header == HeaderNames.Origin && (source.AbsolutePath != "/" || source.Query.Length != 0))
+            return false;
+        return Uri.TryCreate($"{request.Scheme}://{request.Host.ToUriComponent()}", UriKind.Absolute, out var target) &&
+            Uri.Compare(source, target, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0;
+    }
+
     public static void Map(WebApplication app)
     {
         app.MapPost("/api/covers", async (HttpContext context, CoverStorage storage, LibraryDatabase db) =>
@@ -96,16 +155,22 @@ public sealed class CoverStorage
             await using var stream = await response.Content.ReadAsStreamAsync(context.RequestAborted);
             return Results.Ok(await storage.SaveAsync(stream, AccountAuthentication.UserId(context.User), db, context.RequestAborted));
         }).RequireAuthorization().RequireRateLimiting("write");
-        app.MapGet("/api/covers/{id}", async (string id, HttpContext context, LibraryDatabase db, CoverStorage storage) =>
+        app.MapMethods("/api/covers/{id}", [HttpMethods.Get, HttpMethods.Head], async (string id, HttpContext context, LibraryDatabase db, CoverStorage storage) =>
         {
             if (id.Length != 64 || id.Any(c => !char.IsAsciiHexDigit(c))) return Results.NotFound();
-            var published = await db.Definitions.AnyAsync(x => x.CoverAssetId == id && x.Version > 0 && !x.Withdrawn);
+            var ct = context.RequestAborted;
+            var published = await db.Definitions.AnyAsync(x => x.CoverAssetId == id && x.Version > 0 && !x.Withdrawn, ct);
             if (!published && (context.User.Identity?.IsAuthenticated != true ||
-                !await CanUseAsync(db, id, AccountAuthentication.UserId(context.User), context.RequestAborted))) return Results.NotFound();
-            if (!await db.CoverAssets.AnyAsync(x => x.Id == id)) return Results.NotFound();
-            // Re-check availability on each request so withdrawal also revokes public cover access.
-            context.Response.Headers.CacheControl = "private, no-cache";
-            return Results.Stream(await storage.ReadAsync(id, context.RequestAborted), "image/jpeg");
-        });
+                !await CanUseAsync(db, id, AccountAuthentication.UserId(context.User), ct))) return Results.NotFound();
+            var bytes = await db.CoverAssets.Where(x => x.Id == id).Select(x => (int?)x.Bytes).SingleOrDefaultAsync(ct);
+            if (bytes is null) return Results.NotFound();
+            if (HttpMethods.IsHead(context.Request.Method))
+            {
+                context.Response.ContentType = "image/jpeg";
+                context.Response.ContentLength = bytes;
+                return Results.Empty;
+            }
+            return Results.Stream(await storage.ReadAsync(id, ct), "image/jpeg");
+        }).WithName(ImageEndpoint);
     }
 }

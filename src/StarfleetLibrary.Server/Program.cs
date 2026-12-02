@@ -82,6 +82,7 @@ app.Use(async (context, next) =>
     catch (Exception error) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
     { app.Logger.LogError(error, "Request failed"); context.Response.StatusCode = 500; await context.Response.WriteAsJsonAsync(new { error = "The service could not complete this request. Please try again." }); }
 });
+app.Use(CoverStorage.ProtectImageRequests);
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

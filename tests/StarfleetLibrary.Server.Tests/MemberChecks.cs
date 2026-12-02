@@ -148,7 +148,7 @@ internal static class MemberChecks
         var history = await visitor.GetFromJsonAsync<JsonElement>($"/api/catalog/{edition.Id}/history");
         Check(history.GetArrayLength() == 2 && history.EnumerateArray().Single(x => x.GetProperty("version").GetInt32() == 1)
             .GetProperty("contributor").GetString() == "Deleted member", "Published history lost its revision or exposed the deleted contributor.");
-        await Expect(visitor.GetAsync($"/api/covers/{coverId}"), HttpStatusCode.OK);
+        await Expect(CoverChecks.Image(visitor, coverId), HttpStatusCode.OK);
         var voters = await db.Reviews.Where(r => r.ProposalId == correction.Id && r.Approve).Select(r => r.MemberId).ToListAsync();
         Check(voters.Distinct().Count() == 3 && voters.Contains(members[1].Id)
             && !voters.Contains(reader.Id) && !voters.Contains(otherVoter.Id), "Deletion lost, merged or misattributed a community approval.");
