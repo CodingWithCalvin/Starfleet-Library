@@ -1,0 +1,79 @@
+import {expect, test} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+
+test('an administrator publishes their submission, adds it, and approves a correction from Administration', async ({page, context, browser, browserName, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  const reader = await browser.newPage({baseURL});
+  await reader.context().addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  const dialog = page.getByRole('dialog');
+  const title = 'Zenith browser approval ' + browserName;
+  let copy;
+  async function publish(reason) {
+    await dialog.getByRole('button', {name:'Approve as administrator', exact:true}).click();
+    await dialog.getByRole('checkbox', {name:/officially licensed Star Trek/i}).check();
+    await dialog.getByRole('checkbox', {name:/edition, ISBN, format, artwork and metadata/i}).check();
+    await dialog.getByLabel('Reason', {exact:true}).fill(reason);
+    await dialog.getByRole('button', {name:'Publish revision', exact:true}).click();
+    await expect(dialog).toContainText('Approved by administrator');
+  }
+  try {
+    await page.goto('/?view=catalog');
+    await page.getByRole('button', {name:'Submit a book', exact:true}).click();
+    await dialog.getByLabel('Title', {exact:true}).fill(title);
+    await dialog.getByLabel('Authors', {exact:true}).fill('Trek Fixture Editor');
+    await dialog.getByLabel('Publisher', {exact:true}).fill('Pocket Books');
+    await dialog.getByLabel('Publisher / issue identifier').fill('LOCAL-APPROVAL-' + browserName);
+    await dialog.getByLabel('Publisher or license-holder page').fill('https://www.simonandschuster.com/books/fixture');
+    await dialog.getByLabel('How does the source establish eligibility?').fill('The local fixture identifies an official Star Trek edition.');
+    const [submission] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/proposals') && r.request().method() === 'POST'),
+      dialog.getByRole('button', {name:'Submit for review'}).click()
+    ]);
+    expect(submission.ok()).toBe(true);
+    const proposal = await submission.json();
+    await expect(page.getByRole('heading', {name:'My submissions', level:1})).toBeVisible();
+    await page.locator(`[data-proposal="${proposal.id}"]`).click();
+    await expect(dialog.getByRole('button', {name:'Approve this revision', exact:true})).toHaveCount(0);
+    await expect(dialog).toContainText('0 / 3');
+
+    await reader.goto('/?view=reviews');
+    await reader.locator(`[data-proposal="${proposal.id}"]`).click();
+    await expect(reader.getByRole('dialog').getByRole('button', {name:'Approve this revision', exact:true})).toBeVisible();
+    await expect(reader.getByRole('button', {name:'Approve as administrator', exact:true})).toHaveCount(0);
+
+    await publish('Checked the publisher and metadata for the submitted edition.');
+    const [added] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/collection') && r.request().method() === 'POST'),
+      dialog.getByRole('button', {name:'Add to collection', exact:true}).click()
+    ]);
+    expect(added.ok()).toBe(true);
+    copy = await added.json();
+    expect(copy.editionId).toBe(proposal.editionId);
+
+    await page.goto('/?view=admin');
+    const row = page.locator('#admin-definitions').getByRole('row').filter({has:page.getByRole('button', {name:title, exact:true})});
+    await row.getByRole('button', {name:'Propose correction'}).click();
+    const corrected = title + ' revised';
+    await dialog.getByLabel('Title', {exact:true}).fill(corrected);
+    await dialog.getByRole('button', {name:'Submit for review'}).click();
+    await expect(dialog).toBeHidden();
+    await row.getByRole('button', {name:'Review pending revision'}).click();
+    await publish('Verified the updated edition title.');
+    await page.goto('/?view=collection');
+    await page.getByRole('searchbox').fill(corrected);
+    await expect(page.locator('.cover-tile')).toHaveCount(1);
+    await page.locator('.cover-tile').click();
+    await expect(dialog.getByRole('heading', {name:corrected, exact:true})).toBeVisible();
+    await expect(dialog.getByRole('heading', {name:'Your copies'})).toBeVisible();
+    await dialog.getByRole('button', {name:'Revision history'}).click();
+    await expect(dialog.getByText(/Approved by administrator/i)).toHaveCount(2);
+  } finally {
+    if (copy) {
+      const {csrf} = await (await page.request.get('/api/account')).json();
+      const cleanup = await page.request.post('/api/collection', {headers:{'X-CSRF-Token':csrf}, data:{...copy, deleted:true}});
+      expect(cleanup.ok()).toBe(true);
+    }
+    await reader.close();
+  }
+});

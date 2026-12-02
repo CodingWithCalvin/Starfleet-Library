@@ -11,14 +11,16 @@ public static class ModerationEndpoints
 {
     public static void Map(WebApplication app)
     {
-        app.MapGet("/api/catalog/{id:guid}/history", async (Guid id, LibraryDatabase db) =>
+        app.MapGet("/api/catalog/{id:guid}/history", async (Guid id, LibraryDatabase db, CancellationToken ct) =>
         {
             if (!await db.Definitions.AnyAsync(x => x.Id == id && x.Version > 0 && !x.Withdrawn)) return Results.NotFound();
             var rows = await (from p in db.Proposals.AsNoTracking() join member in db.Members.IgnoreQueryFilters() on p.SubmitterId equals member.Id
                 where p.EditionId == id && p.State == ReviewState.Approved orderby p.BaseVersion descending
-                select new { p.Id, p.BaseVersion, p.Metadata, p.SubmittedAt, member.DisplayName, p.BootstrapImportId }).ToArrayAsync();
+                select new { p.Id, p.BaseVersion, p.Metadata, p.SubmittedAt, member.DisplayName }).ToArrayAsync(ct);
+            var sources = await CatalogService.ApprovalSourcesAsync(db, rows.Select(p => p.Id).ToArray(), ct);
             return Results.Ok(rows.Select(p => new { p.Id, version = p.BaseVersion + 1, metadata = JsonSerializer.Deserialize<EditionMetadata>(p.Metadata, CatalogService.Json),
-                submittedAt = DateTimeOffset.FromUnixTimeMilliseconds(p.SubmittedAt), contributor = p.DisplayName, initialImport = p.BootstrapImportId != null }));
+                submittedAt = DateTimeOffset.FromUnixTimeMilliseconds(p.SubmittedAt), contributor = p.DisplayName,
+                approvalSource = sources[p.Id], initialImport = sources[p.Id] == "initialImport" }));
         });
         app.MapPost("/api/reports", async (ReportRequest request, HttpContext context, LibraryDatabase db) =>
         {
@@ -66,7 +68,9 @@ public static class ModerationEndpoints
             if (search.Length > 200) return Results.BadRequest();
             if (search.Length > 0) query = query.Where(x => x.Title.Contains(search) || x.Isbn13 == search);
             return Results.Ok(new { total = await query.CountAsync(), items = await query.OrderBy(x => x.Title).ThenBy(x => x.Id).Skip(Math.Max(0, skip ?? 0)).Take(100)
-                .Select(x => new { x.Id, x.WorkId, x.Title, x.Isbn13, x.Version, x.Withdrawn }).ToArrayAsync() });
+                .Select(x => new { x.Id, x.WorkId, x.Title, x.Isbn13, x.Version, x.Withdrawn,
+                    pendingProposalId = db.Proposals.Where(p => !x.Withdrawn && p.EditionId == x.Id && p.BaseVersion == x.Version && p.State == ReviewState.Pending)
+                        .OrderByDescending(p => p.SubmittedAt).ThenBy(p => p.Id).Select(p => (Guid?)p.Id).FirstOrDefault() }).ToArrayAsync() });
         });
         admin.MapGet("/definitions/{id:guid}", async (Guid id, LibraryDatabase db) =>
         {
@@ -85,6 +89,11 @@ public static class ModerationEndpoints
             Audit(db, context, id, request.Withdrawn ? "definition.withdrawn" : "definition.restored", request.Reason);
             await db.SaveChangesAsync(); await transaction.CommitAsync(); return Results.NoContent();
         });
+        admin.MapPost("/proposals/{id:guid}/approve", async (Guid id, AdminApproval request, HttpContext context, CatalogService service, CancellationToken ct) =>
+        {
+            await service.ApproveAsAdminAsync(AccountAuthentication.UserId(context.User), id, request.Reason, request.ConfirmsLicense, request.ConfirmsMetadata, ct);
+            return Results.NoContent();
+        }).RequireRateLimiting("write");
         admin.MapPost("/proposals/{id:guid}/reject", async (Guid id, Decision request, HttpContext context, LibraryDatabase db) =>
         {
             Reason(request.Reason);
@@ -156,6 +165,7 @@ public static class ModerationEndpoints
     private static void Audit(LibraryDatabase db, HttpContext context, Guid subject, string action, string reason) => db.Audit.Add(new() { ActorId = AccountAuthentication.UserId(context.User), SubjectId = subject, Action = action, Reason = reason.Trim() });
     public sealed record ReportRequest(Guid SubjectId, bool IsProposal, string Reason);
     public sealed record Decision(string Reason);
+    public sealed record AdminApproval(string? Reason, bool ConfirmsLicense, bool ConfirmsMetadata);
     public sealed record Availability(bool Withdrawn, string Reason);
     public sealed record MemberAccess(bool IsAdmin, bool Suspended, string Reason);
     public sealed record DeleteMemberRequest(string? Confirmation, string Reason);

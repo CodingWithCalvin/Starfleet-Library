@@ -14,6 +14,8 @@ public sealed class CatalogException(string message, int status = 400) : Excepti
 public sealed class CatalogService(LibraryDatabase db)
 {
     public const int RequiredApprovals = 3;
+    private const string AdminApprovalEvent = "proposal.admin-approved";
+    private const string BootstrapApprovalPrefix = "Initial import administrator approval: ";
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public async Task<Proposal> SubmitAsync(Guid memberId, EditionMetadata metadata, Guid? editionId = null,
@@ -90,9 +92,7 @@ public sealed class CatalogService(LibraryDatabase db)
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var proposal = await db.Proposals.FindAsync([proposalId], ct) ?? throw new CatalogException("Submission not found.", 404);
         if (proposal.SubmitterId == memberId) throw new CatalogException("You cannot approve your own submission.", 403);
-        if (proposal.State != ReviewState.Pending) throw new CatalogException("This submission is no longer awaiting review.", 409);
-        var definition = await db.Definitions.SingleAsync(x => x.Id == proposal.EditionId, ct);
-        if (definition.Version != proposal.BaseVersion || definition.Withdrawn) throw new CatalogException("This submission is stale. Submit a new revision for review.", 409);
+        var definition = await PendingDefinitionAsync(proposal, ct);
         var review = await db.Reviews.FindAsync([proposalId, memberId], ct);
         if (review is null) { review = new Review { ProposalId = proposalId, MemberId = memberId }; db.Reviews.Add(review); }
         review.Approve = approve; review.Comment = comment.Trim(); review.ReviewedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -103,6 +103,31 @@ public sealed class CatalogService(LibraryDatabase db)
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return proposal;
+    }
+
+    public async Task ApproveAsAdminAsync(Guid memberId, Guid proposalId, string? reason, bool confirmsLicense,
+        bool confirmsMetadata, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await AdminAsync(memberId, ct);
+        if (!confirmsLicense || !confirmsMetadata) throw new CatalogException("Verify the official Star Trek license evidence and edition metadata before approving.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new CatalogException("Record a reason for administrator approval (up to 2,000 characters).");
+        var proposal = await db.Proposals.FindAsync([proposalId], ct) ?? throw new CatalogException("Submission not found.", 404);
+        var definition = await PendingDefinitionAsync(proposal, ct);
+        Audit(memberId, proposalId, AdminApprovalEvent, reason.Trim());
+        await PublishAsync(definition, proposal, ct, memberId,
+            $"Revision {definition.Version + 1} approved by an administrator who confirmed the license evidence and edition metadata.");
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private async Task<Definition> PendingDefinitionAsync(Proposal proposal, CancellationToken ct)
+    {
+        if (proposal.State != ReviewState.Pending) throw new CatalogException("This submission is no longer awaiting review.", 409);
+        var definition = await db.Definitions.SingleAsync(x => x.Id == proposal.EditionId, ct);
+        if (definition.Version != proposal.BaseVersion || definition.Withdrawn)
+            throw new CatalogException("This submission is stale. Submit a new revision for review.", 409);
+        return definition;
     }
 
     public async Task<CollectionCopy> SaveCopyAsync(Guid memberId, CollectionCopy copy, CancellationToken ct = default)
@@ -158,7 +183,7 @@ public sealed class CatalogService(LibraryDatabase db)
         if (proposal.State != ReviewState.Pending || proposal.BaseVersion != 0 || definition.Version != 0 || definition.Withdrawn ||
             proposal.BootstrapImportId is not { } batchId || !await db.BootstrapImports.AnyAsync(x => x.Id == batchId && x.ClosedAt == null, ct))
             throw new CatalogException("This is not a new definition in the open initial import. It needs community approval.", 409);
-        await PublishAsync(definition, proposal, ct, memberId, "Initial import administrator approval: " + reason.Trim());
+        await PublishAsync(definition, proposal, ct, memberId, BootstrapApprovalPrefix + reason.Trim());
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
 
@@ -180,13 +205,17 @@ public sealed class CatalogService(LibraryDatabase db)
 
     public async Task<Member> MemberAsync(Guid memberId, CancellationToken ct = default)
     {
-        var member = await db.Members.SingleOrDefaultAsync(x => x.Id == memberId, ct);
+        var member = await db.Members.AsNoTracking().SingleOrDefaultAsync(x => x.Id == memberId, ct);
         return member is { Suspended: false } ? member : throw new CatalogException("Sign in to an active account.", 401);
     }
 
     private async Task PublishAsync(Definition definition, Proposal proposal, CancellationToken ct, Guid? actor = null, string? reason = null)
     {
-        var metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, Json)!;
+        EditionMetadata? metadata;
+        try { metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, Json); }
+        catch (JsonException) { throw new CatalogException("The submission contains invalid edition metadata."); }
+        if (metadata is null) throw new CatalogException("Edition metadata is required.");
+        if (metadata.ValidationError is { } error) throw new CatalogException(error);
         definition.Version++; definition.ApprovedMetadata = proposal.Metadata; definition.Title = metadata.Title;
         definition.CoverAssetId = metadata.CoverAssetId;
         definition.Isbn13 = IsbnUtility.Canonical(metadata.Isbn); proposal.State = ReviewState.Approved;
@@ -198,4 +227,16 @@ public sealed class CatalogService(LibraryDatabase db)
 
     private void Audit(Guid actor, Guid subject, string action, string reason) =>
         db.Audit.Add(new() { ActorId = actor, SubjectId = subject, Action = action, Reason = reason });
+
+    internal static async Task<Dictionary<Guid, string>> ApprovalSourcesAsync(LibraryDatabase db, Guid[] approvedIds, CancellationToken ct)
+    {
+        if (approvedIds.Length == 0) return [];
+        var sources = approvedIds.ToDictionary(id => id, _ => "community");
+        var exceptions = await db.Audit.AsNoTracking().Where(a => approvedIds.Contains(a.SubjectId) &&
+            (a.Action == AdminApprovalEvent || a.Action == "definition.published" && a.Reason.StartsWith(BootstrapApprovalPrefix)))
+            .Select(a => new { a.SubjectId, a.Action }).ToListAsync(ct);
+        foreach (var entry in exceptions)
+            sources[entry.SubjectId] = entry.Action == AdminApprovalEvent ? "administrator" : "initialImport";
+        return sources;
+    }
 }

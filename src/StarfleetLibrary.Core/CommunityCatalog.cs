@@ -60,7 +60,7 @@ public sealed record EditionMetadata
 
 public sealed record CatalogEdition(Guid Id, Guid WorkId, long Version, EditionMetadata Metadata);
 public sealed record CatalogProposal(Guid Id, Guid EditionId, Guid SubmitterId, long BaseVersion, EditionMetadata Metadata,
-    ReviewState State, int Approvals, int RequiredApprovals, DateTimeOffset SubmittedAt);
+    ReviewState State, int Approvals, int RequiredApprovals, DateTimeOffset SubmittedAt, string? ApprovalSource = null);
 
 /// <summary>One owned or wished copy. Metadata is obtained from its approved edition.</summary>
 public sealed record CollectionCopy

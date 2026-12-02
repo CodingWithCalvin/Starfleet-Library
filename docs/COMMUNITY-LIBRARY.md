@@ -28,14 +28,16 @@ The catalog covers officially licensed Star Trek publications, including novels,
 
 1. Choose **Submit a book**, or open an approved edition and choose **Propose correction**. An ISBN lookup can fill in draft metadata. Check the title, authors, format and cover against the edition.
 2. Provide a publisher or license-holder reference showing the publication is eligible. Use the publisher or issue identifier for publications without an ISBN.
-3. Submit the definition. Three other members must approve the same revision. You can follow it in **My submissions**. Replacing a pending proposal starts a new review.
+3. Submit the definition and follow it in **My submissions**. Three other members can approve the same revision, or an administrator can verify and publish it directly. Replacing a pending proposal starts a new review.
 4. After approval, members can add the edition to Collection or Wishlist. Approved corrections also appear in every collection using that edition. Each member keeps their own copies and reading records.
 
 Editions of the same story can share a work identifier. This groups formats together in cover view while preserving each edition’s publication details.
 
 ## Administration
 
-In **Administration → Book definitions**, open an approved edition and choose **Propose correction**. Administrators submit changes for the same three independent approvals as other members. They can withdraw or restore an edition with a recorded reason. A withdrawn definition becomes unavailable for new additions. Existing owners retain their personal records.
+To publish a book you submitted as an administrator or owner, open the pending revision in **My submissions**. Review the edition metadata and the publisher or license-holder evidence, choose **Approve as administrator**, confirm both checks and record a reason. The edition is available immediately to add to Collection or Wishlist. The same action works for corrections. Revision history identifies administrator approvals, and the administration audit records who made the decision and why.
+
+In **Administration → Book definitions**, open an approved edition and choose **Propose correction**. Administrators can also withdraw or restore an edition with a recorded reason. A withdrawn definition becomes unavailable for new additions. Existing owners retain their personal records.
 
 **Administration → Reports** shows reports awaiting review, oldest first. The tab shows the open count. Inspect the reported edition or submission, then choose **Resolve report** to record the outcome and remove it from the queue.
 
@@ -72,4 +74,4 @@ If a paperback has a store UPC on the back, check inside its front cover for the
 
 Approved edition matches go directly to Collection or Wishlist. Under **Your spreadsheet imports**, **Needs validation** means the edition must be identified. **Awaiting approval** means a definition is under review. The copy appears in your account on all devices when its edition is approved or an administrator matches it to an existing approved edition.
 
-On **Review submissions → Spreadsheet validation**, members can check the supplied book information, prepare a definition, and provide a publisher or license-holder link explaining its eligibility. Three other members must approve a new definition. An administrator can also match an approved edition or decline an entry with a reason. The uploader sees that reason beside **Declined** in their import history. Reviewers see bibliographic details. Personal notes and shelf choices stay private.
+On **Review submissions → Spreadsheet validation**, members can check the supplied book information, prepare a definition, and provide a publisher or license-holder link explaining its eligibility. A new definition can be published through community or administrator approval. An administrator can also match an approved edition or decline an entry with a reason. The uploader sees that reason beside **Declined** in their import history. Reviewers see bibliographic details. Personal notes and shelf choices stay private.

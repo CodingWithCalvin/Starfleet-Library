@@ -80,12 +80,12 @@ test('administrators can propose a correction from a filtered definition list or
   expect(proposal.editionId).toBe(fixture.editionId);
   expect(response.request().postDataJSON().baseVersion).toBeGreaterThan(0);
   await expect(dialog).toBeHidden();
-  await expect(page.locator('#notice')).toHaveText('Submitted for three independent reviews.');
+  await expect(page.locator('#notice')).toHaveText('Submitted for approval.');
   await expect(search).toHaveValue(isbn);
   await expect(list.getByRole('row')).toHaveCount(2);
   await expect(details).toHaveText(title);
   await details.click();
-  await expect(dialog.locator(`[data-proposal="${proposal.id}"]`)).toContainText('Pending');
+  await expect(dialog.locator(`[data-proposal="${proposal.id}"]`)).toContainText('Review pending revision');
 });
 
 test('phone layout keeps filters collapsed and changes theme immediately',async({page})=>{
@@ -173,7 +173,7 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await dialog.getByLabel('How does the source establish eligibility?').fill('Synthetic evidence for this local browser fixture.');
   await dialog.getByRole('button',{name:'Submit for review'}).click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByRole('button',{name:/Browser spreadsheet candidate/})).toContainText('0 / 3 approvals');
+  await expect(page.getByRole('button',{name:/Browser spreadsheet candidate/})).toContainText('0 / 3 community approvals');
   await page.getByRole('button',{name:'Import collection',exact:true}).click();
   await expect(imported).toContainText('Awaiting approval');
   await page.getByRole('button',{name:'Review submissions',exact:true}).click();
