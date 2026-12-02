@@ -7,7 +7,9 @@ namespace StarfleetLibrary.Server;
 public static class ProfileEndpoints
 {
     private const string Path = "/api/account/profile";
-    public sealed record EditProfile(string? DisplayName, string? Bio, string? Location, string? FavoriteSeries);
+    public sealed record CollectionVisibility(bool Bio, bool Location, bool FavoriteSeries, bool Avatar);
+    public sealed record EditProfile(string? DisplayName, string? Bio, string? Location, string? FavoriteSeries,
+        CollectionVisibility? CollectionVisibility = null);
 
     public static void Map(WebApplication app)
     {
@@ -31,9 +33,11 @@ public static class ProfileEndpoints
                          from profile in profiles.DefaultIfEmpty()
                          where member.Id == id
                          select new { member.DisplayName, profile.Bio, profile.Location, profile.FavoriteSeries,
-                             profile.AvatarSource, profile.AvatarVersion }).SingleAsync(ct);
+                             profile.AvatarSource, profile.AvatarVersion,
+                             collectionVisibility = new CollectionVisibility(profile != null && profile.ShareBio,
+                                 profile != null && profile.ShareLocation, profile != null && profile.ShareFavoriteSeries, profile != null && profile.ShareAvatar) }).SingleAsync(ct);
         return Results.Ok(new { row.DisplayName, bio = row.Bio ?? "", location = row.Location ?? "",
-            favoriteSeries = row.FavoriteSeries ?? "", avatarSource = row.AvatarSource ?? "initials", avatarUrl = AvatarUrl(row.AvatarVersion) });
+            favoriteSeries = row.FavoriteSeries ?? "", avatarSource = row.AvatarSource ?? "initials", avatarUrl = AvatarUrl(row.AvatarVersion), row.collectionVisibility });
     }
 
     private static async Task<MemberProfile> GetOrCreate(LibraryDatabase db, Guid id, CancellationToken ct)
@@ -61,6 +65,15 @@ public static class ProfileEndpoints
         profile.Bio = bio;
         profile.Location = location;
         profile.FavoriteSeries = series;
+        if (input.CollectionVisibility is { } visibility)
+        {
+            if (profile.ShareAvatar != visibility.Avatar && profile.AvatarVersion.HasValue)
+                profile.AvatarVersion = Guid.NewGuid();
+            profile.ShareBio = visibility.Bio;
+            profile.ShareLocation = visibility.Location;
+            profile.ShareFavoriteSeries = visibility.FavoriteSeries;
+            profile.ShareAvatar = visibility.Avatar;
+        }
         profile.Revision = Guid.NewGuid();
         await db.SaveChangesAsync(ct);
         return await ReadProfile(db, id, ct);

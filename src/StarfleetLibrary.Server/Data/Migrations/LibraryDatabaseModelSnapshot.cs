@@ -371,6 +371,18 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("ShareAvatar")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShareBio")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShareFavoriteSeries")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ShareLocation")
+                        .HasColumnType("bit");
+
                     b.HasKey("MemberId");
 
                     b.ToTable("MemberProfiles");

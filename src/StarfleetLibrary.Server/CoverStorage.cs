@@ -10,6 +10,8 @@ using StarfleetLibrary.Server.Data;
 
 namespace StarfleetLibrary.Server;
 
+internal sealed class FirstPartyImage;
+
 public sealed class CoverStorage
 {
     public const int MaximumBytes = 5 * 1024 * 1024;
@@ -60,7 +62,7 @@ public sealed class CoverStorage
 
     public static async Task ProtectImageRequests(HttpContext context, RequestDelegate next)
     {
-        if (context.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == ImageEndpoint)
+        if (context.GetEndpoint()?.Metadata.GetMetadata<FirstPartyImage>() is not null)
         {
             context.Response.Headers["Cross-Origin-Resource-Policy"] = "same-origin";
             context.Response.Headers["X-Robots-Tag"] = "noindex";
@@ -145,6 +147,6 @@ public sealed class CoverStorage
                 return Results.Empty;
             }
             return Results.Stream(await storage.ReadAsync(id, ct), "image/jpeg");
-        }).WithName(ImageEndpoint);
+        }).WithName(ImageEndpoint).WithMetadata(new FirstPartyImage());
     }
 }

@@ -10,7 +10,10 @@ function handlePath() {
 }
 
 export function viewFromLocation(fallback) {
-  return handlePath() ? 'shared' : new URLSearchParams(location.search).get('view') || fallback;
+  if (handlePath()) return 'shared';
+  const query = new URLSearchParams(location.search);
+  if (query.get('view')) return query.get('view');
+  return query.has('public') && !query.has('friend') ? 'shared' : fallback;
 }
 
 export function sharedCollectionUrl(type, key) {

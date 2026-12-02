@@ -12,7 +12,9 @@ Starfleet Library is a web app for managing Star Trek books and comics on your p
 
 Choose **Create an account** and enter an email address. Open the verification email to choose a password. To recover your account, choose **Sign in → Forgot password?** and enter your library email. The reset link works once and expires after 30 minutes. Saving the new password signs you out on every device. Sign in again with the new password to open your library.
 
-Open your name in the upper-right corner and choose **Profile** to edit your display name, bio, location and favorite Star Trek series. Your display name appears on your shared collection and catalog contributions. Your bio, location and favorite series are private. Choose initials, upload a profile picture, or import your Gravatar using your account email. Choosing Gravatar sends a hash of your email to Gravatar to retrieve the image.
+Open your name in the upper-right corner and choose **Profile** to edit your display name, bio, location and favorite Star Trek series. You can use initials, upload a profile picture, or import your Gravatar using your account email. Choosing Gravatar sends a hash of your email to Gravatar to retrieve the image.
+
+Your **Collection** shows your profile above your books. In **Profile**, choose which details appear when someone visits your shared collection. Your picture, bio, location and favorite series each have a separate checkbox, all off by default. Your display name also appears on your catalog contributions.
 
 The appearance setting in **Profile** lets you choose System, Light or Dark for this browser. **Sign Out** is in the menu under your name.
 
@@ -45,9 +47,11 @@ Open **Friends** in the navigation or choose **Share collection** from Collectio
 
 Choose **Make collection public** for a read-only link that anyone can open. To make the address easier to remember, choose a **Public handle**, such as `excelsior`, and save it. Your link will look like `/u/excelsior`. Your existing generated link also works while sharing is on. Turning sharing off disables both addresses and reserves the handle for you. Turning it back on restores your named address and generates a fresh random link.
 
+Paste either public link into a messaging or social app that supports link previews. The preview shows your display name, the number of distinct editions on your public shelf, and up to three book covers. A shelf without cover artwork uses the Starfleet Library emblem. Turning off public sharing stops new preview requests. Some apps keep their own copy of a preview they already fetched.
+
 When you visit another member’s public collection, choose **Add friend** to send them a request. Guests can sign in from the shelf and then choose whether to send the request. The recipient can accept in **Friends** or on the sender’s public shelf. For a private collection, exchange friend codes.
 
-Shared views show the member’s display name and owned editions from the approved catalog. Wishlists, notes, ratings, reading progress and dates stay private.
+Visitors see your display name, owned editions and the profile details you choose to share. These choices apply to both accepted friends and visitors to a public collection. Use **Friends** to control who can open the collection. Wishlists, notes, ratings and reading progress stay private.
 
 To share a cover, link to the book’s catalog page or a public collection. Cover images display within Starfleet Library. Direct image links and embeds on other websites are blocked.
 

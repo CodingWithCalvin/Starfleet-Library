@@ -101,6 +101,42 @@ body[data-view=profile] .result-bar{display:none}
 #profile-avatar .actions,#avatar-upload,#avatar-gravatar{margin:16px 0 0}
 #avatar-upload small{color:var(--muted)}
 #avatar-upload input{max-width:100%}
+.collection-visibility{min-width:0;margin:0;padding:12px 0 0;border:0;border-top:1px solid var(--line)}
+.collection-visibility legend{padding:0 8px 0 0;font-weight:650}
+.collection-visibility p{max-width:65ch;color:var(--muted);font-size:14px;margin:0 0 8px}
+.collection-visibility>div{display:flex;flex-wrap:wrap;gap:2px 20px}
+.collection-visibility label{display:inline-flex;flex-direction:row;align-items:center;gap:7px;min-height:36px;cursor:pointer}
+.collection-visibility input{margin:0;accent-color:var(--accent)}
+
+#page-heading.has-collector{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 14px}
+.has-collector .heading-copy{display:contents}
+.has-collector .eyebrow{display:none}
+.has-collector .heading-identity{grid-area:1/1;min-width:0;display:flex;align-items:center;gap:12px}
+.has-collector .heading-identity>div{min-width:0;overflow-wrap:anywhere}
+.has-collector #page-title{margin-bottom:2px}
+.has-collector #submit-book{grid-area:1/2}
+#collection-avatar{width:48px;height:48px;font-size:17px}
+#collection-profile{grid-column:1/-1;min-width:0;max-width:72ch;margin-top:9px;overflow-wrap:anywhere}
+#collection-profile dl{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0;font-size:13px}
+#collection-profile dl div{display:flex;align-items:baseline;min-width:0;gap:6px}
+#collection-profile dt{color:var(--muted);flex:none}
+#collection-profile dd{margin:0;font-weight:600}
+#collection-profile p{margin:0;white-space:pre-line;font-size:14px}
+#collection-profile dl+*{margin-top:5px}
+#collection-profile summary{display:flex;align-items:baseline;gap:8px;min-width:0;margin:0;list-style:none;font-size:14px}
+#collection-profile summary::-webkit-details-marker{display:none}
+.bio-preview{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:400}
+.bio-more,.bio-less{flex:none;color:var(--accent);text-decoration:underline}
+.bio-less,#collection-profile details[open] :is(.bio-preview,.bio-more){display:none}
+#collection-profile details[open] .bio-less{display:inline}
+#collection-profile details[open] p{margin-top:4px}
+@media(max-width:500px){
+  #page-heading.has-collector{gap:0 8px}
+  .has-collector .heading-identity{gap:8px}
+  #collection-avatar{width:36px;height:36px;font-size:14px}
+  .collection-visibility>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px}
+  .collection-visibility label{min-height:44px}
+}
 .delete-account{border-color:var(--danger)}
 .delete-account h2{color:var(--danger)}
 .delete-account p{max-width:60ch}

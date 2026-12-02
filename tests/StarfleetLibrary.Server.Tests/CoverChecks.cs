@@ -4,9 +4,12 @@ namespace StarfleetLibrary.Server.Tests;
 
 internal static class CoverChecks
 {
-    internal static async Task<HttpResponseMessage> Image(HttpClient client, string id, bool legacy = false)
+    internal static Task<HttpResponseMessage> Image(HttpClient client, string id, bool legacy = false) =>
+        ImageAt(client, "/api/covers/" + id, legacy);
+
+    internal static async Task<HttpResponseMessage> ImageAt(HttpClient client, string path, bool legacy = false)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/covers/" + id);
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Accept.ParseAdd("image/webp, image/jpeg, image/*");
         if (legacy)
             request.Headers.Referrer = new Uri(client.BaseAddress!, "/");
