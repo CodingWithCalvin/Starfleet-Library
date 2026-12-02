@@ -9,7 +9,7 @@ public static class CatalogEndpoints
 {
     public static void Map(WebApplication app)
     {
-        app.MapGet("/api/lookup/{isbn}", async (string isbn, StarfleetLibrary.Uno.Services.ISBNLookup lookup, HttpContext context) =>
+        app.MapGet("/api/lookup/{isbn}", async (string isbn, ISBNLookup lookup, HttpContext context) =>
         {
             if (!IsbnUtility.IsValid(isbn)) return Results.BadRequest(new { error = "Enter a valid ISBN-10 or ISBN-13." });
             try { return Results.Ok(await lookup.FindAsync(isbn, context.RequestAborted)); }

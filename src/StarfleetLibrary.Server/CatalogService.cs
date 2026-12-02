@@ -19,10 +19,19 @@ public sealed class CatalogService(LibraryDatabase db)
     public async Task<Proposal> SubmitAsync(Guid memberId, EditionMetadata metadata, Guid? editionId = null,
         long baseVersion = 0, Guid? workId = null, Guid? supersedes = null, CancellationToken ct = default)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var proposal = await AddProposalAsync(memberId, metadata, editionId, baseVersion, workId, supersedes, ct);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return proposal;
+    }
+
+    internal async Task<Proposal> AddProposalAsync(Guid memberId, EditionMetadata metadata, Guid? editionId,
+        long baseVersion, Guid? workId, Guid? supersedes, CancellationToken ct)
+    {
         await MemberAsync(memberId, ct);
         if (metadata.ValidationError is { } error) throw new CatalogException(error);
         metadata = metadata.Normalize();
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         if (metadata.CoverAssetId is { } asset && !await CoverStorage.CanUseAsync(db, asset, memberId, ct))
             throw new CatalogException("Upload a cover or choose an existing catalog cover before submitting.");
         Definition definition;
@@ -68,8 +77,6 @@ public sealed class CatalogService(LibraryDatabase db)
         var proposal = new Proposal { EditionId = definition.Id, SubmitterId = memberId, BaseVersion = baseVersion, Metadata = JsonSerializer.Serialize(metadata, Json), CoverAssetId = metadata.CoverAssetId };
         db.Proposals.Add(proposal);
         Audit(memberId, proposal.Id, "proposal.submitted", "Submitted for independent review.");
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
         return proposal;
     }
 
@@ -91,7 +98,7 @@ public sealed class CatalogService(LibraryDatabase db)
         review.Approve = approve; review.Comment = comment.Trim(); review.ReviewedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         await db.SaveChangesAsync(ct);
         var approvals = await db.Reviews.CountAsync(x => x.ProposalId == proposalId && x.Approve && !db.Members.Any(m => m.Id == x.MemberId && m.Suspended), ct);
-        if (approvals >= RequiredApprovals) Publish(definition, proposal);
+        if (approvals >= RequiredApprovals) await PublishAsync(definition, proposal, ct);
         Audit(memberId, proposalId, approve ? "review.approved" : "review.correction-requested", review.Comment);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -151,7 +158,7 @@ public sealed class CatalogService(LibraryDatabase db)
         if (proposal.State != ReviewState.Pending || proposal.BaseVersion != 0 || definition.Version != 0 || definition.Withdrawn ||
             proposal.BootstrapImportId is not { } batchId || !await db.BootstrapImports.AnyAsync(x => x.Id == batchId && x.ClosedAt == null, ct))
             throw new CatalogException("This is not a new definition in the open initial import. It needs community approval.", 409);
-        Publish(definition, proposal, memberId, "Initial import administrator approval: " + reason.Trim());
+        await PublishAsync(definition, proposal, ct, memberId, "Initial import administrator approval: " + reason.Trim());
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
     }
 
@@ -165,7 +172,7 @@ public sealed class CatalogService(LibraryDatabase db)
         await db.SaveChangesAsync(ct);
     }
 
-    private async Task AdminAsync(Guid memberId, CancellationToken ct)
+    internal async Task AdminAsync(Guid memberId, CancellationToken ct)
     {
         var member = await MemberAsync(memberId, ct);
         if (!member.IsAdmin && !member.IsOwner) throw new CatalogException("Administrator access required.", 403);
@@ -177,13 +184,16 @@ public sealed class CatalogService(LibraryDatabase db)
         return member is { Suspended: false } ? member : throw new CatalogException("Sign in to an active account.", 401);
     }
 
-    private void Publish(Definition definition, Proposal proposal, Guid? actor = null, string? reason = null)
+    private async Task PublishAsync(Definition definition, Proposal proposal, CancellationToken ct, Guid? actor = null, string? reason = null)
     {
         var metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, Json)!;
         definition.Version++; definition.ApprovedMetadata = proposal.Metadata; definition.Title = metadata.Title;
         definition.CoverAssetId = metadata.CoverAssetId;
         definition.Isbn13 = IsbnUtility.Canonical(metadata.Isbn); proposal.State = ReviewState.Approved;
         Audit(actor ?? proposal.SubmitterId, proposal.Id, "definition.published", reason ?? $"Revision {definition.Version}; {RequiredApprovals} independent approvals.");
+        // Persist the new revision inside the approval transaction so matching sees it.
+        await db.SaveChangesAsync(ct);
+        await SpreadsheetImports.ReleaseForPublicationAsync(db, definition, ct);
     }
 
     private void Audit(Guid actor, Guid subject, string action, string reason) =>

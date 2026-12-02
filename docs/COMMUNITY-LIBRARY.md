@@ -1,11 +1,11 @@
 # Accounts and community catalog
 
-This describes the Azure account service and its Windows, iPhone and browser clients. The original paired Cloudflare library remains separate during migration.
+This describes the Azure account service and the website and native iPhone app. The original paired Cloudflare library remains separate during migration.
 
 ## Agreed product rules
 
-- Website, Windows and iPhone use one account and automatically synchronize its collection and wishlist.
-- Register with an email address. The verification link lets the mailbox owner choose a password. The same credentials work on the website, Windows and iPhone.
+- The website and iPhone app use one account and automatically synchronize its collection and wishlist.
+- Register with an email address. The verification link lets the mailbox owner choose a password. The same credentials work on the website and iPhone.
 - Any signed-in member can submit a definition or propose a correction. ISBN lookup supplies a draft, not an approved record or proof of eligibility.
 - Only officially licensed Star Trek publications are eligible, including novels, comics, reference books, technical manuals and guides. Narrative canon is not the eligibility test.
 - A new definition must be approved before anyone can add it to a collection or wishlist. Pending submissions have their own screen.
@@ -46,25 +46,26 @@ Deployment instructions are in [the Azure guide](../infra/azure/README.md).
 
 ## Importing an existing collection
 
-In desktop Settings, **Export catalog backup** produces a JSON catalog. **Export library with covers** produces ZIP files with the same records and available local cover images. Large libraries split into multiple parts in the selected folder to stay within the upload limit; upload each part. Neither export changes the original library or includes account credentials or sync keys.
+1. Sign in to the website and choose **Import collection → Download the Excel template**.
+2. Enter one copy per row on the first worksheet. An ISBN-10 or ISBN-13 identifies an edition. If you have no ISBN, enter both **Title** and **Author**. Save ISBNs as text to preserve leading zeros.
+3. Fill in the format and kind when known. Formats include Paperback, Hardcover, Ebook and Audiobook. Kinds are Book and Comic. Set **Ownership** to Wishlist for books you want, or leave it blank for Owned. **Notes** are private to your account. If updating a recurring source list, keep each copy’s unique **Source ID** (UUID) across uploads.
+4. Save as `.xlsx` with plain values. Uploads accept up to 5 MB and 5,000 copies. Choose **Import workbook** to see how many copies were added, queued or previously imported.
 
-Sign in to the website and choose **Import collection**. Upload the JSON or ZIP to create a private preview. Exact ISBN matches are ready only when the shared definition is approved and its format and publication kind match the original copy. An ebook with a print edition's ISBN is flagged for review. Title matches are suggestions that require a choice.
+Approved edition matches go directly to Collection or Wishlist. Under **Your spreadsheet imports**, **Needs validation** means the edition must be identified. **Awaiting approval** means a definition is under review. The copy appears in your account on all devices when its edition is approved or an administrator matches it to an existing approved edition.
 
-Use **Review match** to select the correct approved edition or submit a definition using the original metadata and included cover. New definitions require eligibility evidence and normal community approval. An administrator can use the separately audited initial-catalog exception while the one-time import is open.
+On **Review submissions → Spreadsheet validation**, members can check the supplied book information, prepare a definition, and provide a publisher or license-holder link explaining its eligibility. Three other members must approve a new definition. An administrator can also match an approved edition or decline an entry with a reason. The uploader sees that reason beside **Declined** in their import history. Reviewers see bibliographic details. Personal notes and shelf choices stay private.
 
-**Import ready copies** preserves individual copies, collection/wishlist status, notes, rating, reading progress and dates. Repeating an import skips previously imported source identifiers, including across different backup files; it does not overwrite later edits or resurrect deleted copies. Saved previews remain private to their uploader, including from other administrators. Discarding a preview keeps already imported copies.
+An older preview saved before spreadsheet imports became available can still be opened under **Earlier saved previews** and finished using **Import ready copies**.
 
-JSON files are limited to 10 MB; ZIP transfers to 100 MB, 5,000 copies and 5 MB per cover. ZIP files are read without extracting paths to disk, and images are validated and re-encoded before storage. Uploaded artwork does not replace an approved shared cover without a reviewed definition change.
+## Signing in on iPhone
 
-## Signing in on Windows and iPhone
-
-On Windows, open **Settings → Your library account → Sign in**. On iPhone, tap **Account → Sign in**. The app opens the system browser. Sign in with your library email and password, compare the short connection code with the app, approve, then return to the app. No pairing code or password needs copying between devices. Provider availability depends on the deployment's OAuth configuration.
+On iPhone, tap **Account → Sign in**. The app opens the system browser. Sign in with your library email and password, compare the short connection code with the app, approve, then return to the app. No pairing code or password needs copying between devices.
 
 Collection, Wishlist and Buying guide use that account's downloaded copies. **Add** searches approved editions by title or ISBN; scanning an ISBN on iPhone checks your current copies and can search the shared catalog. Each addition is a separate copy. **Edit your copy** changes private shelf, reading status, progress, rating and notes. **Propose book or cover correction** opens the shared definition on the website for community review.
 
-The account library stays usable offline after synchronization. Personal edits are queued on disk and retried; conflicting changes require a choice. Native credentials use Windows user data protection or the iPhone's device-only Keychain. Account sessions expire after 30 days and can be revoked through the website. Sign in again to resume syncing saved edits.
+The account library stays usable offline after synchronization. Personal edits are queued on disk and retried; conflicting changes require a choice. Native credentials use the iPhone's device-only Keychain. Account sessions expire after 30 days and can be revoked through the website. Sign in again to resume syncing saved edits.
 
-Original local/paired libraries are not uploaded or replaced by signing in. They remain available through **Open original local library** on Windows or **Open original paired library** on iPhone. Export from the original Windows library and use the website's import preview to migrate. Every account and service has its own local cache; signing out preserves unsent changes for that account and does not reveal a different account's cached library.
+An existing paired library stays on the iPhone and remains available through **Open original paired library**. To bring books into your account, use the Excel template on the website’s **Import collection** page. Every account and service has its own local cache; signing out preserves unsent changes for that account and does not reveal a different account's cached library.
 
 ## Migration and release order
 

@@ -11,6 +11,7 @@ public sealed partial class MainPage
     private async Task RunAppearanceSmokeAsync()
     {
         if (Environment.GetEnvironmentVariable("STARFLEET_CI_APPEARANCE_LIVE") != "1") return;
+        PaletteChecks.Run();
         store.Accounts.UseOriginalLibrary();
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "appearance-smoke");
         Directory.CreateDirectory(directory);

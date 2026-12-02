@@ -35,7 +35,7 @@ public static class BarcodeScanner
         public override void ViewDidLoad()
         {
             base.ViewDidLoad(); View!.BackgroundColor = UIColor.Black;
-            var hint = new UILabel { Text = connectionCode ? "Scan the QR code in desktop Settings → Connect iPhone" : "Fit the whole ISBN / UPC barcode inside the camera view", TextColor = UIColor.White, Lines = 2, TextAlignment = UITextAlignment.Center, TranslatesAutoresizingMaskIntoConstraints = false };
+            var hint = new UILabel { Text = connectionCode ? "Scan the connection QR code for your original library" : "Fit the whole ISBN / UPC barcode inside the camera view", TextColor = UIColor.White, Lines = 2, TextAlignment = UITextAlignment.Center, TranslatesAutoresizingMaskIntoConstraints = false };
             View.AddSubview(hint);
             var manual = Button(connectionCode ? "Paste code" : "Enter ISBN", () => Finish("manual")); var cancel = Button("Cancel", () => Finish(null));
             View.AddSubview(manual); View.AddSubview(cancel);

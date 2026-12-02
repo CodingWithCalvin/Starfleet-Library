@@ -24,7 +24,7 @@ test('owner reviews underlying catalog data and adds approved copies without exp
   await page.goto('/?view=admin');
   await expect(page.getByRole('heading',{name:'Administration',exact:true})).toBeVisible();
   await expect(page.getByRole('heading',{name:'Book definitions',exact:true})).toBeVisible();
-  await expect(page.locator('#admin-definitions tbody tr')).toHaveCount(3);
+  await expect(page.locator(`[data-admin-definition="${fixture.editionId}"]`)).toBeVisible();
   await page.locator('#admin-definitions button').first().click();
   await expect(page.getByRole('heading',{name:'Audit history'})).toBeVisible();
   await page.getByRole('button',{name:'Close and return to the list'}).click();
@@ -67,20 +67,48 @@ test('native definition links open the matching approved book',async({page})=>{
   await expect(page.locator('#dialog-content')).toContainText('The Genesis Wave');
 });
 
-test('collection import previews format conflicts and adds only approved matches',async({page,context})=>{
+test('Excel import adds approved matches, queues unknown editions and preserves their review history',async({page,context})=>{
   const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
   await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
   await page.goto('/?view=import');
-  await page.locator('#import-file').setInputFiles({name:'original-library.json',mimeType:'application/json',buffer:Buffer.from(fixture.importBackup)});
-  await page.getByRole('button',{name:'Preview import',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Import 2 ready copies',exact:true})).toBeEnabled();
-  await page.getByRole('button',{name:'Review match',exact:true}).click();
-  await expect(page.locator('#dialog-content .notice')).toContainText('will not change its format');
-  await page.getByRole('button',{name:'Close and return to the list'}).click();
-  await page.getByRole('button',{name:'Import 2 ready copies',exact:true}).click();
-  await expect(page.locator('#notice')).toContainText('Imported 2 copies. 1 still need');
-  await expect(page.getByRole('button',{name:'Import 0 ready copies',exact:true})).toBeDisabled();
-  await page.screenshot({path:'../../work/browser-import.png',fullPage:true});
+  await expect(page.getByRole('link',{name:'Download the Excel template'})).toHaveAttribute('href','/library-import-template.xlsx');
+  const file={name:'collection.xlsx',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',buffer:Buffer.from(fixture.importWorkbook,'base64')};
+  await page.locator('#import-file').setInputFiles(file);
+  await page.getByRole('button',{name:'Import workbook'}).click();
+  await expect(page.locator('#notice')).toContainText('1 added · 2 queued · 0 already imported');
+  const imported=page.getByRole('row').filter({hasText:'Browser spreadsheet candidate'});
+  await expect(imported).toContainText('Needs validation');
+  await page.locator('#import-file').setInputFiles(file);
+  await page.getByRole('button',{name:'Import workbook'}).click();
+  await expect(page.locator('#notice')).toContainText('0 added · 0 queued · 3 already imported');
+  await page.getByRole('button',{name:'Review submissions',exact:true}).click();
+  await page.getByRole('button',{name:/Browser spreadsheet candidate/}).click();
+  await page.getByRole('button',{name:'Prepare a definition'}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog.getByLabel('Title',{exact:true})).toHaveValue('Browser spreadsheet candidate');
+  await expect(dialog.getByRole('combobox',{name:'Format',exact:true})).toHaveValue('');
+  await expect(dialog.getByRole('combobox',{name:'Publication type',exact:true})).toHaveValue('');
+  await dialog.getByRole('combobox',{name:'Format',exact:true}).selectOption({label:'E-book'});
+  await dialog.getByRole('combobox',{name:'Publication type',exact:true}).selectOption({label:'Comic'});
+  await dialog.getByLabel('Publisher',{exact:true}).fill('Test publisher');
+  await dialog.getByLabel('Publisher / issue identifier').fill('BROWSER-TEST-ISSUE');
+  await dialog.getByLabel('Publisher or license-holder page').fill('https://publisher.example/browser-fixture');
+  await dialog.getByLabel('How does the source establish eligibility?').fill('Synthetic evidence for this local browser fixture.');
+  await dialog.getByRole('button',{name:'Submit for review'}).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole('button',{name:/Browser spreadsheet candidate/})).toContainText('0 / 3 approvals');
+  await page.getByRole('button',{name:'Import collection',exact:true}).click();
+  await expect(imported).toContainText('Awaiting approval');
+  await page.getByRole('button',{name:'Review submissions',exact:true}).click();
+  await page.getByRole('button',{name:/Browser off-topic candidate/}).click();
+  await page.getByRole('button',{name:'Decline entry'}).click();
+  await dialog.getByLabel('Reason').fill('The publisher identifies this as an unrelated series.');
+  await dialog.getByRole('button',{name:'Save decision'}).click();
+  await expect(dialog).not.toBeVisible();
+  await page.getByRole('button',{name:'Import collection',exact:true}).click();
+  const declined=page.getByRole('row').filter({hasText:'Browser off-topic candidate'});
+  await expect(declined).toContainText('Declined');
+  await expect(declined).toContainText('unrelated series');
 });
 
 test('new edition drafts can link formats to an approved work',async({page,context})=>{

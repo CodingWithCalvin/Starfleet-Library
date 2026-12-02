@@ -7,6 +7,7 @@ using StarfleetLibrary.Core;
 // This suite returns a failing process exit code when any assertion fails.
 var tests = new (string Name, Func<Task> Run)[]
 {
+    ("ISBN lookup fills verified numbers and keeps optional failures harmless", LookupChecks.Run),
     ("ISBN checksums and formatting", () => Run(IsbnChecksums)),
     ("Printable shopping lists preserve filters, edition details and safe HTML", () => Run(ShoppingPrintChecks.Documents)),
     ("Malformed ISBNs never validate", () => Run(InvalidIsbns)),
@@ -28,6 +29,9 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Book validation and progress boundaries", () => Run(BookValidation)),
     ("Backup preserves edition and reading metadata", () => Run(BackupRoundTrip)),
     ("Large cover exports split into importable parts without changing copies or artwork", TransferChecks.LargeLibrary),
+    ("Excel imports preserve ISBNs, headers, copy identities and private collection data", SpreadsheetChecks.Values),
+    ("Excel rejects inconsistent rows, unsafe workbook parts and oversized uploads", SpreadsheetChecks.Invalid),
+    ("The downloadable Excel template imports after one book is entered", SpreadsheetChecks.WebsiteTemplate),
     ("Legacy Swift version-1 backup imports", () => Run(LegacySwiftImport)),
     ("Invalid and unsupported backups are rejected", () => Run(InvalidBackups)),
     ("Exact matches include owned and wished equivalent ISBNs", () => Run(ExactMatching)),

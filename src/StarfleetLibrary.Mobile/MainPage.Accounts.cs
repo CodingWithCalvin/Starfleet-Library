@@ -9,7 +9,7 @@ public sealed partial class MainPage
     private bool accountConnecting;
     private async Task InitializeAccountAsync()
     {
-        try { store.Accounts.Restore(await AccountSessionStorage.ReadAsync(MobileStore.Root)); }
+        try { store.Accounts.Restore(await AccountSessionStorage.ReadAsync()); }
         catch (Exception error) { SyncStatus.Content = "Saved sign-in could not be opened: " + error.Message; }
     }
     private async void AccountClicked(object sender, RoutedEventArgs e)
@@ -49,7 +49,7 @@ public sealed partial class MainPage
                     {
                         try { await new AccountApi(client).SignOutAsync(); } catch (Exception error) when (error is HttpRequestException or AccountRequestException or TaskCanceledException) { }
                     }
-                    await AccountSessionStorage.DeleteAsync(MobileStore.Root); store.Accounts.SignOut(); ShowShelf(); SyncStatus.Content = "Sign in to your library · Tap here"; break;
+                    await AccountSessionStorage.DeleteAsync(); store.Accounts.SignOut(); ShowShelf(); SyncStatus.Content = "Sign in to your library · Tap here"; break;
             }
         }
         catch (Exception error) { await Message(error.Message); }
@@ -60,7 +60,7 @@ public sealed partial class MainPage
         try
         {
             var session = await AccountDialogs.SignInAsync(XamlRoot); if (session is null) return;
-            await AccountSessionStorage.SaveAsync(MobileStore.Root, session); store.Accounts.Activate(session); ShowShelf();
+            await AccountSessionStorage.SaveAsync(session); store.Accounts.Activate(session); ShowShelf();
         }
         finally { accountConnecting = false; }
         await SyncAsync();
