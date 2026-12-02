@@ -41,7 +41,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
-    foreach (var (name, limit) in new[] { ("signin", 20), ("poll", 60), ("write", 60) })
+    foreach (var (name, limit) in new[] { ("password", 30), ("signin", 20), ("poll", 60), ("write", 60) })
         options.AddPolicy(name, context => RateLimitPartition.GetFixedWindowLimiter(
             context.User.Identity?.IsAuthenticated == true ? AccountAuthentication.UserId(context.User).ToString() : context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
@@ -88,7 +88,8 @@ app.Use(async (context, next) =>
     {
         var origin = context.Request.Headers.Origin.ToString();
         if (origin.Length > 0 && origin != $"{context.Request.Scheme}://{context.Request.Host}") { context.Response.StatusCode = 403; return; }
-        if (context.User.Identity?.IsAuthenticated == true && context.User.Identity.AuthenticationType != AccountAuthentication.Bearer)
+        if ((context.Request.Path.StartsWithSegments("/api/account") || context.User.Identity?.IsAuthenticated == true)
+            && context.User.Identity?.AuthenticationType != AccountAuthentication.Bearer)
             await context.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(context);
     }
     await next();
@@ -106,7 +107,7 @@ app.MapGet("/health", async (LibraryDatabase db) => await db.Database.CanConnect
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 {
     await using var scope = app.Services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<LibraryDatabase>().Database.EnsureCreatedAsync();
+    await DevelopmentDatabase.InitializeAsync(scope.ServiceProvider.GetRequiredService<LibraryDatabase>());
 }
 await app.RunAsync();
 public partial class Program { }

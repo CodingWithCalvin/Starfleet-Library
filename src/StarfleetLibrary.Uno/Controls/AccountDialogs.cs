@@ -34,7 +34,7 @@ public static class AccountDialogs
 #endif
                     async (url, code) =>
                     {
-                        status.Text = $"Sign in in your browser and approve the connection showing {code}. Then return here.\n\nUse the same account as the website to see your collection and wishlist.";
+                        status.Text = $"Sign in with your library email and password in the browser. To connect this device, approve the request showing {code}, then return here.";
                         if (!await Windows.System.Launcher.LaunchUriAsync(url)) throw new InvalidOperationException("The browser could not be opened. Close this dialog and retry.");
                     }, cancellation.Token);
                 dialog.Hide();

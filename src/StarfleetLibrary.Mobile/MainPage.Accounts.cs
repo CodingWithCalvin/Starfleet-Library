@@ -21,7 +21,7 @@ public sealed partial class MainPage
         if (accountConnecting || syncing || pairing) return;
         var account = store.Accounts.Library;
         var panel = new StackPanel { Spacing = 14 };
-        panel.Children.Add(Txt(account is null ? "Sign in to the same account as the website to see your collection and wishlist here." : $"Signed in as {account.Session.Member.DisplayName}\n{account.PendingCount} changes waiting to sync."));
+        panel.Children.Add(Txt(account is null ? "Use your library email and password to sync your collection and wishlist." : $"Signed in as {account.Session.Member.DisplayName}\n{account.PendingCount} changes waiting to sync."));
         var action = "";
         var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = AppAppearance.Theme, Title = "Library account", Content = panel, CloseButtonText = "Close" };
         void Add(string name, string choice) => panel.Children.Add(Btn(name, (_, _) => { action = choice; dialog.Hide(); }));

@@ -12,6 +12,7 @@ using Microsoft.Extensions.Options;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server;
 using StarfleetLibrary.Server.Data;
+using StarfleetLibrary.Server.Tests;
 using SkiaSharp;
 
 var root = Path.Combine(Path.GetTempPath(), "starfleet-account-tests-" + Guid.NewGuid().ToString("N"));
@@ -20,9 +21,11 @@ var checkout = new DirectoryInfo(AppContext.BaseDirectory);
 while (checkout is not null && !File.Exists(Path.Combine(checkout.FullName, "StarfleetLibrary.Uno.slnx"))) checkout = checkout.Parent;
 var serverRoot = Path.Combine(checkout?.FullName ?? throw new InvalidOperationException("Checkout not found."), "src", "StarfleetLibrary.Server");
 var browserTests = args.Contains("--browser");
+var mailbox = new TestMailbox();
 await using var factory = new WebApplicationFactory<CatalogService>().WithWebHostBuilder(builder =>
 {
     builder.UseContentRoot(serverRoot);
+    builder.ConfigureServices(services => services.AddSingleton<IAccountEmailSender>(mailbox));
     builder.UseEnvironment("Testing");
     builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
     {
@@ -234,12 +237,16 @@ try
     await Status(await native.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
     await Status(await clients[0].GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
     Pass("native sign-in requires the original proof, is single-use, and can revoke all devices");
+    var loginFixture = await PasswordChecks.Run(Client, mailbox, clients[5], members[5].Id);
+    Pass("email verification, password recovery, session revocation and existing owner enrollment");
     Console.WriteLine($"{checks}/{checks} server checks passed.");
     if (browserTests)
     {
-        var cookie = clients[5].DefaultRequestHeaders.GetValues("Cookie").Single().Split(';')[0]["Starfleet.Session=".Length..];
+        var cookie = clients[5].DefaultRequestHeaders.GetValues("Cookie").Single().Split(';', StringSplitOptions.TrimEntries).Single(pair => pair.StartsWith("Starfleet.Session=", StringComparison.Ordinal))["Starfleet.Session=".Length..];
+        using var signupClient = Client();
+        var signupToken = await PasswordChecks.PrepareBrowserSignup(signupClient, mailbox);
         var fixture = Path.Combine(checkout!.FullName, "work", "browser-fixture.json"); Directory.CreateDirectory(Path.GetDirectoryName(fixture)!);
-        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importBackup = System.Text.Encoding.UTF8.GetString(backupBytes) }));
+        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importBackup = System.Text.Encoding.UTF8.GetString(backupBytes) }));
         Console.WriteLine("BROWSER_FIXTURE_READY");
         await Task.Delay(Timeout.Infinite);
     }

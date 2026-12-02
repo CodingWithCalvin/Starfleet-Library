@@ -1,5 +1,6 @@
 import {seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
 import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js';
+import {passwordDialogs, readPasswordLink} from './passwords.js';
 
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -8,12 +9,15 @@ const publicationTypes = ['Novel','Comic','Reference book','Technical manual','G
 const states = ['Pending','Approved','Rejected','Superseded'];
 const titles = {catalog:'Book catalog',collection:'Collection',wishlist:'Wishlist',guide:'Buying guide',reviews:'Review submissions',submissions:'My submissions',account:'Your account',admin:'Administration'};
 titles.import='Import collection';
-const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the edition and its licensing evidence. Three other members must approve each revision.',submissions:'Track your definitions and proposed corrections.',account:'One library across your devices. Link providers to use more than one way to sign in.'};
+const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the edition and its licensing evidence. Three other members must approve each revision.',submissions:'Track your definitions and proposed corrections.',account:'Manage your library sign-in and devices.'};
 descriptions.admin='Review shared book data, handle reports and manage catalog availability. Personal libraries remain private.';
 descriptions.import='Bring your original collection, wishlist and reading history into your account. Review edition matches before importing.';
 const defaults = () => ({search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',layout:'covers',first:1,last:97,physical:true});
 const state = {account:null, editions:[], copies:[], ownEditions:[], withdrawn:[], proposals:[], arcs:[], novels:[], view:'catalog', filters:{}, generation:0};
 let detailEdition = null;
+const passwordLink = readPasswordLink();
+const passwords = passwordDialogs({api, modal, busy, finishSignIn, rememberDestination, refreshAccount});
+const destinationKey = 'starfleet.signin.destination';
 const filters = () => state.filters[state.view] ??= defaults();
 
 async function api(path, method='GET', data) {
@@ -24,7 +28,11 @@ async function api(path, method='GET', data) {
   else if (data !== undefined) {body=JSON.stringify(data);headers['Content-Type']='application/json';}
   const response = await fetch(path,{method,headers,body,credentials:'same-origin',cache:'no-store'});
   const result = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) throw new Error(result?.error ?? (response.status === 401 ? 'Sign in to continue.' : `The request failed (${response.status}). Please try again.`));
+  if (!response.ok) {
+    const error = new Error(result?.error ?? (response.status === 401 ? 'Sign in to continue.' : response.status === 429 ? 'Too many attempts. Please try again later.' : `The request failed (${response.status}). Please try again.`));
+    error.status = response.status;
+    throw error;
+  }
   return result;
 }
 function message(text) {$('#notice').textContent=text;$('#notice').hidden=!text;}
@@ -86,12 +94,54 @@ async function navigate(view, push=true) {
     if(generation===state.generation)render();
   } catch(error){if(generation===state.generation){$('#content').innerHTML='<p class="empty">This view could not be loaded. Your saved library is unchanged.</p>';message(error.message);}}
 }
-function signInButtons(returnTo=location.pathname+location.search) {
-  if(!state.account?.providers.length)return '<p class="notice">Sign-in is being configured. You can browse approved books while the service is being set up.</p>';
-  return `<div class="providers">${state.account.providers.map(provider => `<a class="button" href="/auth/signin/${provider}?returnTo=${encodeURIComponent(returnTo)}">Continue with ${provider}</a>`).join('')}</div>`;
+function signInButtons() {
+  return '<div class="actions"><button data-action="signin" class="primary">Sign in</button><button data-action="register">Create an account</button></div>';
+}
+
+async function refreshAccount() {
+  state.account = await api('/api/account');
+  $('#account-button').textContent = state.account.member?.displayName ?? 'Sign in';
+  $('#admin-nav').hidden = !state.account.member?.isAdmin;
+  return state.account.member;
+}
+
+function rememberDestination() {
+  // Only these library routes are resumed. Never persist passwords, email links or tokens.
+  const query = new URLSearchParams(location.search);
+  const destination = {
+    view: state.view,
+    connect: query.get('connect'),
+    definition: query.get('definition'),
+    expires: Date.now() + 30 * 60 * 1000
+  };
+  try { sessionStorage.setItem(destinationKey, JSON.stringify(destination)); } catch {}
+}
+
+async function finishSignIn() {
+  const member = await refreshAccount();
+  if (!member) return false;
+  closeModal();
+  const current = new URLSearchParams(location.search);
+  let remembered;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(destinationKey));
+    if (passwordLink && saved?.expires > Date.now()) remembered = saved;
+    sessionStorage.removeItem(destinationKey);
+  } catch {}
+  const view = current.get('view') || remembered?.view || (state.view === 'catalog' ? 'collection' : state.view);
+  const connect = current.get('connect') || remembered?.connect;
+  const definition = current.get('definition') || remembered?.definition;
+  await navigate(definition ? 'catalog' : view, false);
+  const destination = new URLSearchParams({view: state.view});
+  if (connect) destination.set('connect', connect);
+  if (definition) destination.set('definition', definition);
+  history.replaceState(null, '', '/?' + destination);
+  if (connect) await nativeConnect(connect);
+  else if (definition) showEdition(definition);
+  return true;
 }
 function renderSignIn() {
-  $('#content').innerHTML=`<section class="empty"><h2>Your library, wherever you are</h2><p>Sign in to keep your collection and wishlist together on every device.</p>${signInButtons()}<small>Your collection and notes are private to your account.</small></section>`;
+  $('#content').innerHTML=`<section class="account-panel"><h2>Sign in to your library</h2><p>Use your library email and password to see your collection and wishlist.</p>${signInButtons()}</section>`;
 }
 function render() {
   if(['admin','import'].includes(state.view))return;
@@ -126,8 +176,11 @@ function renderReviews() {
   $('#content').innerHTML=state.proposals.length?`<div class="review-list">${state.proposals.map(p=>`<button class="review-item" data-proposal="${p.id}"><span><strong>${escape(p.metadata.title)}</strong><small>${formats[p.metadata.format]} · ${escape(p.metadata.isbn||p.metadata.publisherIdentifier)} · ${states[p.state]}</small></span><span class="review-votes">${p.approvals} / ${p.requiredApprovals} approvals</span></button>`).join('')}</div>`:'<p class="empty">No submissions to show.</p>';
 }
 function renderAccount() {
-  const a=state.account;
-  $('#content').innerHTML=`<div class="account-panel"><p class="account-name">${escape(a.member.displayName)}</p><p>Your collection and notes are stored privately in your account. Approved book metadata and covers are shared with the community.</p><h3>Ways to sign in</h3><div class="providers">${a.providers.map(p=>a.linkedProviders.includes(p)?`<div class="notice">${p} connected</div>`:`<button data-link="${p}">Connect ${p} to this account</button>`).join('')}</div><p class="muted">Connect additional providers here before using them to sign in. Signing in separately can create another account.</p><div class="actions"><button data-action="export">Export my library</button><button data-action="signout">Sign out</button><button data-action="revoke" class="danger">Sign out all devices</button></div></div>`;
+  const member = state.account.member;
+  const credentials = member.hasPassword
+    ? `<p>${escape(member.email)}</p><button data-action="forgot-password">Reset password</button>`
+    : '<p>Set up email sign-in to keep access to this library after you sign out.</p><button class="primary" data-action="enroll">Set up email sign-in</button>';
+  $('#content').innerHTML = `<div class="account-panel"><p class="account-name">${escape(member.displayName)}</p>${credentials}<div class="actions"><button data-action="export">Export my library</button><button data-action="signout">Sign out</button><button data-action="revoke" class="danger">Sign out all devices</button></div></div>`;
 }
 function showEdition(id,copyId,workId) {
   const e=edition(id);if(!e)return;detailEdition=e;
@@ -152,7 +205,7 @@ async function addCopy(id,ownership) {
   await loadCollection();showEdition(id);render();message(ownership===1?'Added to your wishlist.':'Added an owned copy.');
 }
 function metadataForm(existing=null,proposal=null,related=null,importRow=null) {
-  if(!state.account.member){modal('Sign in to contribute',signInButtons());return;}
+  if(!state.account.member){passwords.login('', 'Sign in to submit an edition for community review.');return;}
   const original=proposal?.metadata||existing?.metadata;
   const m=original?{...original}:{title:'',authors:'',isbn:'',publisherIdentifier:'',publisher:'',publicationYear:'',edition:'',format:0,kind:0,publicationType:0,series:7,bookNumber:'',storyArcId:'',storyArcPart:null,pageCount:0,coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''};
   if(related){Object.assign(m,related.metadata,{isbn:'',publisherIdentifier:'',edition:'',coverAssetId:null});}
@@ -203,18 +256,25 @@ async function showProposal(id) {
   if($('#replace-proposal'))$('#replace-proposal').onclick=()=>metadataForm(null,p);
 }
 async function nativeConnect(id) {
-  if(!state.account.member){modal('Sign in to your app',`<p>Use the same account as your library.</p>${signInButtons('/?connect='+encodeURIComponent(id))}`);return;}
-  const request=await api('/api/native/'+encodeURIComponent(id));
+  if(!state.account.member){passwords.login('', 'Sign in to connect your device to your library.');return;}
+  let request;
+  try { request = await api('/api/native/' + encodeURIComponent(id)); }
+  catch (error) {
+    if (error.status !== 404) throw error;
+    modal('Device request expired', '<p>Return to Starfleet Library on your device and select Sign in again to get a new connection code.</p>');
+    return;
+  }
   modal('Connect Starfleet Library',`<p>Allow the ${request.client==='iphone'?'iPhone':'Windows'} app to use your account as <strong>${escape(state.account.member.displayName)}</strong>?</p><p class="notice">Compare this code with the one shown in the app: <strong>${escape(request.comparisonCode)}</strong></p><p>Continue only if you just started signing in on this device.</p><button id="approve-native" class="primary">Connect this device</button>`);
   $('#approve-native').onclick=e=>busy(e.target,async()=>{await api('/api/native/'+encodeURIComponent(id)+'/approve','POST');modal('You’re connected','<p>Return to Starfleet Library. Your collection will load automatically.</p>');history.replaceState(null,'','/?view=collection');});
 }
 async function accountAction(action) {
-  if(action==='signin'){modal('Sign in to Starfleet Library',signInButtons());return;}
+  if(action==='signin'){passwords.login();return;}
+  if(['register','enroll','forgot-password'].includes(action)){passwords.requestEmail(action,state.account.member?.email);return;}
   if(action==='export'){
     const data=await api('/api/collection');const url=URL.createObjectURL(new Blob([JSON.stringify({exportedAt:new Date().toISOString(),...data},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='starfleet-library.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
   }
   if(action==='revoke'&&!confirm('Sign out on every device, including this browser? Your library will remain saved.'))return;
-  await api('/api/account/'+(action==='revoke'?'revoke-all':'signout'),'POST');state.account=await api('/api/account');state.copies=[];state.ownEditions=[];state.proposals=[];$('#account-button').textContent='Sign in';closeModal();await navigate('catalog');
+  await api('/api/account/'+(action==='revoke'?'revoke-all':'signout'),'POST');await refreshAccount();state.copies=[];state.ownEditions=[];state.proposals=[];closeModal();await navigate('catalog');
 }
 async function renderImport() {
   const saved=await api('/api/imports/');
@@ -319,7 +379,6 @@ async function start() {
     if(button.dataset.resolveReport)decisionForm('Resolve report','Record the investigation and outcome. Resolving a report does not change the book automatically.',async reason=>{await api('/api/admin/reports/'+button.dataset.resolveReport+'/resolve','POST',{reason});closeModal();await renderAdmin();});
     if(button.dataset.deleteCopy){if(!confirm('Remove this copy from your library? Other copies and the shared definition will remain.'))return;const copy=state.copies.find(c=>c.id===button.dataset.deleteCopy);await api('/api/collection','POST',{...copy,deleted:true});await loadCollection();closeModal();render();}
     if(button.dataset.action)await accountAction(button.dataset.action);
-    if(button.dataset.link){const result=await api('/api/account/link/'+button.dataset.link,'POST');location.assign(result.path);}
   });});
   document.addEventListener('error',event=>{const img=event.target;if(img instanceof HTMLImageElement&&img.src.includes('/api/covers/')){const placeholder=document.createElement('span');placeholder.className='cover-placeholder '+img.className;placeholder.textContent=img.alt.replace(/^Cover of /,'');img.replaceWith(placeholder);}},true);
   const [account,arcs,reference]=await Promise.all([api('/api/account'),fetch('/shared/story-arcs.json').then(r=>r.json()),fetch('/shared/numbered-novels.tsv').then(r=>r.text())]);
@@ -331,8 +390,11 @@ async function start() {
   restoreFilters();await loadCollection();const query=new URLSearchParams(location.search);
   await navigate(query.get('view')||(account.member?'collection':'catalog'),false);
   if(query.has('definition')){const id=query.get('definition');if(!edition(id))state.editions.push(await api('/api/catalog/'+encodeURIComponent(id)));showEdition(id);}
-  if(query.has('connect'))await nativeConnect(query.get('connect'));
-  if(query.has('signin'))message(query.get('signin')==='already-linked'?'That provider belongs to another library account. Sign in with your original provider.':'Sign-in was cancelled or could not be completed. Please try again.');
+  if(passwordLink) passwords.fromLink(passwordLink, account.member);
+  else if(query.has('connect')) await nativeConnect(query.get('connect'));
+  else if(account.member && !account.member.hasPassword && state.view !== 'account') {
+    message('Set up email sign-in from Your account before signing out.');
+  }
   addEventListener('popstate',()=>navigate(new URLSearchParams(location.search).get('view')||'catalog',false));
 }
 start().catch(error=>{message(error.message);$('#content').innerHTML='<p class="empty">The library could not be loaded. Refresh to try again.</p>';});

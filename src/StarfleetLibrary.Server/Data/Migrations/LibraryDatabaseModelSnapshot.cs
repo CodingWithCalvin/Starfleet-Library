@@ -224,6 +224,45 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.ToTable("Definitions");
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.EmailTicket", b =>
+                {
+                    b.Property<string>("Hash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<long>("CreatedAt")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<long>("ExpiresAt")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("MemberId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("SecurityVersion")
+                        .HasColumnType("int");
+
+                    b.HasKey("Hash");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("MemberId");
+
+                    b.HasIndex("Email", "Purpose", "CreatedAt");
+
+                    b.ToTable("EmailTickets");
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.ExternalIdentity", b =>
                 {
                     b.Property<string>("Provider")
@@ -364,6 +403,34 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.HasIndex("MemberId");
 
                     b.ToTable("Sessions");
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.PasswordAccount", b =>
+                {
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PasswordHash")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<long>("RetryAfter")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("MemberId");
+
+                    b.HasIndex("Email")
+                        .IsUnique();
+
+                    b.ToTable("PasswordAccounts");
                 });
 
             modelBuilder.Entity("StarfleetLibrary.Server.Data.PersonalCopy", b =>
@@ -526,6 +593,13 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.EmailTicket", b =>
+                {
+                    b.HasOne("StarfleetLibrary.Server.Data.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId");
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.ExternalIdentity", b =>
                 {
                     b.HasOne("StarfleetLibrary.Server.Data.Member", null)
@@ -571,6 +645,15 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .WithMany()
                         .HasForeignKey("MemberId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.PasswordAccount", b =>
+                {
+                    b.HasOne("StarfleetLibrary.Server.Data.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

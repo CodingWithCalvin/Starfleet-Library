@@ -3,10 +3,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.OAuth;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using StarfleetLibrary.Server.Data;
@@ -15,12 +13,11 @@ namespace StarfleetLibrary.Server;
 
 public static class AccountAuthentication
 {
-    public const string Cookie = "LibraryCookie", External = "ExternalLogin", Bearer = "LibraryBearer";
-    public static readonly string[] ProviderNames = ["Google", "Microsoft", "Apple", "GitHub"];
+    public const string Cookie = "LibraryCookie", Bearer = "LibraryBearer";
 
     public static void Configure(WebApplicationBuilder builder)
     {
-        var auth = builder.Services.AddAuthentication("Library")
+        builder.Services.AddAuthentication("Library")
             .AddPolicyScheme("Library", null, options => options.ForwardDefaultSelector = context =>
                 context.Request.Headers.Authorization.Count > 0 ? Bearer : Cookie)
             .AddCookie(Cookie, options =>
@@ -40,45 +37,16 @@ public static class AccountAuthentication
                         context.RejectPrincipal();
                 };
             })
-            .AddCookie(External, options => { options.Cookie.Name = "Starfleet.External"; options.ExpireTimeSpan = TimeSpan.FromMinutes(5); })
             .AddScheme<AuthenticationSchemeOptions, LibraryBearerHandler>(Bearer, _ => { });
 
-        foreach (var provider in ProviderNames)
-        {
-            if (!Enabled(builder.Configuration, provider)) continue;
-            void Apply(OAuthOptions options)
-            {
-                options.SignInScheme = External;
-                options.ClientId = builder.Configuration[$"Authentication:{provider}:ClientId"]!;
-                if (provider != "Apple") options.ClientSecret = builder.Configuration[$"Authentication:{provider}:ClientSecret"]!;
-                options.SaveTokens = false;
-                options.Events.OnRemoteFailure = context =>
-                {
-                    context.HandleResponse(); context.Response.Redirect("/?signin=failed"); return Task.CompletedTask;
-                };
-            }
-            switch (provider)
-            {
-                case "Google": auth.AddGoogle(provider, options => { Apply(options); options.UsePkce = true; }); break;
-                case "Microsoft": auth.AddMicrosoftAccount(provider, options => { Apply(options); options.UsePkce = true; }); break;
-                case "GitHub": auth.AddGitHub(provider, options => Apply(options)); break;
-                case "Apple": auth.AddApple(provider, options =>
-                {
-                    Apply(options); options.TeamId = builder.Configuration["Authentication:Apple:TeamId"]!;
-                    options.KeyId = builder.Configuration["Authentication:Apple:KeyId"]!;
-                    options.GenerateClientSecret = true;
-                    options.PrivateKey = (_, _) => Task.FromResult(builder.Configuration["Authentication:Apple:PrivateKey"]!.AsMemory());
-                }); break;
-            }
-        }
+        builder.Services.AddSingleton<IPasswordHasher<Member>, PasswordHasher<Member>>();
+        builder.Services.AddSingleton<PasswordTimingHash>();
+        builder.Services.AddSingleton<AccountMailBudget>();
+        builder.Services.AddScoped<PasswordAccounts>();
+        builder.Services.AddAccountEmail(builder.Configuration);
         builder.Services.AddAuthorization();
         builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-Token");
     }
-
-    public static bool Enabled(IConfiguration config, string provider) => ProviderNames.Contains(provider) &&
-        !string.IsNullOrWhiteSpace(config[$"Authentication:{provider}:ClientId"]) &&
-        (provider == "Apple" ? new[] { "TeamId", "KeyId", "PrivateKey" }.All(key => !string.IsNullOrWhiteSpace(config[$"Authentication:Apple:{key}"])) :
-            !string.IsNullOrWhiteSpace(config[$"Authentication:{provider}:ClientSecret"]));
 
     public static Guid UserId(ClaimsPrincipal principal) => Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
     public static ClaimsPrincipal Principal(Member member, string scheme) => new(new ClaimsIdentity([
@@ -89,70 +57,7 @@ public static class AccountAuthentication
 
     public static void Map(WebApplication app)
     {
-        app.MapGet("/api/account", async (HttpContext context, LibraryDatabase db, Microsoft.AspNetCore.Antiforgery.IAntiforgery csrf, IConfiguration config) =>
-        {
-            var member = context.User.Identity?.IsAuthenticated == true ? await db.Members.FindAsync(UserId(context.User)) : null;
-            var linkedProviders = member is null ? [] : await db.Identities.Where(x => x.MemberId == member.Id).Select(x => x.Provider).ToArrayAsync();
-            return Results.Ok(new { member = member is null ? null : new { member.Id, member.DisplayName, isAdmin = member.IsAdmin || member.IsOwner, member.IsOwner }, linkedProviders,
-                providers = ProviderNames.Where(p => Enabled(config, p)).ToArray(), csrf = csrf.GetAndStoreTokens(context).RequestToken });
-        });
-        app.MapGet("/auth/signin/{provider}", (string provider, string? returnTo, IConfiguration config) =>
-        {
-            if (!Enabled(config, provider)) return Results.NotFound();
-            var properties = new AuthenticationProperties { RedirectUri = "/auth/complete" };
-            properties.Items["provider"] = provider;
-            properties.Items["returnTo"] = SafeReturn(returnTo);
-            return Results.Challenge(properties, [provider]);
-        });
-        app.MapPost("/api/account/link/{provider}", (string provider, HttpContext context, IConfiguration config, IDataProtectionProvider protection) =>
-        {
-            if (!Enabled(config, provider)) return Results.NotFound();
-            var token = protection.CreateProtector("AccountLink", provider).ToTimeLimitedDataProtector()
-                .Protect(UserId(context.User).ToString(), TimeSpan.FromMinutes(5));
-            return Results.Ok(new { path = $"/auth/link/{provider}?request={Uri.EscapeDataString(token)}" });
-        }).RequireAuthorization();
-        app.MapGet("/auth/link/{provider}", (string provider, string request, HttpContext context, IConfiguration config, IDataProtectionProvider protection) =>
-        {
-            if (!Enabled(config, provider) || context.User.Identity?.AuthenticationType != Cookie) return Results.BadRequest();
-            string member;
-            try { member = protection.CreateProtector("AccountLink", provider).ToTimeLimitedDataProtector().Unprotect(request); }
-            catch (CryptographicException) { return Results.BadRequest(); }
-            if (member != UserId(context.User).ToString()) return Results.BadRequest();
-            var properties = new AuthenticationProperties { RedirectUri = "/auth/complete" };
-            properties.Items["provider"] = provider; properties.Items["linkMember"] = member;
-            properties.Items["returnTo"] = "/?view=account";
-            return Results.Challenge(properties, [provider]);
-        }).RequireAuthorization();
-        app.MapGet("/auth/complete", async (HttpContext context, LibraryDatabase db) =>
-        {
-            var external = await context.AuthenticateAsync(External);
-            if (!external.Succeeded || external.Principal is null || Property(external.Properties, "provider") is not { } provider ||
-                external.Principal.FindFirstValue(ClaimTypes.NameIdentifier) is not { Length: > 0 and <= 255 } subject)
-                return Results.Redirect("/?signin=failed");
-            var identity = await db.Identities.FindAsync(provider, subject);
-            Member member;
-            if (Property(external.Properties, "linkMember") is { } linkId)
-            {
-                var current = await context.AuthenticateAsync(Cookie);
-                if (!current.Succeeded || !Guid.TryParse(linkId, out var linked) || UserId(current.Principal!) != linked)
-                    return Results.Redirect("/?signin=failed");
-                if (identity is not null && identity.MemberId != linked) return Results.Redirect("/?signin=already-linked");
-                member = await db.Members.SingleAsync(x => x.Id == linked);
-            }
-            else if (identity is not null) member = await db.Members.SingleAsync(x => x.Id == identity.MemberId);
-            else
-            {
-                var display = external.Principal.FindFirstValue(ClaimTypes.Name)?.Trim();
-                member = new Member { DisplayName = string.IsNullOrEmpty(display) ? "Library member" : display[..Math.Min(display.Length, 120)] };
-                db.Members.Add(member);
-            }
-            if (member.Suspended) return Results.Redirect("/?signin=unavailable");
-            if (identity is null) db.Identities.Add(new() { Provider = provider, Subject = subject, MemberId = member.Id });
-            await db.SaveChangesAsync();
-            await context.SignOutAsync(External);
-            await context.SignInAsync(Cookie, Principal(member, Cookie), new AuthenticationProperties { IsPersistent = true });
-            return Results.Redirect(SafeReturn(Property(external.Properties, "returnTo")));
-        });
+        PasswordAccounts.Map(app);
         app.MapPost("/api/account/signout", async (HttpContext context, LibraryDatabase db) =>
         {
             if (context.User.Identity?.AuthenticationType == Bearer)
@@ -214,9 +119,6 @@ public static class AccountAuthentication
         }).RequireRateLimiting("poll");
     }
 
-    private static string? Property(AuthenticationProperties? properties, string name) => properties is not null && properties.Items.TryGetValue(name, out var value) ? value : null;
-    private static string SafeReturn(string? path) => path is { Length: <= 2048 } && path.StartsWith("/", StringComparison.Ordinal) &&
-        !path.StartsWith("//", StringComparison.Ordinal) && !path.Contains('\\') && !path.Any(char.IsControl) ? path : "/";
     public sealed record NativeStart(string Client, string Challenge);
     public sealed record NativeExchange(Guid Id, string Verifier);
 }

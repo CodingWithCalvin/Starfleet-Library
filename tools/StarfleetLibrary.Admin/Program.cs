@@ -5,7 +5,7 @@ using StarfleetLibrary.Server.Data;
 
 if (args.Length == 0)
 {
-    Console.WriteLine("Commands: migrate | grant-service <managed-identity-client-id> | list-members | grant-owner <member-id>");
+    Console.WriteLine("Commands: migrate | grant-service <managed-identity-client-id> | list-members | grant-owner <member-id> | reserve-email <existing-member-id> <address>");
     Console.WriteLine("Set STARFLEET_SQL_CONNECTION and STARFLEET_SQL_ACCESS_TOKEN in the process environment. Credentials are never printed.");
     return 1;
 }
@@ -43,8 +43,28 @@ switch (args[0])
                 Console.WriteLine($"  {identity.Provider}: {identity.Subject}");
         }
         break;
+    case "reserve-email" when args.Length == 3 && Guid.TryParse(args[1], out var reservedId):
+        var email = PasswordAccount.NormalizeEmail(args[2]) ?? throw new ArgumentException("Enter a valid mailbox.");
+        await using (var reservation = await database.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+        {
+            var member = await database.Members.FindAsync(reservedId) ?? throw new InvalidOperationException("Member not found.");
+            if (member.Suspended) throw new InvalidOperationException("The member is suspended.");
+            var matches = await database.PasswordAccounts.Where(x => x.Email == email || x.MemberId == reservedId).ToListAsync();
+            if (matches.Count == 0)
+            {
+                database.PasswordAccounts.Add(new() { MemberId = reservedId, Email = email });
+                database.Audit.Add(new() { ActorId = reservedId, SubjectId = reservedId, Action = "account.email-reserved",
+                    Reason = "The SQL administrator designated a mailbox for password enrollment on this existing member." });
+                await database.SaveChangesAsync();
+            }
+            else if (matches.Count != 1 || matches[0].MemberId != reservedId || matches[0].Email != email || matches[0].PasswordHash != null)
+                throw new InvalidOperationException("An account already has this address or this member already has an enrollment. No accounts were changed.");
+            await reservation.CommitAsync();
+        }
+        Console.WriteLine("Mailbox reserved. Use Create account with this address and follow the verification email to set the existing member's password.");
+        break;
     case "grant-owner" when args.Length == 2 && Guid.TryParse(args[1], out var memberId):
-        var owner = await database.Members.FindAsync(memberId) ?? throw new InvalidOperationException("Member not found. Sign in through a provider first.");
+        var owner = await database.Members.FindAsync(memberId) ?? throw new InvalidOperationException("Member not found. Create and verify an account first.");
         if (owner.Suspended) throw new InvalidOperationException("The member is suspended.");
         owner.IsOwner = true;
         database.Audit.Add(new() { ActorId = memberId, SubjectId = memberId, Action = "owner.granted", Reason = "Granted by the Azure SQL administrator through the deployment tool." });

@@ -5,11 +5,11 @@ This describes the Azure account service and its Windows, iPhone and browser cli
 ## Agreed product rules
 
 - Website, Windows and iPhone use one account and automatically synchronize its collection and wishlist.
-- Sign-in uses external providers: Google, Microsoft, Apple and additional configured providers. No local email/password registration.
+- Register with an email address. The verification link lets the mailbox owner choose a password. The same credentials work on the website, Windows and iPhone.
 - Any signed-in member can submit a definition or propose a correction. ISBN lookup supplies a draft, not an approved record or proof of eligibility.
 - Only officially licensed Star Trek publications are eligible, including novels, comics, reference books, technical manuals and guides. Narrative canon is not the eligibility test.
 - A new definition must be approved before anyone can add it to a collection or wishlist. Pending submissions have their own screen.
-- Publication requires three other accounts approving the exact submitted revision. The submitter cannot vote; linked provider identities are still one account.
+- Publication requires three other accounts approving the exact submitted revision. The submitter cannot vote.
 - An administrator may approve the initial imported catalog. This exception is restricted to an explicitly opened bootstrap import, records a reason and evidence, and is disabled when the import closes.
 - Later approved changes flow to every collection referencing that definition. Pending changes leave the last approved metadata visible.
 - Use the **Starfleet Library** Azure subscription. Deployment identifiers and secrets belong in deployment configuration, not this public repository.
@@ -27,10 +27,10 @@ Official publisher/license-holder evidence is required. A title containing “St
 ## Azure implementation
 
 - ASP.NET Core .NET 10 service hosts the website and shared API.
-- Azure SQL stores accounts, external identities, definitions, revisions, reviews, personal collection entries and audit history.
+- Azure SQL stores accounts, password hashes, definitions, revisions, reviews, personal collection entries and audit history.
 - Azure Blob Storage holds approved cover assets and staging uploads. Approved shared covers may be public; user exports and import staging remain private.
-- Secrets and production signing/data-protection material stay in Azure-managed configuration/storage. Native app binaries contain no provider secrets.
-- Social sign-in uses established ASP.NET Core authentication handlers. Accounts are identified by provider and stable subject, never by display name. Linking another provider requires an already authenticated account; matching email addresses alone must not merge libraries.
+- Secrets and production signing/data-protection material stay in Azure-managed configuration/storage. Password entry takes place on the hosted website.
+- Each library belongs to a stable member ID. An existing signed-in member can set up an email and password on Account and keep their collection, roles and review history. Password recovery uses a single-use link emailed to the verified address.
 - Personal libraries use account-private hosted storage, with encryption in transit/at rest and service access for synchronization. This differs from the old device-key encrypted vault; the migration must state that distinction clearly. The shared bibliographic catalog is intentionally public.
 
 ## Catalog and administration screens
@@ -58,7 +58,7 @@ JSON files are limited to 10 MB; ZIP transfers to 100 MB, 5,000 copies and 5 MB 
 
 ## Signing in on Windows and iPhone
 
-On Windows, open **Settings → Your library account → Sign in**. On iPhone, tap **Account → Sign in**. The app opens the system browser. Sign in using an enabled social provider, compare the short connection code with the app, approve, then return to the app. No pairing code or password needs copying between devices. Provider availability depends on the deployment's OAuth configuration.
+On Windows, open **Settings → Your library account → Sign in**. On iPhone, tap **Account → Sign in**. The app opens the system browser. Sign in with your library email and password, compare the short connection code with the app, approve, then return to the app. No pairing code or password needs copying between devices. Provider availability depends on the deployment's OAuth configuration.
 
 Collection, Wishlist and Buying guide use that account's downloaded copies. **Add** searches approved editions by title or ISBN; scanning an ISBN on iPhone checks your current copies and can search the shared catalog. Each addition is a separate copy. **Edit your copy** changes private shelf, reading status, progress, rating and notes. **Propose book or cover correction** opens the shared definition on the website for community review.
 
@@ -68,7 +68,7 @@ Original local/paired libraries are not uploaded or replaced by signing in. They
 
 ## Migration and release order
 
-1. Implement and test account isolation, revision approval and collection references locally. Provision a separate Azure environment and configure providers.
+1. Implement and test account isolation, revision approval and collection references locally. Provision a separate Azure environment and configure account email delivery.
 2. Add sign-in, account-specific offline caches, shared-catalog search, submissions and review flows to the browser and native clients. Preserve existing search, layouts, filters, barcode scanning and buying guides.
 3. Generate a read-only migration report from the existing library: copies, candidate works/editions, ISBN matches, unresolved formats, missing identifiers and cover checksums. Keep a local backup.
 4. Review unresolved matches, bootstrap-approve the initial definitions, import personal records into the chosen signed-in account, and verify counts/content/covers against the source. Import keys make retries idempotent.
@@ -83,12 +83,10 @@ Original local/paired libraries are not uploaded or replaced by signing in. They
 - Approved metadata/cover changes appear in existing collections without changing duplicate-copy counts, notes or reading history.
 - Initial-catalog approval requires an administrator, an open bootstrap import and an audit reason; it cannot approve later edits.
 - Switching accounts never exposes the previous account's local cache or uploads its offline changes.
-- Provider cancellation/failure, revoked sessions and expired native sign-in requests fail cleanly.
+- Expired or reused verification and recovery links are rejected. Resetting the password invalidates previous sessions.
 - Import retries neither duplicate copies nor silently combine ambiguous editions.
 
 ## References
 
-- [ASP.NET Core external providers](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/social/?view=aspnetcore-10.0)
-- [Apple provider configuration](https://developer.apple.com/documentation/signinwithapple/configuring-your-environment-for-sign-in-with-apple)
 - [Azure SQL free-tier constraints](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-tier?view=azuresql)
 - [Azure Container Apps billing](https://learn.microsoft.com/en-us/azure/container-apps/billing)

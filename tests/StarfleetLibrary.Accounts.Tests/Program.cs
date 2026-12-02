@@ -95,7 +95,7 @@ sealed class AccountServer(AccountMember member, CatalogEdition edition) : HttpM
     public bool LoseNextResponse, RaceNextSave;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        if (request.RequestUri!.AbsolutePath == "/api/account") return Json(new AccountProfile(Member, ["Microsoft"], ["Microsoft"]), AccountJson.Default.AccountProfile);
+        if (request.RequestUri!.AbsolutePath == "/api/account") return Json(new AccountProfile(Member), AccountJson.Default.AccountProfile);
         if (request.Method == HttpMethod.Get) return Json(new CollectionSnapshot(Copies.ToArray(), [Edition], []), AccountJson.Default.CollectionSnapshot);
         var copy = (await request.Content!.ReadFromJsonAsync(AccountJson.Default.CollectionCopy, ct))!;
         var existing = Copies.SingleOrDefault(c => c.Id == copy.Id);

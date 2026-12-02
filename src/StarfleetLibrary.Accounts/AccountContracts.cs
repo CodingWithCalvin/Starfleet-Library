@@ -15,7 +15,7 @@ public sealed record AccountSession(string Server, string Token, long ExpiresAt,
         return uri;
     }
 }
-public sealed record AccountProfile(AccountMember? Member, string[] Providers, string[] LinkedProviders);
+public sealed record AccountProfile(AccountMember? Member);
 public sealed record NativeStartRequest(string Client, string Challenge);
 public sealed record NativeStartResponse(Guid Id, string VerificationPath, int ExpiresIn);
 public sealed record NativeExchangeRequest(Guid Id, string Verifier);

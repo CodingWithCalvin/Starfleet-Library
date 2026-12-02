@@ -6,6 +6,8 @@ namespace StarfleetLibrary.Server.Data;
 public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) : DbContext(options)
 {
     public DbSet<Member> Members => Set<Member>();
+    public DbSet<PasswordAccount> PasswordAccounts => Set<PasswordAccount>();
+    public DbSet<EmailTicket> EmailTickets => Set<EmailTicket>();
     public DbSet<ExternalIdentity> Identities => Set<ExternalIdentity>();
     public DbSet<NativeSession> Sessions => Set<NativeSession>();
     public DbSet<NativeLogin> NativeLogins => Set<NativeLogin>();
@@ -26,6 +28,18 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<Member>().Property(x => x.DisplayName).HasMaxLength(120);
+        model.Entity<PasswordAccount>().HasKey(x => x.MemberId);
+        model.Entity<PasswordAccount>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId);
+        model.Entity<PasswordAccount>().Property(x => x.Email).HasMaxLength(254);
+        model.Entity<PasswordAccount>().HasIndex(x => x.Email).IsUnique();
+        model.Entity<PasswordAccount>().Property(x => x.PasswordHash).HasMaxLength(512);
+        model.Entity<EmailTicket>().HasKey(x => x.Hash);
+        model.Entity<EmailTicket>().Property(x => x.Hash).HasMaxLength(64);
+        model.Entity<EmailTicket>().Property(x => x.Email).HasMaxLength(254);
+        model.Entity<EmailTicket>().Property(x => x.Purpose).HasMaxLength(20);
+        model.Entity<EmailTicket>().HasIndex(x => new { x.Email, x.Purpose, x.CreatedAt });
+        model.Entity<EmailTicket>().HasIndex(x => x.ExpiresAt);
+        model.Entity<EmailTicket>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId);
         model.Entity<ExternalIdentity>().HasKey(x => new { x.Provider, x.Subject });
         model.Entity<ExternalIdentity>().Property(x => x.Provider).HasMaxLength(40);
         model.Entity<ExternalIdentity>().Property(x => x.Subject).HasMaxLength(255);

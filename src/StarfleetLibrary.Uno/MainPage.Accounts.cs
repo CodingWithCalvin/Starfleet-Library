@@ -21,7 +21,7 @@ public sealed partial class MainPage
         var panel = new StackPanel { Spacing = 14 };
         var account = store.Accounts.Library;
         panel.Children.Add(Text("Your library account", 22, "Text", true));
-        panel.Children.Add(Text(account is null ? "Sign in with the same provider on the website, Windows and iPhone. Your collection and wishlist follow your account." : $"Signed in as {account.Session.Member.DisplayName}. {account.PendingCount} changes waiting to sync."));
+        panel.Children.Add(Text(account is null ? "Sign in with your library email and password to sync your collection and wishlist." : $"Signed in as {account.Session.Member.DisplayName}. {account.PendingCount} changes waiting to sync."));
         panel.Children.Add(ActionButton(account is null ? "Sign in" : "Sign in again / change account", async (_, _) => await SignInAccountAsync(), true));
         if (account is not null)
         {
