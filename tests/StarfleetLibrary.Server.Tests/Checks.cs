@@ -29,6 +29,7 @@ await using var factory = new WebApplicationFactory<CatalogService>().WithWebHos
     builder.ConfigureServices(services =>
     {
         services.AddSingleton<IAccountEmailSender>(mailbox);
+        services.AddHttpClient<ISBNLookup>().ConfigurePrimaryHttpMessageHandler(() => new ScannerIsbnHandler());
         services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(root, "keys")));
     });
     builder.UseEnvironment("Testing");
@@ -230,6 +231,9 @@ try
     Pass("spreadsheet imports deliver approved copies and privately release queued requests after publication");
     await SharingChecks.Run(anonymous, clients[6], members[6], clients[7], members[7], clients[4], editionId, seed.GetProperty("editionId").GetGuid(), coverId);
     Pass("friend consent, public link revocation and privacy of shared copies");
+    await using (var scope = factory.Services.CreateAsyncScope())
+        await ScannerChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[2], members[2].Id, clients[4]);
+    Pass("barcode lookups distinguish exact copies, linked formats and comic issues while isolating member shelves");
     var verifier = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     var start = await Json(await anonymous.PostAsJsonAsync("/api/native/start", new AccountAuthentication.NativeStart("iphone", AccountAuthentication.Challenge(verifier))));
     var loginId = start.GetProperty("id").GetGuid();
@@ -265,13 +269,23 @@ try
         static string SessionCookie(HttpClient client) => client.DefaultRequestHeaders.GetValues("Cookie").Single().Split(';', StringSplitOptions.TrimEntries)
             .Single(pair => pair.StartsWith("Starfleet.Session=", StringComparison.Ordinal))["Starfleet.Session=".Length..];
         var cookie = SessionCookie(clients[5]);
+        var shopper = new Member { DisplayName = "Bookstore reader" };
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
+            db.Members.Add(shopper);
+            await db.SaveChangesAsync();
+        }
+        using var shoppingClient = await SignIn(shopper);
+        await Status(await shoppingClient.PostAsJsonAsync("/api/collection", new CollectionCopy { EditionId = editionId, Ownership = OwnershipStatus.Wishlist }), HttpStatusCode.OK);
+        await Status(await shoppingClient.PostAsJsonAsync("/api/collection", new CollectionCopy { EditionId = seed.GetProperty("editionId").GetGuid() }), HttpStatusCode.OK);
         using var signupClient = Client();
         var signupToken = await PasswordChecks.PrepareBrowserSignup(signupClient, mailbox);
         var fixture = Path.Combine(checkout!.FullName, "work", "browser-fixture.json"); Directory.CreateDirectory(Path.GetDirectoryName(fixture)!);
         var importWorkbook = Convert.ToBase64String(SpreadsheetChecks.Workbook(["ISBN","Title","Author"], [metadata.Isbn,"",""],
             ["","Browser spreadsheet candidate","Fixture Author"], ["","Browser off-topic candidate","Fixture Author"]));
         await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook, importId,
-            sharingOwnerCookie = SessionCookie(clients[6]), sharingFriendCookie = SessionCookie(clients[7]) }));
+            sharingOwnerCookie = SessionCookie(clients[6]), sharingFriendCookie = SessionCookie(clients[7]), scannerCookie = SessionCookie(shoppingClient) }));
         Console.WriteLine("BROWSER_FIXTURE_READY");
         await Task.Delay(Timeout.Infinite);
     }

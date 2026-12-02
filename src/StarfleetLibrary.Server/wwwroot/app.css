@@ -28,5 +28,28 @@ body[data-view=shared] .book-card>span,.shared-editions li{min-width:0;overflow-
 .people-list li:last-child,.shared-editions li:last-child{padding-bottom:0}
 body[data-view=friends] .result-bar{display:none}
 @media(max-width:500px){.sharing-row>label{flex-basis:100%}.sharing-section{padding:16px}.sharing-actions{gap:7px}}
+#book-scanner{width:min(540px,calc(100% - 24px))}
+#book-scanner .dialog-header{margin-bottom:14px}
+#scan-preview{background:#101a2b;border-radius:8px;overflow:hidden}
+#scan-preview video{display:block;width:100%;height:clamp(110px,30dvh,230px);object-fit:contain}
+#scan-form{margin-top:16px}
+#scan-form input{font-size:16px}
+#scan-status:empty{display:none}
+.scan-verdict{margin:0 0 4px;font-size:1.3rem}
+.scan-edition{border-block-start:1px solid var(--line);padding:16px 0 0;margin-top:16px}
+.scan-book{display:grid;grid-template-columns:68px minmax(0,1fr);align-items:start;gap:14px;margin-bottom:12px;overflow-wrap:anywhere}
+.scan-book .scan-cover{width:68px;height:102px;object-fit:contain;background:var(--raised);border-radius:4px}
+.scan-book .cover-placeholder{padding:6px;overflow:hidden;font-size:10px}
+.scan-book h3,.scan-edition h4,.scan-book p{margin:0 0 4px}
+.scan-quantity{font-weight:650}
+.scan-related{padding:0 0 0 18px;margin:0 0 12px}
+.scan-related small{display:block;color:var(--muted);overflow-wrap:anywhere}
+@media(max-width:500px){
+  .search-row:has(#scan-button:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .search-row .search{min-width:0}
+  .search-row #scan-button{padding-inline:10px}
+  #book-scanner .lookup-row{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  #book-scanner .lookup-row input{width:100%}
+}
 @page{size:auto;margin:.5in}
 @media print{ :root{color-scheme:light;--bg:white;--surface:white;--text:black;--muted:#333;--line:#bbb}body{background:white;color:black;font-size:11pt}.masthead,nav,.controls,.result-bar,dialog,#submit-book,#notice,.eyebrow{display:none!important}.app-shell{display:block}main{padding:0;max-width:none}h1{font-size:22pt}#page-heading{margin-bottom:15pt}.guide-item{break-inside:avoid;padding:9pt 0}.book-card{break-inside:avoid}.card-grid{display:block}.cover-grid{grid-template-columns:repeat(5,1fr)}a{color:black;text-decoration:none}}

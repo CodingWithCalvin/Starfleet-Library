@@ -2,6 +2,7 @@ import {seriesNames, seriesCodes, formats, readingStates, filterBooks, suggested
 import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js';
 import {sharedCollectionRoute, sharedCollectionUrl, showFriends} from './sharing.js';
+import {bookScanner} from './book-scanner.js';
 
 const $ = selector => document.querySelector(selector);
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -23,14 +24,33 @@ const passwordLink = readPasswordLink();
 const passwords = passwordDialogs({api, modal, busy, finishSignIn, rememberDestination, refreshAccount});
 const destinationKey = 'starfleet.signin.destination';
 const filters = () => state.filters[state.view] ??= defaults();
+const scanner = bookScanner({
+  api, escape, cover, formats,
+  viewEdition: item => {
+    if (!edition(item.id)) state.editions.push(item);
+    showEdition(item.id);
+  },
+  submitEdition: code => {
+    metadataForm();
+    const form = $('#definition-form');
+    if (form) form.elements[code.kind === 'isbn' ? 'isbn' : 'publisherIdentifier'].value = code.value;
+  },
+  searchTitle: () => {
+    const loaded = state.view === 'catalog' ? Promise.resolve() : navigate('catalog');
+    $('#search').focus();
+    $('#search').select();
+    return loaded;
+  },
+  signIn: () => passwords.login('', 'Sign in to check your collection and wishlist.')
+});
 
-async function api(path, method='GET', data) {
+async function api(path, method='GET', data, signal) {
   const headers = {};
   if (method !== 'GET') headers['X-CSRF-Token'] = state.account?.csrf ?? '';
   let body;
   if (data instanceof Blob) {body=data;headers['Content-Type']='application/octet-stream';}
   else if (data !== undefined) {body=JSON.stringify(data);headers['Content-Type']='application/json';}
-  const response = await fetch(path,{method,headers,body,credentials:'same-origin',cache:'no-store'});
+  const response = await fetch(path,{method,headers,body,signal,credentials:'same-origin',cache:'no-store'});
   const result = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
     const error = new Error(result?.error ?? (response.status === 401 ? 'Sign in to continue.' : response.status === 429 ? 'Too many attempts. Please try again later.' : `The request failed (${response.status}). Please try again.`));
@@ -87,6 +107,7 @@ async function loadCatalog() {
 }
 async function navigate(view, push=true) {
   if(!Object.hasOwn(titles,view))view='catalog';
+  scanner.close();
   if($('#dialog').open)closeModal();
   clearDialog();
   if(state.view) snapshotFilters();state.view=view;const generation=++state.generation;
@@ -99,6 +120,7 @@ async function navigate(view, push=true) {
   $('#controls').hidden=['account','reviews','submissions','admin','import','friends','shared'].includes(view);
   $('#submit-book').hidden=['account','import','friends','shared'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
   $('#share-collection').hidden=view!=='collection'||!state.account?.member;
+  $('#scan-button').hidden=!['collection','wishlist','guide','catalog'].includes(view)||(view!=='catalog'&&!state.account?.member);
   $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog','shared'].includes(view);
   $('#reading').closest('label').hidden=view==='shared';
   $('#sort option[value="newest"]').hidden=view==='shared';
@@ -168,6 +190,7 @@ function rememberDestination() {
 async function finishSignIn() {
   const member = await refreshAccount();
   if (!member) return false;
+  const scanned = scanner.takeSignInCode();
   closeModal();
   const current = new URLSearchParams(location.search);
   let remembered;
@@ -189,6 +212,7 @@ async function finishSignIn() {
   history.replaceState(null, '', '/?' + destination);
   if (connect) await nativeConnect(connect);
   else if (definition) showEdition(definition);
+  else if (scanned) await scanner.recheck(scanned);
   return true;
 }
 function renderSignIn() {
@@ -529,7 +553,8 @@ async function start() {
   try{$('#theme').value=localStorage.getItem('starfleet.appearance')||'system';}catch{} appearance();
   $('#theme').onchange=appearance;matchMedia('(prefers-color-scheme: dark)').addEventListener('change',appearance);
   $('#close-dialog').onclick=closeModal;$('#account-button').onclick=()=>state.account.member?navigate('account'):accountAction('signin');
-  $('#dialog').addEventListener('close',()=>{if(!$('#dialog').open)clearDialog();});
+  $('#dialog').addEventListener('close',()=>{if(!$('#dialog').open){clearDialog();scanner.takeSignInCode();}});
+  $('#scan-button').onclick=scanner.open;
   $('#filter-button').onclick=()=>{const visible=$('#filters').hidden;$('#filters').hidden=!visible;$('#filter-button').setAttribute('aria-expanded',String(visible));};
   $('#submit-book').onclick=()=>metadataForm();$('#print').onclick=()=>window.print();
   $('#search').oninput=()=>{snapshotFilters();if(state.account?.member||['catalog','shared'].includes(state.view))render();};

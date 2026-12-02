@@ -1,0 +1,15 @@
+ZXing-WASM 3.1.8, reader distribution
+https://github.com/Sec-ant/zxing-wasm
+The JavaScript package uses the MIT license in LICENSE-MIT.txt.
+
+The barcode engine is ZXing-C++, revision f66b8ab4909e2ce33a1dc68add372e8d2ef99007.
+https://github.com/zxing-cpp/zxing-cpp
+ZXing-C++ and the C++ WebAssembly bindings use the Apache License, Version 2.0,
+reproduced in LICENSE-Apache.txt.
+The C++ bindings are copyright 2016 Nu-book Inc., 2023 Axel Waggershauser,
+and 2023 Ze-Zheng Wu.
+
+The reader includes stb_image, released into the public domain by its authors.
+https://github.com/nothings/stb/blob/master/LICENSE
+
+The JavaScript and WebAssembly files are unmodified npm distribution files.

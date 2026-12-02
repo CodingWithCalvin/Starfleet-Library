@@ -52,6 +52,14 @@ Choose **Make collection public** to get a read-only link that opens without sig
 
 Shared views show the member’s display name and owned editions from the approved catalog. Wishlists, notes, ratings, reading progress and dates stay private. A friend’s collection is available online on iPhone and is kept separate from your own offline library.
 
+## Scanning while shopping
+
+Open Collection, Wishlist, Buying guide or Book catalog on your phone and tap **Scan barcode** beside search. Allow the camera and point it at the ISBN barcode. You can also enter a printed ISBN-10 or ISBN-13, including its hyphens and any final X. The website reads camera frames on the device and sends the decoded number to Starfleet Library for an online catalog lookup.
+
+Sign in to see how many copies of the scanned edition you own, whether it is on your wishlist, and any other editions of that work in your library. If the ISBN is missing from the catalog, **Check other editions** looks up its title and author through Open Library and suggests possible matches in your collection and wishlist. You can also search by title or submit the edition for community approval.
+
+If a paperback has a store UPC on the back, check inside its front cover for the ISBN. Comics can share a UPC across issues. Include the small barcode to the right in the camera frame and compare the issue and variant on the result.
+
 ## Importing an existing collection
 
 1. Sign in to the website and choose **Import collection → Download the Excel template**.
