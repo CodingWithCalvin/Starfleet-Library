@@ -29,6 +29,7 @@ export function numberedReport(entries, series, format, first, last, physicalOnl
 }
 export const catalogLabel = book => [book.kind === 1 ? 'COMIC' : '', seriesCodes[mainSeries(book)] ?? 'OTHER'].filter(Boolean).join(' · ');
 const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+export const compareLabels = collator.compare;
 const normalize = value => String(value ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 export {groupCovers, sameCoverGroup, sameCoverTitle} from './cover-groups.js';
 export function filterBooks(entries, filters, arcs = []) {
