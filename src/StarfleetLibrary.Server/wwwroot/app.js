@@ -94,6 +94,28 @@ function cover(metadata, css='') {
 function edition(id) {return [...state.editions,...state.ownEditions].find(e => e.id === id);}
 function activeCopies() {return state.copies.filter(c => !c.deleted);}
 function entries() {return activeCopies().map(c => {const e=edition(c.editionId);return e ? {id:c.id,book:{...e.metadata,...c,workId:e.workId},edition:e,copy:c}:null;}).filter(Boolean);}
+function setupFilterDisclosure() {
+  const compact = matchMedia('(max-width: 850px)');
+  const button = $('#filter-button'), panel = $('#filters');
+  let compactExpanded = false;
+
+  function update() {
+    const expanded = !compact.matches || compactExpanded;
+    const focus = document.activeElement;
+    const focusToggle = !expanded && panel.contains(focus);
+    const focusFilters = !compact.matches && focus === button;
+    button.hidden = !compact.matches;
+    panel.hidden = !expanded;
+    button.setAttribute('aria-expanded', String(expanded));
+    if (focusToggle) button.focus();
+    if (focusFilters) $('#series').focus();
+  }
+
+  button.onclick = () => { compactExpanded = !compactExpanded; update(); };
+  compact.addEventListener('change', update);
+  update();
+}
+
 function snapshotFilters() {
   const f=filters(); for(const name of ['search','series','arc','format','kind','reading','sort','layout']) f[name]=$('#'+name).value;
   f.first=Number($('#first').value);f.last=Number($('#last').value);f.physical=$('#physical').checked;
@@ -244,6 +266,7 @@ async function finishSignIn() {
   return true;
 }
 function renderSignIn() {
+  $('#controls').hidden = true;
   const prompt=state.view==='friends'?'Sign in to add friends and manage collection sharing.':state.view==='shared'?'Sign in with the account your friend connected with.':'Use your library email and password to see your collection and wishlist.';
   $('#content').innerHTML=`<section class="account-panel"><h2>Sign in to your library</h2><p>${prompt}</p>${signInButtons()}</section>`;
 }
@@ -581,7 +604,7 @@ async function start() {
   $('#close-dialog').onclick=closeModal;$('#account-button').onclick=()=>state.account.member?navigate('account'):accountAction('signin');
   $('#dialog').addEventListener('close',()=>{if(!$('#dialog').open){clearDialog();scanner.takeSignInCode();}});
   $('#scan-button').onclick=scanner.open;
-  $('#filter-button').onclick=()=>{const visible=$('#filters').hidden;$('#filters').hidden=!visible;$('#filter-button').setAttribute('aria-expanded',String(visible));};
+  setupFilterDisclosure();
   $('#submit-book').onclick=()=>metadataForm();$('#print').onclick=()=>window.print();
   $('#search').oninput=()=>{snapshotFilters();if(state.account?.member||['catalog','shared'].includes(state.view))render();};
   for(const id of ['series','arc','format','kind','reading','sort','layout','first','last','physical'])$('#'+id).onchange=()=>{if(id==='series'&&state.view==='guide')$('#last').value=suggestedNumberEnd(entries(),Number($('#series').value))||1;snapshotFilters();if(state.account?.member||['catalog','shared'].includes(state.view))render();};
