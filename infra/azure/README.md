@@ -38,11 +38,21 @@ At the registrar, delegate your domain to the four nameservers returned by Azure
 
 Website and native sign-in use the same Azure service. **Create an account** emails a single-use link. Opening it lets the mailbox owner choose a password. **Forgot password?** emails a reset link. Password resets revoke existing device sessions.
 
-Deploy the email template in the existing resource group. It provisions Azure Communication Services Email with an Azure-managed sending domain and grants the web app's managed identity access to send account mail. Azure meters this service by usage. See [email pricing](https://learn.microsoft.com/en-us/azure/communication-services/concepts/email-pricing).
+Use the website's domain for the sender address. The first template creates the Email Communication Service and registers a customer-managed domain. Keep `$senderDomain` equal to the canonical website hostname.
 
 ```powershell
-$mail = az deployment group create --subscription $subscription --resource-group $group --name starfleet-account-email --template-file infra/azure/account-email.bicep --parameters webAppName=$appName --query properties.outputs --output json | ConvertFrom-Json
-az webapp config appsettings set --subscription $subscription --resource-group $group --name $appName --settings "Site__Origin=https://<your-domain>/" "Email__Endpoint=$($mail.endpoint.value)" "Email__SenderAddress=$($mail.senderAddress.value)" --output none
+$senderDomain = '<your website domain>'
+$domain = az deployment group create --subscription $subscription --resource-group $group --name starfleet-email-domain --template-file infra/azure/account-email-domain.bicep --parameters senderDomainName=$senderDomain --query properties.outputs --output json | ConvertFrom-Json
+$domain.verificationRecords.value
+```
+
+At your DNS provider, add Azure's ownership TXT and both DKIM CNAME records. Add the SPF TXT policy if your domain has none. If the domain already has an SPF policy, merge Azure's required sender with the existing policy so the domain has one SPF record. In the Email Communication Service, start verification under **Provision domains**. Continue when ownership, SPF, DKIM and DKIM2 all show **Verified**. [Microsoft's DNS verification guide](https://learn.microsoft.com/en-us/azure/communication-services/quickstarts/email/add-custom-verified-domains)
+
+The second template connects the verified domain, sets the sender display name to **Starfleet Library**, and grants the web app's managed identity permission to send account mail. Supply the same `senderDomainName` on subsequent deployments. Azure meters delivery by usage. [Email pricing](https://learn.microsoft.com/en-us/azure/communication-services/concepts/email-pricing)
+
+```powershell
+$mail = az deployment group create --subscription $subscription --resource-group $group --name starfleet-account-email --template-file infra/azure/account-email.bicep --parameters webAppName=$appName senderDomainName=$senderDomain --query properties.outputs --output json | ConvertFrom-Json
+az webapp config appsettings set --subscription $subscription --resource-group $group --name $appName --settings "Site__Origin=https://$senderDomain/" "Email__Endpoint=$($mail.endpoint.value)" "Email__SenderAddress=$($mail.senderAddress.value)" --output none
 ```
 
 Reapply these settings after redeploying the base App Service template. Test registration and recovery with an inbox you control.

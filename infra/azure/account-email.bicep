@@ -3,6 +3,9 @@ targetScope = 'resourceGroup'
 @description('Name of the existing App Service whose managed identity sends account emails.')
 param webAppName string
 
+@description('Verified custom domain created with account-email-domain.bicep.')
+param senderDomainName string
+
 @description('Data residency geography supported by Azure Communication Services.')
 param dataLocation string = 'United States'
 
@@ -13,10 +16,19 @@ resource app 'Microsoft.Web/sites@2025-03-01' existing = {
   name: webAppName
 }
 
-resource emailService 'Microsoft.Communication/emailServices@2025-09-01' = {
+resource emailService 'Microsoft.Communication/emailServices@2025-09-01' existing = {
   name: 'starfleet-email-${suffix}'
-  location: 'global'
-  properties: { dataLocation: dataLocation }
+}
+
+resource senderDomain 'Microsoft.Communication/emailServices/domains@2025-09-01' existing = {
+  parent: emailService
+  name: senderDomainName
+}
+
+resource sender 'Microsoft.Communication/emailServices/domains/senderUsernames@2025-09-01' = {
+  parent: senderDomain
+  name: 'donotreply'
+  properties: { username: 'DoNotReply', displayName: 'Starfleet Library' }
 }
 
 resource domain 'Microsoft.Communication/emailServices/domains@2025-09-01' = {
@@ -32,7 +44,7 @@ resource mail 'Microsoft.Communication/communicationServices@2025-09-01' = {
   properties: {
     dataLocation: dataLocation
     disableLocalAuth: true
-    linkedDomains: [domain.id]
+    linkedDomains: [domain.id, senderDomain.id]
   }
 }
 
@@ -67,4 +79,4 @@ resource senderPermission 'Microsoft.Authorization/roleAssignments@2022-04-01' =
 }
 
 output endpoint string = 'https://${mail.properties.hostName}'
-output senderAddress string = 'DoNotReply@${domain.properties.fromSenderDomain}'
+output senderAddress string = '${sender.properties.username}@${senderDomain.name}'
