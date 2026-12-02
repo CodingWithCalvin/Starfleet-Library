@@ -31,6 +31,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Large cover exports split into importable parts without changing copies or artwork", TransferChecks.LargeLibrary),
     ("Excel imports preserve ISBNs, headers, copy identities and private collection data", SpreadsheetChecks.Values),
     ("Excel rejects inconsistent rows, unsafe workbook parts and oversized uploads", SpreadsheetChecks.Invalid),
+    ("The downloadable Excel template imports after one book is entered", SpreadsheetChecks.WebsiteTemplate),
     ("Legacy Swift version-1 backup imports", () => Run(LegacySwiftImport)),
     ("Invalid and unsupported backups are rejected", () => Run(InvalidBackups)),
     ("Exact matches include owned and wished equivalent ISBNs", () => Run(ExactMatching)),

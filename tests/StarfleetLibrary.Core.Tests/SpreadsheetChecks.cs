@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Xml.Linq;
 using StarfleetLibrary.Core;
 
 internal static class SpreadsheetChecks
@@ -97,5 +98,39 @@ internal static class SpreadsheetChecks
         var repeatedId = Row(Text("0671652419"), Text("0fab6bd1-c050-4c7b-8b56-f2c7d8f4c91f"));
         await Reject(Workbook(Row(Text("ISBN"), Text("Source ID")) + repeatedId + repeatedId), "Row 3: Copy IDs");
         await Reject(Workbook(header + string.Concat(Enumerable.Repeat(Row(Text("0671652419")), SpreadsheetReader.MaximumRows + 1))), "5,000");
+    }
+
+    public static async Task WebsiteTemplate()
+    {
+        using var file = new MemoryStream();
+        var template = Path.Combine(AppContext.BaseDirectory, "Fixtures", "library-import-template.xlsx");
+        await using (var original = File.OpenRead(template)) await original.CopyToAsync(file);
+        file.Position = 0;
+        try
+        {
+            await SpreadsheetReader.ReadAsync(file);
+            throw new Exception("The shipped template should start without example copies.");
+        }
+        catch (InvalidDataException error) when (error.Message.Contains("at least one book", StringComparison.Ordinal)) { }
+
+        file.Position = 0;
+        using (var zip = new ZipArchive(file, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            using var part = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
+            var sheet = XDocument.Load(part);
+            XNamespace ns = sheet.Root!.Name.Namespace;
+            var data = sheet.Root.Element(ns + "sheetData")!;
+            var row = data.Elements(ns + "row").FirstOrDefault(e => (int?)e.Attribute("r") == 2);
+            if (row == null) { row = new XElement(ns + "row", new XAttribute("r", 2)); data.Add(row); }
+            row.ReplaceNodes(new XElement(ns + "c", new XAttribute("r", "A2"), new XAttribute("t", "inlineStr"),
+                new XElement(ns + "is", new XElement(ns + "t", "0671652419"))));
+            part.Position = 0;
+            part.SetLength(0);
+            sheet.Save(part);
+        }
+        file.Position = 0;
+        var book = (await SpreadsheetReader.ReadAsync(file)).Single();
+        if (book.RowNumber != 2 || book.Isbn != "0671652419" || book.Format.HasValue)
+            throw new Exception("The populated website template did not preserve the entered ISBN.");
     }
 }

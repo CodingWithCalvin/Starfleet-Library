@@ -43,7 +43,12 @@ public static class SpreadsheetReader
             var office = XmlPart(zip, "_rels/.rels").Descendants().FirstOrDefault(e => IsRelation(e, "officeDocument"))
                 ?? throw new InvalidDataException("Choose a valid .xlsx workbook.");
             var workbookName = Target("", office);
-            if (!types.Descendants().Any(e => e.Attribute("PartName")?.Value == "/" + workbookName && e.Attribute("ContentType")?.Value == WorkbookType))
+            var declarations = types.Root!.Elements();
+            var overrideType = declarations.FirstOrDefault(e => e.Name.LocalName == "Override" && e.Attribute("PartName")?.Value == "/" + workbookName);
+            var extension = Path.GetExtension(workbookName).TrimStart('.');
+            var effectiveType = overrideType ?? declarations.FirstOrDefault(e => e.Name.LocalName == "Default" &&
+                string.Equals(e.Attribute("Extension")?.Value, extension, StringComparison.OrdinalIgnoreCase));
+            if (effectiveType?.Attribute("ContentType")?.Value != WorkbookType)
                 throw new InvalidDataException("Choose an Excel .xlsx workbook.");
             var workbook = XmlPart(zip, workbookName);
             var ns = workbook.Root?.Name.NamespaceName;
