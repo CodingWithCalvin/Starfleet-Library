@@ -97,12 +97,26 @@ public sealed partial class MainPage
             panel.Children.Add(Txt("Anyone with your public link can see your owned books and copy counts. Your wishlist, reading history, ratings and notes stay private."));
             if (profile.PublicToken is { } token)
             {
-                var link = new Uri(session.Origin(), "?view=shared&public=" + Uri.EscapeDataString(token)).AbsoluteUri;
+                var path = profile.PublicHandle is { Length: > 0 } handle
+                    ? "u/" + Uri.EscapeDataString(handle)
+                    : "?view=shared&public=" + Uri.EscapeDataString(token);
+                var link = new Uri(session.Origin(), path).AbsoluteUri;
                 Selectable(link);
                 Copy("Copy public link", link);
                 Action("Turn off public sharing", () => api.SetPublicSharingAsync(false));
             }
             else Action("Make collection public", () => api.SetPublicSharingAsync(true));
+
+            var handleField = Field(panel, "Public handle", profile.PublicHandle ?? "");
+            handleField.MaxLength = 30;
+            panel.Children.Add(Txt("Choose 3–30 letters, numbers or single hyphens for your collection link."));
+            Action("Save handle", async () =>
+            {
+                await api.SetPublicHandleAsync(handleField.Text.Trim());
+                notice = "Public handle saved.";
+            });
+            if (profile.PublicHandle is not null)
+                Action("Clear handle", () => api.SetPublicHandleAsync(null));
 
             await dialog.ShowAsync();
             if (selected is null) return;

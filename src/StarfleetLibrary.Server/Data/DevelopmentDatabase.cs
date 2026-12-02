@@ -37,6 +37,15 @@ internal static class DevelopmentDatabase
             foreach (var command in db.GetService<IMigrationsSqlGenerator>().Generate(additions, model))
                 await db.Database.ExecuteSqlRawAsync(command.CommandText);
         }
+        if (tables.Contains(nameof(db.SharingProfiles)))
+        {
+            var columns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('SharingProfiles')").ToListAsync();
+            if (!columns.Contains(nameof(SharingProfile.PublicHandle)))
+            {
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE SharingProfiles ADD COLUMN PublicHandle TEXT NULL");
+                await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX IX_SharingProfiles_PublicHandle ON SharingProfiles (PublicHandle) WHERE PublicHandle IS NOT NULL");
+            }
+        }
         await transaction.CommitAsync();
     }
 }

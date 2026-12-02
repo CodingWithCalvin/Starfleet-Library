@@ -44,6 +44,11 @@ public sealed class AccountApi(HttpClient http)
         using var response = await http.PutAsJsonAsync("api/sharing/public", new PublicSharingRequest(enabled), AccountJson.Default.PublicSharingRequest, ct);
         await Check(response, ct);
     }
+    public async Task SetPublicHandleAsync(string? handle, CancellationToken ct = default)
+    {
+        using var response = await http.PutAsJsonAsync("api/sharing/handle", new PublicHandleRequest(handle), AccountJson.Default.PublicHandleRequest, ct);
+        await Check(response, ct);
+    }
     public Task<CollectionSnapshot> CollectionAsync(CancellationToken ct = default) => Get("api/collection", AccountJson.Default.CollectionSnapshot, ct);
     public Task<CatalogEdition> EditionAsync(Guid id, CancellationToken ct = default) => Get("api/catalog/" + id, AccountJson.Default.CatalogEdition, ct);
     public Task<CollectionCopy> SaveAsync(CollectionCopy copy, CancellationToken ct = default) => Post("api/collection", copy, AccountJson.Default.CollectionCopy, AccountJson.Default.CollectionCopy, ct);

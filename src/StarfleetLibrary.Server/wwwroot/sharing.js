@@ -1,9 +1,35 @@
+const handlePattern = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
+const handleHelp = 'Use 3–30 letters or digits, with single hyphens between groups. Letters are saved in lowercase.';
+
+function validHandle(value) {
+  return value.length >= 3 && value.length <= 30 && handlePattern.test(value);
+}
+
+function handlePath() {
+  return /^\/u(?:\/|$)/i.test(location.pathname);
+}
+
+export function viewFromLocation(fallback) {
+  return handlePath() ? 'shared' : new URLSearchParams(location.search).get('view') || fallback;
+}
+
 export function sharedCollectionUrl(type, key) {
+  if (type === 'handle') return '/u/' + encodeURIComponent(key);
   const query = new URLSearchParams({view: 'shared', [type]: key});
   return '/?' + query;
 }
 
-export function sharedCollectionRoute(query) {
+export function sharedCollectionRoute() {
+  if (handlePath()) {
+    const segment = /^\/u\/([^/]+)\/?$/i.exec(location.pathname)?.[1];
+    if (!segment) return null;
+    let key;
+    try { key = decodeURIComponent(segment); } catch { return null; }
+    if (!validHandle(key)) return null;
+    key = key.toLowerCase();
+    return {type: 'handle', key, endpoint: '/api/public/collections/by-handle/' + encodeURIComponent(key)};
+  }
+  const query = new URLSearchParams(location.search);
   const friend = query.get('friend');
   const publicToken = query.get('public');
   if (friend && !publicToken) {
@@ -15,8 +41,83 @@ export function sharedCollectionRoute(query) {
   return null;
 }
 
+export async function showPublicFriendship({element, route, contentLocation, signedIn, api, signIn, current, unavailable}) {
+  // A handle can change owners while this page is open. Bind actions to the shelf the reader saw.
+  const token = route.type === 'public' ? route.key : /^\/api\/public\/collections\/([0-9a-f]{32})$/i.exec(contentLocation ?? '')?.[1];
+  if (!token) {
+    display('Friend requests are unavailable for this link.');
+    return;
+  }
+  const reference = {token};
+  const statusUrl = '/api/sharing/public-friendship?' + new URLSearchParams(reference);
+
+  function display(label, action, detail) {
+    if (!current()) return;
+    element.replaceChildren();
+    element.hidden = !label;
+    if (!label) return;
+    if (detail) {
+      const note = document.createElement('span');
+      note.textContent = detail;
+      element.append(note);
+    }
+    const control = document.createElement(action ? 'button' : 'strong');
+    control.textContent = label;
+    if (action) {
+      control.type = 'button';
+      control.onclick = async () => {
+        if (!current()) return;
+        control.disabled = true;
+        try { await action(); } finally { control.disabled = false; }
+      };
+    }
+    element.append(control);
+  }
+
+  async function change(path, body) {
+    try {
+      await api(path, 'POST', body);
+    } catch (error) {
+      if (!current()) return;
+      if (error.status === 401) { display('Sign in to add friend', signIn); return; }
+      // A simultaneous request, cancellation or change to sharing requires a fresh status.
+      if (error.status !== 404 && error.status !== 409) {
+        display('Retry friendship status', refresh, error.message);
+        return;
+      }
+    }
+    if (current()) await refresh();
+  }
+
+  async function refresh() {
+    try {
+      const {status, relationshipId} = await api(statusUrl);
+      if (!current()) return;
+      switch (status) {
+        case 'self': display(null); break;
+        case 'none': display('Add friend', () => change('/api/sharing/public-requests', reference)); break;
+        case 'outgoing': display('Request sent'); break;
+        case 'incoming':
+          display('Accept request', () => change('/api/sharing/relationships/' + encodeURIComponent(relationshipId) + '/accept'),
+            'You received a friend request.');
+          break;
+        case 'friends': display('Already friends'); break;
+        default: display('Retry friendship status', refresh, 'Could not read your friendship status.');
+      }
+    } catch (error) {
+      if (!current()) return;
+      if (error.status === 404) { unavailable(); return; }
+      if (error.status === 401) { display('Sign in to add friend', signIn); return; }
+      display('Retry friendship status', refresh, error.message);
+    }
+  }
+
+  if (signedIn) await refresh();
+  else display('Sign in to add friend', signIn);
+}
+
 export async function showFriends({api, busy, escape, message, current}) {
-  const {friendCode, publicToken, relationships} = await api('/api/sharing');
+  const {friendCode, publicToken, publicHandle, relationships} = await api('/api/sharing');
   if (!current()) return;
   const content = document.querySelector('#content');
   const requests = relationships.filter(person => person.status !== 'friends');
@@ -39,7 +140,7 @@ export async function showFriends({api, busy, escape, message, current}) {
     return `<li><div><strong>${name}</strong>${status[person.status] ? '<small>' + status[person.status] + '</small>' : ''}</div><div class="sharing-actions">${actions}</div></li>`;
   }
 
-  const link = publicToken ? new URL(sharedCollectionUrl('public', publicToken), location.origin).href : null;
+  const link = publicToken ? new URL(publicHandle ? sharedCollectionUrl('handle', publicHandle) : sharedCollectionUrl('public', publicToken), location.origin).href : null;
   content.innerHTML = `<div class="sharing-dashboard">
     <section class="sharing-section"><h2>My friends</h2>
       ${friends.length ? '<ul class="people-list">' + friends.sort(byName).map(personRow).join('') + '</ul>' : '<p class="muted">When a friend accepts, you can browse each other’s collections here.</p>'}
@@ -55,6 +156,15 @@ export async function showFriends({api, busy, escape, message, current}) {
     <section class="sharing-section"><h2>Public collection</h2>
       <p>${link ? 'Anyone with this link can see the books you own. Turning off public sharing disables this link.' : 'Only accepted friends can see the books you own. Make your collection public to share it with anyone through a link.'}</p>
       <p class="muted">Your wishlist, notes, ratings and reading progress stay private.</p>
+      <form id="public-handle-form" class="sharing-handle">
+        <label for="public-handle">Public handle</label>
+        <div class="sharing-row"><div class="handle-input"><span aria-hidden="true">/u/</span>
+          <input id="public-handle" name="handle" maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" value="${escape(publicHandle || '')}" aria-describedby="handle-help handle-error"></div>
+          <button type="submit">Save handle</button>${publicHandle ? '<button type="button" id="clear-handle">Clear handle</button>' : ''}</div>
+        <p id="handle-help" class="muted">${handleHelp} ${publicHandle ? 'Changing or clearing it removes your collection from the old address.' : 'A handle gives your public collection a personal address.'}</p>
+        ${!link ? '<p class="muted">You can reserve a handle while your collection is private.</p>' : ''}
+        <p id="handle-error" role="alert" class="error" hidden></p>
+      </form>
       ${link ? `<div class="sharing-row"><label>Public collection link<input id="public-collection-link" type="url" readonly value="${escape(link)}"></label><button type="button" data-copy-field="public-collection-link">Copy link</button></div>
         <div class="sharing-actions"><a href="${escape(link)}" class="button">View public collection</a><button id="public-sharing">Turn off public sharing</button></div>`
         : '<button id="public-sharing">Make collection public</button>'}
@@ -98,6 +208,43 @@ export async function showFriends({api, busy, escape, message, current}) {
     await api('/api/sharing/public', 'PUT', {enabled: !publicToken});
     await refresh(publicToken ? 'Public sharing is off.' : 'Your public collection link is ready.');
   });
+  const form = content.querySelector('#public-handle-form');
+  const field = form.elements.handle;
+  const errorText = form.querySelector('#handle-error');
+  let saving = false;
+  function handleError(text, invalid = false) {
+    errorText.textContent = text;
+    errorText.hidden = !text;
+    field.setAttribute('aria-invalid', String(invalid));
+    if (invalid) field.focus();
+  }
+  field.oninput = () => handleError('');
+  async function saveHandle(value, button) {
+    if (saving) return;
+    handleError('');
+    if (value && !validHandle(value)) {
+      handleError(handleHelp, true);
+      return;
+    }
+    saving = true;
+    await busy(button, async () => {
+      try {
+        await api('/api/sharing/handle', 'PUT', {handle: value.toLowerCase() || null});
+      } catch (error) {
+        if (current() && form.isConnected) handleError(error.status === 409 ? 'That public handle is already taken. Choose another.' : error.message, error.status === 400 || error.status === 409);
+        return;
+      }
+      await refresh(value ? 'Public handle saved.' : 'Public handle cleared.');
+      if (current()) content.querySelector('#public-handle')?.focus({preventScroll: true});
+    });
+    saving = false;
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    saveHandle(field.value.trim(), event.submitter);
+  };
+  const clear = form.querySelector('#clear-handle');
+  if (clear) clear.onclick = () => saveHandle('', clear);
   for (const button of content.querySelectorAll('[data-accept], [data-remove]')) {
     button.onclick = () => busy(button, async () => {
       const person = relationships.find(person => person.id === (button.dataset.accept || button.dataset.remove));

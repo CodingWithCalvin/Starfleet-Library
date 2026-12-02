@@ -38,6 +38,8 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<SharingProfile>().HasIndex(x => x.FriendCode).IsUnique();
         model.Entity<SharingProfile>().Property(x => x.PublicToken).HasMaxLength(32);
         model.Entity<SharingProfile>().HasIndex(x => x.PublicToken).IsUnique().HasFilter("[PublicToken] IS NOT NULL");
+        model.Entity<SharingProfile>().Property(x => x.PublicHandle).HasMaxLength(30);
+        model.Entity<SharingProfile>().HasIndex(x => x.PublicHandle).IsUnique().HasFilter("[PublicHandle] IS NOT NULL");
         model.Entity<Friendship>().HasOne<Member>().WithMany().HasForeignKey(x => x.FirstMemberId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Friendship>().HasOne<Member>().WithMany().HasForeignKey(x => x.SecondMemberId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Friendship>().HasIndex(x => new { x.FirstMemberId, x.SecondMemberId }).IsUnique();

@@ -568,6 +568,10 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<string>("PublicHandle")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<string>("PublicToken")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
@@ -576,6 +580,10 @@ namespace StarfleetLibrary.Server.Data.Migrations
 
                     b.HasIndex("FriendCode")
                         .IsUnique();
+
+                    b.HasIndex("PublicHandle")
+                        .IsUnique()
+                        .HasFilter("[PublicHandle] IS NOT NULL");
 
                     b.HasIndex("PublicToken")
                         .IsUnique()

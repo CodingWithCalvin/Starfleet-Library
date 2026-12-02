@@ -1,7 +1,7 @@
 import {seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
 import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js';
-import {sharedCollectionRoute, sharedCollectionUrl, showFriends} from './sharing.js';
+import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
 import {bookScanner} from './book-scanner.js';
 
 const $ = selector => document.querySelector(selector);
@@ -44,7 +44,7 @@ const scanner = bookScanner({
   signIn: () => passwords.login('', 'Sign in to check your collection and wishlist.')
 });
 
-async function api(path, method='GET', data, signal) {
+async function apiResponse(path, method='GET', data, signal) {
   const headers = {};
   if (method !== 'GET') headers['X-CSRF-Token'] = state.account?.csrf ?? '';
   let body;
@@ -57,7 +57,10 @@ async function api(path, method='GET', data, signal) {
     error.status = response.status;
     throw error;
   }
-  return result;
+  return {data: result, headers: response.headers};
+}
+async function api(path, method, data, signal) {
+  return (await apiResponse(path, method, data, signal)).data;
 }
 function message(text) {$('#notice').textContent=text;$('#notice').hidden=!text;}
 function modal(title, html) {
@@ -113,7 +116,8 @@ async function navigate(view, push=true) {
   if(state.view) snapshotFilters();state.view=view;const generation=++state.generation;
   if(push) history.pushState(null,'','/?view='+view);
   state.shared=null;
-  const sharedRoute=view==='shared'?sharedCollectionRoute(new URLSearchParams(location.search)):null;
+  hidePublicFriendship();
+  const sharedRoute=view==='shared'?sharedCollectionRoute():null;
   document.body.dataset.view=view;$('#page-title').textContent=titles[view];$('#page-description').textContent=descriptions[view];
   const navView=sharedRoute?.type==='friend'?'friends':view;
   document.querySelectorAll('nav [data-view]').forEach(b => b.setAttribute('aria-current',b.dataset.view===navView?'page':'false'));
@@ -133,12 +137,21 @@ async function navigate(view, push=true) {
     }
     if(view==='shared'){
       if(!sharedRoute){sharedUnavailable();return;}
-      const collection=await api(sharedRoute.endpoint);
+      const {data: collection, headers} = await apiResponse(sharedRoute.endpoint);
       if(generation!==state.generation)return;
       state.shared=collection;
       $('#page-title').textContent=collection.displayName+'’s collection';
       $('#page-description').textContent=sharedRoute.type==='friend'?'Books owned by your friend.':'Public book collection.';
       $('#controls').hidden=false;
+      if (sharedRoute.type !== 'friend') {
+        void showPublicFriendship({
+          element: $('#public-friendship'), route: sharedRoute, contentLocation: headers.get('Content-Location'),
+          signedIn: !!state.account?.member, api,
+          signIn: () => passwords.login('', 'Sign in to send this member a friend request.'),
+          current: () => generation === state.generation && state.shared === collection,
+          unavailable: sharedUnavailable
+        });
+      }
     }
     if(['collection','wishlist','guide','import'].includes(view))await loadCollection();
     if(view==='catalog')await Promise.all([loadCatalog(),loadCollection()]);
@@ -152,8 +165,17 @@ async function navigate(view, push=true) {
     if(generation===state.generation)render();
   } catch(error){if(generation===state.generation){if(view==='shared'&&error.status===404){sharedUnavailable();return;}$('#content').innerHTML='<p class="empty">This view could not be loaded. Your saved library is unchanged.</p>';message(error.message);}}
 }
+function hidePublicFriendship() {
+  const panel = $('#public-friendship');
+  panel.hidden = true;
+  panel.replaceChildren();
+}
 function sharedUnavailable() {
+  state.shared=null;
+  hidePublicFriendship();
+  if ($('#dialog').open) closeModal();
   $('#controls').hidden=true;
+  $('#page-description').textContent='';$('#result-count').textContent='';
   $('#page-title').textContent='Collection unavailable';
   $('#content').innerHTML='<p class="empty">Check the link or ask the member if they are still sharing this collection.</p>';
 }
@@ -175,13 +197,16 @@ function applyAccount(account) {
 }
 
 function rememberDestination() {
-  // Only these library routes are resumed. Never persist passwords, email links or tokens.
+  // Store only library destinations. Passwords and email verification tokens stay out of storage.
   const query = new URLSearchParams(location.search);
+  const shared = state.view === 'shared' ? sharedCollectionRoute() : null;
   const destination = {
     view: state.view,
     connect: query.get('connect'),
     definition: query.get('definition'),
-    friend: state.view==='shared'?query.get('friend'):null,
+    friend: shared?.type === 'friend' ? shared.key : null,
+    handle: shared?.type === 'handle' ? shared.key : null,
+    publicCollection: shared?.type === 'public' ? shared.key : null,
     expires: Date.now() + 30 * 60 * 1000
   };
   try { sessionStorage.setItem(destinationKey, JSON.stringify(destination)); } catch {}
@@ -199,17 +224,18 @@ async function finishSignIn() {
     if (passwordLink && saved?.expires > Date.now()) remembered = saved;
     sessionStorage.removeItem(destinationKey);
   } catch {}
-  const view = current.get('view') || remembered?.view || (state.view === 'catalog' ? 'collection' : state.view);
+  const view = viewFromLocation(remembered?.view || (state.view === 'catalog' ? 'collection' : state.view));
   const connect = current.get('connect') || remembered?.connect;
   const definition = current.get('definition') || remembered?.definition;
-  const shared = sharedCollectionRoute(current) || (remembered?.friend ? {type:'friend',key:remembered.friend} : null);
+  const shared = sharedCollectionRoute() || (remembered?.friend ? {type:'friend',key:remembered.friend} :
+    remembered?.handle ? {type:'handle',key:remembered.handle} :
+    remembered?.publicCollection ? {type:'public',key:remembered.publicCollection} : null);
   if(view==='shared'&&shared) history.replaceState(null,'',sharedCollectionUrl(shared.type,shared.key));
   await navigate(definition ? 'catalog' : view, false);
-  const destination = new URLSearchParams({view: state.view});
-  if (connect) destination.set('connect', connect);
-  if (definition) destination.set('definition', definition);
-  if (state.view==='shared'&&shared) destination.set(shared.type,shared.key);
-  history.replaceState(null, '', '/?' + destination);
+  const destination = new URL(state.view==='shared'&&shared ? sharedCollectionUrl(shared.type,shared.key) : '/?view='+state.view, location.origin);
+  if (connect) destination.searchParams.set('connect', connect);
+  if (definition) destination.searchParams.set('definition', definition);
+  history.replaceState(null, '', destination.pathname + destination.search);
   if (connect) await nativeConnect(connect);
   else if (definition) showEdition(definition);
   else if (scanned) await scanner.recheck(scanned);
@@ -238,9 +264,9 @@ function render() {
   }
   if(!rows.length){$('#content').innerHTML=`<div class="empty"><h2>${source.length?'No matching books':'Your next discovery starts here'}</h2><p>${source.length?'Try another search or clear your filters.':state.view==='catalog'?'The community catalog is waiting for its first approved editions.':'Browse the book catalog to add an approved edition.'}</p>${state.view==='catalog'?'':'<button data-go="catalog">Browse book catalog</button>'}</div>`;return;}
   if(f.layout==='table') {
-    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th><th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button></td><td>${escape(r.book.authors)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td><td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button></td><td>${escape(r.book.authors)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td>${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
   } else if(f.layout==='cards') {
-    $('#content').innerHTML=`<div class="card-grid">${rows.map(r=>`<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${cover(r.book,'thumb')}<span><small>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</small></span></button>`).join('')}</div>`;
+    $('#content').innerHTML=`<div class="card-grid">${rows.map(r=>`<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${cover(r.book,'thumb')}<span><small>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}${shared&&r.count>1?' · '+r.count+' copies':''}</small></span></button>`).join('')}</div>`;
   } else {
     const groups=new Map();for(const row of rows){const key=row.edition.workId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
     $('#result-count').textContent+=` · ${groups.size} covers`;
@@ -582,7 +608,7 @@ async function start() {
     if(button.dataset.action)await accountAction(button.dataset.action);
   });});
   document.addEventListener('error',event=>{const img=event.target;if(img instanceof HTMLImageElement&&img.src.includes('/api/covers/')){const placeholder=document.createElement('span');placeholder.className='cover-placeholder '+img.className;placeholder.textContent=img.alt.replace(/^Cover of /,'');img.replaceWith(placeholder);}},true);
-  addEventListener('popstate',()=>navigate(new URLSearchParams(location.search).get('view')||'catalog',false));
+  addEventListener('popstate',()=>navigate(viewFromLocation(state.account?.member?'collection':'catalog'),false));
   addEventListener('pageshow',event=>{
     if(event.persisted){
       if($('#dialog').open)closeModal();
@@ -594,6 +620,8 @@ async function start() {
 }
 
 async function loadPage() {
+  state.shared=null;
+  hidePublicFriendship();
   $('#account-button').disabled = true;
   $('#controls').hidden=true;$('#submit-book').hidden=true;$('#share-collection').hidden=true;$('#print').hidden=true;
   $('#page-title').textContent='Starfleet Library';$('#page-description').textContent='';$('#result-count').textContent='';
@@ -616,7 +644,7 @@ async function loadInitialView() {
   $('#arc').innerHTML='<option value="">All story / arc collections</option>'+arcs.map(a=>`<option value="${a.id}">${escape(a.name)}</option>`).join('');
   // Preserve filters separately for each view; opening and closing details never resets them.
   restoreFilters();const query=new URLSearchParams(location.search);
-  await navigate(query.get('view')||(account.member?'collection':'catalog'),false);
+  await navigate(viewFromLocation(account.member?'collection':'catalog'),false);
   if(query.has('definition')){const id=query.get('definition');if(!edition(id))state.editions.push(await api('/api/catalog/'+encodeURIComponent(id)));showEdition(id);}
   if(passwordLink) passwords.fromLink(passwordLink, account.member);
   else if(query.has('connect')) await nativeConnect(query.get('connect'));

@@ -48,7 +48,9 @@ Deployment instructions are in [the Azure guide](../infra/azure/README.md).
 
 Open **Friends** on the website or **Account → Friends and sharing** on iPhone. Give someone your friend code or enter theirs and choose **Send friend request**. Once the recipient accepts, both members can view each other’s owned books, covers, formats and copy counts. Either person can remove the friendship.
 
-Choose **Make collection public** to get a read-only link that opens without signing in. **Turn off public sharing** disables that link. Enabling it again generates a new link. Public sharing and friendship are independent. A member can share with friends while keeping public access off.
+Choose **Make collection public** for a read-only link that anyone can open. To make the address easier to remember, choose a **Public handle**, such as `excelsior`, and save it. Your link will look like `/u/excelsior`. Your existing generated link also works while sharing is on. Turning sharing off disables both addresses and reserves the handle for you. Turning it back on restores your named address and generates a fresh random link.
+
+When you visit another member’s public collection, choose **Add friend** to send them a request. They can accept it in **Friends**. For a private collection, exchange friend codes as before.
 
 Shared views show the member’s display name and owned editions from the approved catalog. Wishlists, notes, ratings, reading progress and dates stay private. A friend’s collection is available online on iPhone and is kept separate from your own offline library.
 

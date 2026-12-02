@@ -8,6 +8,8 @@ main{margin:0 auto;align-self:start}nav button{position:relative;border-radius:0
 .metadata{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;font-size:14px}.metadata div{min-width:0}.metadata dt{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}.metadata dd{margin:3px 0 0;overflow-wrap:anywhere}.revision{border:1px solid var(--line);border-radius:10px;padding:15px;margin-bottom:12px}.revision summary,summary{cursor:pointer;font-weight:650;margin-bottom:12px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:15px}.stats div{padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.stats strong{display:block;font-size:30px}.stats span{font-size:12px;color:var(--muted)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .sharing-dashboard{display:grid;gap:22px;max-width:800px}
+#public-friendship{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:18px}
+#public-friendship span,#public-friendship strong{font-size:14px;color:var(--muted)}
 body[data-view=shared] #page-heading>div{min-width:0;overflow-wrap:anywhere}
 body[data-view=shared] .card-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
 body[data-view=shared] .book-card>span,.shared-editions li{min-width:0;overflow-wrap:anywhere}
@@ -19,6 +21,12 @@ body[data-view=shared] .book-card>span,.shared-editions li{min-width:0;overflow-
 .sharing-row{margin:16px 0}
 .sharing-row label{flex:1 1 220px;min-width:0}
 .sharing-row input{width:100%}
+.sharing-handle{margin:16px 0;padding:16px 0;border-block:1px solid var(--line)}
+.sharing-handle .sharing-row{margin:5px 0 8px}
+.sharing-handle p{font-size:13px;margin:4px 0 0}
+.handle-input{display:flex;align-items:center;flex:1 1 200px;min-width:0;gap:6px}
+.handle-input span{color:var(--muted)}
+@media(max-width:500px){.sharing-row .handle-input{flex-basis:100%}}
 .friend-code{letter-spacing:.08em;font-family:ui-monospace,monospace}
 .people-list,.shared-editions{list-style:none;margin:0;padding:0}
 .people-list li,.shared-editions li{border-top:1px solid var(--line);padding:12px 0}

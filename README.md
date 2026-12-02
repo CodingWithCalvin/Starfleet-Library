@@ -6,7 +6,7 @@ Track Star Trek books and comics on the website and in the native iPhone app. Si
 
 - Search by title, author or ISBN. Filter by series, story arc, format or publication type and browse covers, cards or a table.
 - Keep separate copies and formats of a book. Each copy has its own reading progress, rating and notes. In cover view, format badges show how many copies you own.
-- Exchange friend codes to browse each other’s collections after accepting a request. You can also turn on a public collection link that anyone can open. [Friends and collection sharing](docs/COMMUNITY-LIBRARY.md#friends-and-public-collections)
+- Choose a public collection address such as `/u/excelsior`. Members can send friend requests from a public shelf or exchange friend codes to connect privately. [Friends and collection sharing](docs/COMMUNITY-LIBRARY.md#friends-and-public-collections)
 - Use the buying guide to combine wishlist entries, gaps in numbered series and missing story-arc parts. Select a format when shopping for a specific edition. The browser can print the buying guide and wishlist. [Numbered books and missing volumes](docs/NUMBERED-BOOKS.md)
 - On your phone, choose **Scan barcode** beside search to check the edition in your hand. The website shows the formats you own and any wishlist match. In iPhone Safari, use **Share → Add to Home Screen → Open as Web App** for quick access. [Scanning while shopping](docs/COMMUNITY-LIBRARY.md#scanning-while-shopping)
 

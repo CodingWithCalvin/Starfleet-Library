@@ -5,6 +5,7 @@ public sealed class SharingProfile
     public Guid MemberId { get; set; }
     public string FriendCode { get; set; } = "";
     public string? PublicToken { get; set; }
+    public string? PublicHandle { get; set; }
 }
 
 public sealed class Friendship

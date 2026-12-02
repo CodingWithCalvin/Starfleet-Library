@@ -43,7 +43,7 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium webkit
           npm test
-          npx playwright test scanner --browser=webkit
+          npx playwright test scanner sharing --browser=webkit
       - name: Validate deployment and migration tooling
         run: |
           az bicep build --file infra/azure/main.bicep --stdout > /dev/null

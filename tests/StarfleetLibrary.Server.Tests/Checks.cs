@@ -31,6 +31,9 @@ await using var factory = new WebApplicationFactory<CatalogService>().WithWebHos
         services.AddSingleton<IAccountEmailSender>(mailbox);
         services.AddHttpClient<ISBNLookup>().ConfigurePrimaryHttpMessageHandler(() => new ScannerIsbnHandler());
         services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(root, "keys")));
+        if (browserTests)
+            services.PostConfigure<CookieAuthenticationOptions>(AccountAuthentication.Cookie,
+                options => options.Cookie.SecurePolicy = Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest);
     });
     builder.UseEnvironment("Testing");
     builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -231,6 +234,9 @@ try
     Pass("spreadsheet imports deliver approved copies and privately release queued requests after publication");
     await SharingChecks.Run(anonymous, clients[6], members[6], clients[7], members[7], clients[4], editionId, seed.GetProperty("editionId").GetGuid(), coverId);
     Pass("friend consent, public link revocation and privacy of shared copies");
+    await using (var scope = factory.Services.CreateAsyncScope())
+        await SharingChecks.PublicFriendship(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[6], members[6].Id, clients[7]);
+    Pass("public collections can receive friend requests by handle or link, subject to visibility and mutual consent");
     await using (var scope = factory.Services.CreateAsyncScope())
         await ScannerChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[2], members[2].Id, clients[4]);
     Pass("barcode lookups distinguish exact copies, linked formats and comic issues while isolating member shelves");
