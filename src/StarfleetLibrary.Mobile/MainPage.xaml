@@ -38,7 +38,11 @@
         <Button Grid.Column="2" Content="◐" Click="AppearanceClicked" Background="#293C55" Foreground="White" BorderThickness="0" MinWidth="44" MinHeight="44" VerticalAlignment="Center" AutomationProperties.Name="Appearance"/>
       </Grid>
     </Border>
-    <Button x:Name="SyncStatus" Grid.Row="1" Content="Connecting your library…" Click="SyncClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="{ThemeResource LibraryAccentSubtleBrush}" Foreground="{ThemeResource LibraryAccentBrush}" BorderThickness="0" Padding="20,10" MinHeight="44"/>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Button x:Name="SyncStatus" Content="Connecting your library…" Click="SyncClicked" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="{ThemeResource LibraryAccentSubtleBrush}" Foreground="{ThemeResource LibraryAccentBrush}" BorderThickness="0" Padding="20,10" MinHeight="44"/>
+      <Button Grid.Column="1" Content="Account" Click="AccountClicked" MinHeight="44" Background="{ThemeResource LibraryAccentSubtleBrush}" Foreground="{ThemeResource LibraryAccentBrush}" BorderThickness="0"/>
+    </Grid>
     <Grid x:Name="Body" Grid.Row="2" Margin="20,12,20,0"/>
     <Grid Grid.Row="3" Background="{ThemeResource LibrarySurfaceBrush}" Padding="12,8,12,20" ColumnSpacing="12">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>

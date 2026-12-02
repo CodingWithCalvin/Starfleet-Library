@@ -4,6 +4,8 @@ A personal Star Trek library with **native Uno Platform Windows and iPhone apps*
 
 The repository includes the desktop app, mobile app, shared library code, sync service, tests, and build workflows. You can fork it to manage your own collection without connecting to the maintainer's library or hosted service.
 
+The Azure community edition on `feature/azure-community-catalog` provides email and password sign-in, a community-approved book catalog and personal collections across the website, Windows and iPhone. See [accounts, importing your original library and native sign-in](docs/COMMUNITY-LIBRARY.md) and [hosting it in your own Azure subscription](infra/azure/README.md). The original Cloudflare setup below remains supported as a separate library during migration.
+
 ## Features
 
 - Light and dark appearance across Windows, iPhone and the browser, following the device by default. Choose **Settings → Appearance** on Windows, the **◐** button on iPhone, or **Appearance** in the browser. Changes apply immediately without leaving your current screen; preferences stay on each device. System follows the device automatically. Printable shopping pages remain black on white.

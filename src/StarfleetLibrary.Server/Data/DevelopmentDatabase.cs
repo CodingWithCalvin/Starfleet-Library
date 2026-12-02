@@ -1,0 +1,38 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+
+namespace StarfleetLibrary.Server.Data;
+
+internal static class DevelopmentDatabase
+{
+    public static async Task InitializeAsync(LibraryDatabase db)
+    {
+        // Fresh SQLite databases get the full current model. Production runs versioned SQL Server migrations.
+        if (await db.Database.EnsureCreatedAsync() || !db.Database.IsSqlite())
+            return;
+
+        // Older development databases were created without an EF migration history.
+        // Add the account tables from the SQLite model without rebuilding library data.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var tables = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_master WHERE type='table'").ToListAsync();
+        var missing = new HashSet<string> { nameof(db.PasswordAccounts), nameof(db.EmailTickets) };
+        missing.ExceptWith(tables);
+        if (missing.Count != 0)
+        {
+            var model = db.GetService<IDesignTimeModel>().Model;
+            var changes = db.GetService<IMigrationsModelDiffer>().GetDifferences(null, model.GetRelationalModel());
+            var additions = changes.Where(operation => operation switch
+            {
+                CreateTableOperation table => missing.Contains(table.Name),
+                CreateIndexOperation index => missing.Contains(index.Table),
+                _ => false
+            }).ToArray();
+            foreach (var command in db.GetService<IMigrationsSqlGenerator>().Generate(additions, model))
+                await db.Database.ExecuteSqlRawAsync(command.CommandText);
+        }
+        await transaction.CommitAsync();
+    }
+}

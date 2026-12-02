@@ -35,7 +35,7 @@ public sealed partial class MainPage : Page
     {
         InitializeComponent();
         AppAppearance.Attach(this);
-        covers = new CoverImageCache(http, store.CacheDirectory, store.CoverDirectory);
+        covers = new CoverImageCache(http, store.CacheDirectory, store.CoverDirectory, book => store.Accounts.Library?.CoverFile(book));
         lookup = new ISBNLookup(http);
         AddNavigation("Collection", "\uE8F1");
         AddNavigation("Reading now", "\uE736");
@@ -49,6 +49,7 @@ public sealed partial class MainPage : Page
         {
             if (ready) return;
             await store.InitializeAsync();
+            await InitializeAccountAsync();
             ready = true;
             AddBookButton.IsEnabled = !store.IsReadOnly;
             Navigate("Collection");
@@ -91,8 +92,13 @@ public sealed partial class MainPage : Page
         section = destination;
         CloseDetails();
         Notice.IsOpen = false;
-        foreach (var nav in navigation) nav.Button.Background = Brush(nav.Key == section ? "SidebarSelected" : "Transparent");
-        SettingsNav.Background = Brush(section == "Settings" ? "SidebarSelected" : "Transparent");
+        foreach (var nav in navigation)
+        {
+            nav.Button.Background = Brush("Transparent"); nav.Button.BorderThickness = new(4, 0, 0, 0);
+            nav.Button.BorderBrush = Brush(nav.Key == section ? "Accent" : "Transparent");
+        }
+        SettingsNav.Background = Brush("Transparent"); SettingsNav.BorderThickness = new(4, 0, 0, 0);
+        SettingsNav.BorderBrush = Brush(section == "Settings" ? "Accent" : "Transparent");
         PageTitle.Text = section switch { "Missing books" => "Fill the gaps", "Collection" => "Your collection", "Reading now" => "On your nightstand", "Wishlist" => "The next adventure", "Find by ISBN" => "Find your next story", "Insights" => "Your reading universe", _ => "Make yourself at home" };
         PageSubtitle.Text = section switch { "Missing books" => "Numbered series and multi-part stories.", "Collection" => "Every edition. Every adventure.", "Reading now" => "Pick up where you left off.", "Wishlist" => "A little space for the stories still to come.", "Find by ISBN" => "Check your shelves before adding another edition.", "Insights" => "A closer look at the stories on your shelves.", _ => "Your library, stored locally and under your control." };
         Body.Children.Clear();
@@ -111,7 +117,11 @@ public sealed partial class MainPage : Page
     }
 
     private void SettingsClicked(object sender, RoutedEventArgs e) => Navigate("Settings");
-    private async void AddClicked(object sender, RoutedEventArgs e) => await EditBookAsync(new Book { Ownership = section == "Wishlist" ? OwnershipStatus.Wishlist : OwnershipStatus.Owned }, true);
+    private async void AddClicked(object sender, RoutedEventArgs e)
+    {
+        if (store.Accounts.IsEnabled) await AddAccountBookAsync();
+        else await EditBookAsync(new Book { Ownership = section == "Wishlist" ? OwnershipStatus.Wishlist : OwnershipStatus.Owned }, true);
+    }
     private async void CoverLoaded(object sender, RoutedEventArgs e)
     {
         if (sender is Image { DataContext: BookRow row })
@@ -338,5 +348,5 @@ public sealed partial class MainPage : Page
         return AppAppearance.StylePicker(picker);
     }
     private static Border Surface(UIElement content, double padding = 24) => new() { Child = content, Background = Brush("Surface"), Padding = new(padding), CornerRadius = new(12), BorderBrush = Brush("Border"), BorderThickness = new(1) };
-    private void ScrollBody(UIElement content) => Body.Children.Add(new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch });
+    private void ScrollBody(UIElement content) => Body.Children.Add(new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top });
 }

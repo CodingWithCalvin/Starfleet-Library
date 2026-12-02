@@ -37,6 +37,11 @@ public sealed record Book
     public string StoryArcId { get; set; } = string.Empty;
     // Null means unknown/inferred; zero is a complete-arc omnibus. This is not BookNumber.
     public int? StoryArcPart { get; set; }
+    // Set only for copies linked to the approved community catalog.
+    public Guid? DefinitionId { get; set; }
+    public Guid? WorkId { get; set; }
+    public long DefinitionVersion { get; set; }
+    public long CopyRevision { get; set; }
 
     [JsonIgnore]
     public double Progress => ReadingStatus == global::StarfleetLibrary.Core.ReadingStatus.Finished ? 1 :
@@ -58,7 +63,7 @@ public sealed record Book
             if (!Enum.IsDefined(Series) || !Enum.IsDefined(Format) || !Enum.IsDefined(Kind) || !Enum.IsDefined(Ownership) || !Enum.IsDefined(ReadingStatus))
                 return "Choose a recognized series, format, ownership, and reading status.";
             if (PageCount < 0 || CurrentPage < 0) return "Page numbers cannot be negative.";
-            if (PageCount > 0 && CurrentPage > PageCount) return "Current page cannot exceed the total pages.";
+            if (DefinitionId is null && PageCount > 0 && CurrentPage > PageCount) return "Current page cannot exceed the total pages.";
             if (Rating is < 0 or > 5) return "Choose a rating from zero to five stars.";
             if (!string.IsNullOrWhiteSpace(Isbn) && !IsbnUtility.IsValid(Isbn))
                 return "Enter a valid ISBN-10 or ISBN-13, or leave ISBN empty.";

@@ -1,21 +1,24 @@
 using System.Text.Json;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Sync;
+using StarfleetLibrary.Accounts;
 using Windows.Storage;
 
 namespace StarfleetLibrary.Mobile;
 
 public sealed class MobileStore
 {
-    private static string Root => Path.Combine(ApplicationData.Current.LocalFolder.Path,"NativeLibrary");
+    public static string Root => Path.Combine(ApplicationData.Current.LocalFolder.Path,"NativeLibrary");
     private static string StatePath => Path.Combine(Root,"catalog-and-sync.json");
     public string CoverCacheDirectory => Path.Combine(Root, "cover-cache");
     private DeviceState state = new([], [], null);
     private readonly SemaphoreSlim gate = new(1,1);
-    public Book[] Books => state.Books.Select(b => b with { }).ToArray();
+    public AccountWorkspace Accounts { get; } = new(Root, File.Exists(StatePath));
+    public Book[] Books => Accounts.IsEnabled ? Accounts.Library?.Books ?? [] : state.Books.Select(b => b with { }).ToArray();
     public SyncConflict[] Conflicts { get; private set; } = [];
-    public DateTimeOffset? LastSync => state.LastSync;
-    public string? LoadError { get; private set; }
+    public DateTimeOffset? LastSync => Accounts.IsEnabled ? Accounts.Library?.LastSync : state.LastSync;
+    private string? localError;
+    public string? LoadError => Accounts.IsEnabled ? Accounts.Library?.LoadError : localError;
     public string? Cover(Guid id) => state.Baseline.FirstOrDefault(x => x.Id == id)?.Cover;
 
     public MobileStore()
@@ -26,7 +29,7 @@ public sealed class MobileStore
                 state = JsonSerializer.Deserialize(File.ReadAllText(StatePath),SyncJson.Context.DeviceState) ?? throw new InvalidDataException("Empty saved catalog.");
             _ = CatalogBackup.Encode(state.Books);
         }
-        catch (Exception ex) { LoadError = "The saved catalog could not be opened. It has been preserved. " + ex.Message; }
+        catch (Exception ex) { localError = "The saved catalog could not be opened. It has been preserved. " + ex.Message; }
     }
     private void Persist(DeviceState next)
     {
@@ -39,6 +42,7 @@ public sealed class MobileStore
     }
     public async Task SaveAsync(Book book, Book? expected = null)
     {
+        if (Accounts.IsEnabled) { await Accounts.RequireLibrary().SaveAsync(book, expected); return; }
         await gate.WaitAsync();
         try
         {
@@ -49,6 +53,7 @@ public sealed class MobileStore
     }
     public async Task DeleteAsync(Guid id, Book? expected = null)
     {
+        if (Accounts.IsEnabled) { await Accounts.RequireLibrary().DeleteAsync(id, expected); return; }
         await gate.WaitAsync();
         try
         {
@@ -92,6 +97,12 @@ public sealed class MobileStore
     }
     public string? CoverFile(Guid id)
     {
+        if (Accounts.IsEnabled)
+        {
+            var book = Accounts.Library?.Books.FirstOrDefault(b => b.Id == id);
+            var path = book is null ? null : Accounts.Library!.CoverFile(book);
+            return path is null ? null : new Uri(path).AbsoluteUri;
+        }
         if(Cover(id) is not { } hash)return null;
         var file=Path.Combine(Root,"covers",hash+".jpg");
         return File.Exists(file) ? new Uri(file).AbsoluteUri : null;

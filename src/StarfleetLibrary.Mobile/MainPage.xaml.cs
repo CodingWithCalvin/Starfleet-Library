@@ -28,7 +28,7 @@ public sealed partial class MainPage : Page
         AppAppearance.Attach(this);
         store = new();
         http = new() { Timeout = TimeSpan.FromSeconds(25) };
-        coverCache = new(http, store.CoverCacheDirectory);
+        coverCache = new(http, store.CoverCacheDirectory, accountCover: book => store.Accounts.Library?.CoverFile(book));
         Loaded += async (_,_) =>
         {
             ShowShelf();
@@ -40,6 +40,8 @@ public sealed partial class MainPage : Page
                 return;
 #endif
             }
+            await InitializeAccountAsync();
+            ShowShelf();
             await SyncAsync();
             timer.Start();
         };
@@ -48,11 +50,12 @@ public sealed partial class MainPage : Page
 
     private async Task SyncAsync()
     {
-        if (pairing || syncing || store.LoadError is not null) { if (store.LoadError is not null) SyncStatus.Content = store.LoadError; return; }
+        if (pairing || accountConnecting || syncing || store.LoadError is not null) { if (store.LoadError is not null) SyncStatus.Content = store.LoadError; return; }
         syncing = true;
         SyncStatus.Content = "Syncing your library…";
         try
         {
+            if (store.Accounts.IsEnabled) { await SyncAccountAsync(); return; }
             var settings=await Services.PrivateConnection.ReadAsync();
             if(settings is null){SyncStatus.Content="Connect your library · Tap to scan a QR code";return;}
             using var privateHttp=settings.CreateClient();
@@ -60,11 +63,12 @@ public sealed partial class MainPage : Page
             SyncStatus.Content = store.Conflicts.Length > 0 ? $"{store.Conflicts.Length} changes need review · Tap here" : $"Synced {DateTime.Now:t} · Catalog saved here";
             if (!editing && !detail && !scanning) { if (numbering) RefreshNumbering(); else Refresh(); }
         }
-        catch (Exception error) { SyncStatus.Content = ConnectionCode.ConnectionError(error) + " · Tap to retry"; }
+        catch (Exception error) { SyncStatus.Content = (error is StarfleetLibrary.Accounts.AccountRequestException ? error.Message : ConnectionCode.ConnectionError(error)) + " · Tap to retry"; }
         finally { syncing = false; }
     }
     private async void SyncClicked(object sender,RoutedEventArgs e)
     {
+        if (store.Accounts.IsEnabled) { await ShowAccountMenuAsync(); return; }
         try { if(await Services.PrivateConnection.ReadAsync() is null){await PairLibraryAsync();return;} }
         catch(Exception ex){await Message(ex.Message);return;}
         if (store.Conflicts.Length == 0) { await SyncAsync(); return; }
@@ -81,7 +85,7 @@ public sealed partial class MainPage : Page
     }
     private async void CollectionClicked(object sender,RoutedEventArgs e) { if (await LeaveEditor()) { shelf=OwnershipStatus.Owned;query="";ShowShelf(); } }
     private async void WishlistClicked(object sender,RoutedEventArgs e) { if (await LeaveEditor()) { shelf=OwnershipStatus.Wishlist;query="";ShowShelf(); } }
-    private async void AddClicked(object sender,RoutedEventArgs e) { if (await LeaveEditor()) ShowEditor(new Book { Ownership=shelf },true); }
+    private async void AddClicked(object sender,RoutedEventArgs e) { if (await LeaveEditor()) { if (store.Accounts.IsEnabled) await AddAccountBookAsync(); else ShowEditor(new Book { Ownership=shelf },true); } }
     private async Task<bool> LeaveEditor() => !editing || await Confirm("Discard this draft?","Your unsaved changes will be discarded.","Discard");
 
     private void ShowShelf()
@@ -146,7 +150,7 @@ public sealed partial class MainPage : Page
         count!.Text=(covers ? $"{groups.Length} {(groups.Length==1 ? "cover" : "covers")} · {books.Length} {(books.Length==1 ? "copy" : "copies")}" : $"{books.Length} {(books.Length==1 ? "edition" : "editions")}") + $" · {(shelf==OwnershipStatus.Owned ? "on your shelves" : "to look out for")}";
         empty!.Text=books.Length==0 ? query.Length>0 || format>0 || shelfSeries>0 || shelfArc>0 ? "No matching editions.\nTry another search or filter." : shelf==OwnershipStatus.Wishlist ? "Your next adventure starts here.\nTap + Add to save a book for later." : store.LastSync is null ? "Your library will appear after the first sync." : "No editions in this view.\nTap + Add or change the filters." : "";
     }
-    private string? CoverUrl(Book book) => coverCache.CachedUrl(book.CoverUrl) is { } path ? new Uri(path).AbsoluteUri : store.CoverFile(book.Id);
+    private string? CoverUrl(Book book) => store.Accounts.IsEnabled ? store.CoverFile(book.Id) : coverCache.CachedUrl(book.CoverUrl) is { } path ? new Uri(path).AbsoluteUri : store.CoverFile(book.Id);
     private void ShowDetail(Book stale)
     {
         var book=store.Books.FirstOrDefault(x=>x.Id==stale.Id) ?? stale;
@@ -167,8 +171,9 @@ public sealed partial class MainPage : Page
             Label(panel,$"{copies.Length} copies · View a copy",picker);
         }
         if (book.Ownership==OwnershipStatus.Wishlist) panel.Children.Add(Btn("I bought this · Move to Collection",async (_,_)=>{if(await Save(book with { Ownership=OwnershipStatus.Owned },book)){shelf=OwnershipStatus.Owned;ShowDetail(book with { Ownership=OwnershipStatus.Owned });}},true));
-        panel.Children.Add(Btn("Edit edition",(_,_)=>ShowEditor(book,false)));
-        panel.Children.Add(Btn("Find a cover",async (_,_)=>
+        panel.Children.Add(Btn(store.Accounts.IsEnabled ? "Edit your copy" : "Edit edition",(_,_)=>ShowEditor(book,false)));
+        if (store.Accounts.Library is { } account) panel.Children.Add(Btn("Propose book or cover correction", async (_, _) => await AccountDialogs.OpenDefinitionAsync(account, book.DefinitionId)));
+        else panel.Children.Add(Btn("Find a cover",async (_,_)=>
         {
             if (XamlRoot is not { } root) return;
             var url = await CoverSearchDialog.ChooseAsync(root, http, coverCache, book);
@@ -180,6 +185,7 @@ public sealed partial class MainPage : Page
     }
     private void ShowEditor(Book original,bool isNew)
     {
+        if (store.Accounts.IsEnabled) { _ = EditAccountCopyAsync(original, isNew); return; }
         var expected = isNew ? null : original with { };
         editing=true;detail=false;Heading.Text=isNew ? "Add an edition" : "Edit edition";
         var panel=PagePanel("Cancel",async (_,_)=>{if(await LeaveEditor())ReturnToShelf();});

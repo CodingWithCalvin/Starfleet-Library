@@ -19,10 +19,11 @@ public sealed partial class MainPage
     }
     private async Task SyncLibraryAsync(bool review)
     {
-        if(syncRunning || store.IsReadOnly)return;
+        if(syncRunning || accountConnecting || store.IsReadOnly)return;
         syncRunning=true;
         try
         {
+            if (store.Accounts.IsEnabled) { await SyncAccountAsync(review); return; }
             using var client=await SyncAccess.OpenAsync();
             if(client is null)return;
             syncMessage="Syncing Collection and Wishlist…";UpdateSyncStatus();
@@ -50,9 +51,9 @@ public sealed partial class MainPage
                 RestoreBodyScroll(offsets);
             }
         }
-        catch(Exception)
+        catch(Exception error)
         {
-            syncMessage="Sync unavailable. Your changes are saved on this PC and will retry automatically.";
+            syncMessage=error is StarfleetLibrary.Accounts.AccountRequestException ? error.Message : "Sync unavailable. Your changes are saved on this PC and will retry automatically.";
             if(review)ShowNotice(syncMessage,true);
         }
         finally{syncRunning=false;UpdateSyncStatus();}

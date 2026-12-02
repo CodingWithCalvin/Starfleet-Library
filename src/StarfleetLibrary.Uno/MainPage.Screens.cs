@@ -43,7 +43,7 @@ public sealed partial class MainPage
             copyPicker.SelectionChanged += (_, _) => { if (copyPicker.SelectedIndex >= 0) ShowDetail(copies[copyPicker.SelectedIndex]); };
             title.Children.Add(copyPicker);
         }
-        var edit = ActionButton("Edit details", async (_, _) => await EditBookAsync(book, false), true);
+        var edit = ActionButton(store.Accounts.IsEnabled ? "Edit your copy" : "Edit details", async (_, _) => await EditBookAsync(book, false), true);
         edit.IsEnabled = !store.IsReadOnly;
         title.Children.Add(edit);
         var findCover = ActionButton("Find a cover", async (_, _) =>
@@ -57,7 +57,10 @@ public sealed partial class MainPage
             }
             catch (Exception ex) { ShowNotice(ex.Message, true); }
         });
-        findCover.IsEnabled = !store.IsReadOnly; title.Children.Add(findCover);
+        findCover.IsEnabled = !store.IsReadOnly;
+        if (store.Accounts.Library is { } account)
+            title.Children.Add(ActionButton("Propose book or cover correction", async (_, _) => await AccountDialogs.OpenDefinitionAsync(account, book.DefinitionId)));
+        else title.Children.Add(findCover);
         Grid.SetColumn(title, 1); hero.Children.Add(title);
         stack.Children.Add(Surface(hero));
 
@@ -139,6 +142,7 @@ public sealed partial class MainPage
 
     private void ShowLookup()
     {
+        if (store.Accounts.IsEnabled) { ShowAccountCatalog(); return; }
         var stack = new StackPanel { Spacing = 20 };
         var form = new StackPanel { Spacing = 16 };
         form.Children.Add(Text("An ISBN is all you need", 22, "Text", true));
@@ -230,6 +234,7 @@ public sealed partial class MainPage
     {
         var stack = new StackPanel { Spacing = 20 };
         var appearance = new StackPanel { Spacing = 12 };
+        stack.Children.Add(Surface(AccountSettings()));
         appearance.Children.Add(Text("Appearance", 22, "Text", true));
         appearance.Children.Add(Text("Choose light or dark, or follow this device's system setting."));
         var theme = Picker("Appearance", ["System", "Light", "Dark"], (int)AppAppearance.Mode);
@@ -245,10 +250,13 @@ public sealed partial class MainPage
         backup.Children.Add(Text("Export a backup of every edition, note and reading log. Image files are stored separately; backups include cover URLs, but do not embed local artwork."));
         var export = ActionButton("Export catalog backup", async (_, _) => await ExportAsync(), true);
         export.IsEnabled = !store.IsReadOnly; backup.Children.Add(export);
-        var restore = ActionButton("Restore from backup", async (_, _) => await RestoreAsync()); restore.IsEnabled = !store.IsReadOnly; backup.Children.Add(restore);
+        var transfer = ActionButton("Export library with covers", async (_, _) => await ExportTransferAsync());
+        transfer.IsEnabled = !store.IsReadOnly; backup.Children.Add(transfer);
+        backup.Children.Add(Text("Use the ZIP export to import your original collection into your online account. It includes local covers, separate copies, wishlist entries, notes and reading progress.", 12));
+        var restore = ActionButton("Restore from backup", async (_, _) => await RestoreAsync()); restore.IsEnabled = !store.IsReadOnly && !store.Accounts.IsEnabled; backup.Children.Add(restore);
         backup.Children.Add(Text("Restoring replaces this library after confirmation. A copy of the current library is saved in the Backups folder first. Changes also sync to your connected devices.", 12));
         stack.Children.Add(Surface(backup));
-        stack.Children.Add(Surface(SyncSettings()));
+        if (!store.Accounts.IsEnabled) stack.Children.Add(Surface(SyncSettings()));
         var local = new StackPanel { Spacing = 14 };
         local.Children.Add(Text("A library of your own", 22, "Text", true));
         local.Children.Add(Text($"{store.Books.Count} editions stored on this PC. Private sync keeps your collection and wishlist available on your connected devices."));
@@ -276,7 +284,8 @@ public sealed partial class MainPage
         clear.Style = DeleteButtonStyle();
         clear.Background = Brush("DangerFill"); clear.Foreground = Brush("OnFill"); clear.BorderBrush = Brush("Danger");
         AutomationProperties.SetAutomationId(clear, "DeleteLibrary");
-        clear.IsEnabled = !store.IsReadOnly && store.Books.Count > 0; danger.Children.Add(clear);
+        clear.IsEnabled = !store.IsReadOnly && store.Books.Count > 0 && !store.Accounts.IsEnabled; danger.Children.Add(clear);
+        if (store.Accounts.IsEnabled) danger.Children.Add(Text("Remove individual copies from their details. Bulk deletion is unavailable for account libraries.", 14, "Danger"));
         var dangerCard = Surface(danger); dangerCard.Background = Brush("DangerSurface"); dangerCard.BorderBrush = Brush("Danger"); dangerCard.BorderThickness = new Thickness(2);
         stack.Children.Add(dangerCard);
         ScrollBody(stack);
@@ -322,6 +331,28 @@ public sealed partial class MainPage
             ShowNotice($"Exported {store.Books.Count} editions to {file.Name}.");
         }
         catch (Exception ex) { ShowNotice("Backup failed. " + ex.Message, true); }
+    }
+
+    private async Task ExportTransferAsync()
+    {
+        try
+        {
+            var picker = new FileSavePicker { SuggestedFileName = $"Starfleet-Library-Transfer-{DateTime.Now:yyyy-MM-dd}", SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+            picker.FileTypeChoices.Add("Library with cover images", new List<string> { ".zip" });
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
+            var file = await picker.PickSaveFileAsync(); if (file is null) return;
+            ShowNotice("Preparing your collection and cover images…");
+            var results = await CatalogTransfer.WritePartsAsync(part =>
+            {
+                var path = part == 0 ? file.Path : Path.Combine(Path.GetDirectoryName(file.Path)!, Path.GetFileNameWithoutExtension(file.Path) + $"-part{part + 1}-{Guid.NewGuid():N}.zip");
+                return Task.FromResult<Stream>(new FileStream(path, part == 0 ? FileMode.Create : FileMode.CreateNew, FileAccess.Write));
+            }, store.Books, (book, _) => covers.GetAsync(book));
+            var missing = results.Sum(r => r.MissingCovers);
+            ShowNotice($"Exported {results.Sum(r => r.Books)} copies and {results.Sum(r => r.Covers)} covers in {results.Count} ZIP file(s), starting with {file.Name}." +
+                (results.Count > 1 ? " Upload each ZIP; the additional parts are in the same folder." : "") +
+                (missing > 0 ? $" {missing} covers were unavailable; their book records are included." : ""));
+        }
+        catch (Exception error) { ShowNotice("The transfer export could not be completed. " + error.Message, true); }
     }
 
     private async Task RestoreAsync()

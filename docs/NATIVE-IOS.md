@@ -2,6 +2,12 @@
 
 The mobile project targets `net10.0-ios` with Uno's native UIKit renderer. It contains Collection and Wishlist, local file persistence, format ribbons, filters, edition editing and native AVFoundation camera barcode scanning. ISBNs check existing editions before lookup or adding another copy. UPC/EAN codes without an ISBN can be read but require a title/ISBN search to identify the book. Camera frames never leave the device. Camera permission denial, cancellation and app backgrounding stop camera use; manual ISBN entry remains available.
 
+## Azure account sign-in
+
+The community edition uses **Account → Sign in**. Complete provider sign-in in the system browser, verify the short connection code, approve, and return to the app. Your account's Collection, Wishlist and Buying guide download automatically and remain usable offline. See [the account and migration guide](COMMUNITY-LIBRARY.md#signing-in-on-windows-and-iphone).
+
+The original paired library remains available through **Account → Open original paired library**. The Cloudflare pairing instructions below apply to that original mode. Signing in to an Azure account does not import or delete the paired library.
+
 ## GitHub-hosted Mac builds
 
 `.github/workflows/ios.yml` builds on GitHub's `macos-26` runners, with Xcode 26.6 and the .NET 10.0.302.1 iOS workload set pinned together. Pushes to main build a Release/AOT simulator application, with LLVM optimization disabled only for simulator builds to shorten CI compilation. The simulator bundle uses local ad-hoc code signing and verifies its signature; no Apple account or provisioning profile is needed for this. The workflow allows time for the simulator's first boot, installs and launches the app, checks that its process stays running, and captures a screenshot. The application ZIP is uploaded before the launch check so it remains available if simulator startup fails; screenshots and startup diagnostics are separate artifacts. The application artifact is for a Mac simulator, not installation on an iPhone. Signed device builds retain the default Release optimization.

@@ -1,0 +1,113 @@
+using System.Net;
+using System.Threading.RateLimiting;
+using Azure.Identity;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.EntityFrameworkCore;
+using StarfleetLibrary.Server;
+using StarfleetLibrary.Server.Data;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 6 * 1024 * 1024);
+builder.Services.AddDbContext<LibraryDatabase>(options =>
+{
+    if (builder.Configuration.GetConnectionString("Library") is { Length: > 0 } sql) options.UseSqlServer(sql);
+    else if (builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing"))
+        options.UseSqlite(builder.Configuration.GetConnectionString("LocalLibrary") ?? "Data Source=library.dev.db");
+    else throw new InvalidOperationException("Configure the Azure SQL Library connection string before starting the service.");
+});
+builder.Services.AddScoped<CatalogService>();
+builder.Services.AddScoped<ImportService>();
+builder.Services.AddSingleton<CoverStorage>();
+builder.Services.AddHttpClient<StarfleetLibrary.Uno.Services.ISBNLookup>();
+builder.Services.AddHttpClient("coverLookup", client => client.Timeout = TimeSpan.FromSeconds(20))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+AccountAuthentication.Configure(builder);
+var protection = builder.Services.AddDataProtection().SetApplicationName("StarfleetLibrary.Server");
+if (builder.Environment.IsProduction())
+{
+    var blob = builder.Configuration["DataProtection:BlobUri"] ?? throw new InvalidOperationException("Configure persistent data-protection storage.");
+    var key = builder.Configuration["DataProtection:KeyUri"] ?? throw new InvalidOperationException("Configure the Key Vault encryption key.");
+    var credential = new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned);
+    protection.PersistKeysToAzureBlobStorage(new Uri(blob), credential).ProtectKeysWithAzureKeyVault(new Uri(key), credential);
+}
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedFor;
+    // Configure the Azure ingress proxy/network explicitly; never trust arbitrary forwarded headers.
+    foreach (var proxy in builder.Configuration.GetSection("TrustedProxies").Get<string[]>() ?? []) options.KnownProxies.Add(IPAddress.Parse(proxy));
+});
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = 429;
+    foreach (var (name, limit) in new[] { ("password", 30), ("signin", 20), ("poll", 60), ("write", 60) })
+        options.AddPolicy(name, context => RateLimitPartition.GetFixedWindowLimiter(
+            context.User.Identity?.IsAuthenticated == true ? AccountAuthentication.UserId(context.User).ToString() : context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+var app = builder.Build();
+app.UseForwardedHeaders();
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing")) { app.UseHsts(); app.UseHttpsRedirection(); }
+if (builder.Configuration["Site:Origin"] is { Length: > 0 } configuredOrigin)
+{
+    if (!Uri.TryCreate(configuredOrigin, UriKind.Absolute, out var origin) || origin.Scheme != "https" || origin.AbsolutePath != "/" || origin.Query.Length != 0 || origin.Fragment.Length != 0 || origin.UserInfo.Length != 0)
+        throw new InvalidOperationException("Site:Origin must be the canonical HTTPS origin.");
+    app.Use(async (context, next) =>
+    {
+        if (context.Request.Host.Host.Equals("www." + origin.Host, StringComparison.OrdinalIgnoreCase) && context.Request.Method is "GET" or "HEAD")
+        {
+            context.Response.Redirect(origin.GetLeftPart(UriPartial.Authority) + context.Request.PathBase + context.Request.Path + context.Request.QueryString, permanent: true);
+            return;
+        }
+        await next();
+    });
+}
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+    if (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/auth")) context.Response.Headers.CacheControl = "no-store";
+    try { await next(); }
+    catch (CatalogException error) { context.Response.StatusCode = error.Status; await context.Response.WriteAsJsonAsync(new { error = error.Message }); }
+    catch (DbUpdateConcurrencyException) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { error = "This record changed. Reload it before trying again." }); }
+    catch (DbUpdateException error) { app.Logger.LogWarning(error, "A database write could not be committed"); context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { error = "A conflicting record was saved. Reload before trying again." }); }
+    catch (AntiforgeryValidationException) { context.Response.StatusCode = 403; await context.Response.WriteAsJsonAsync(new { error = "Refresh this page and try again." }); }
+    catch (Exception error) when (error is HttpRequestException or TimeoutException)
+    { app.Logger.LogWarning(error, "A remote lookup failed"); context.Response.StatusCode = 502; await context.Response.WriteAsJsonAsync(new { error = "The lookup provider is unavailable. Try again or enter the details manually." }); }
+    catch (Exception error) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
+    { app.Logger.LogError(error, "Request failed"); context.Response.StatusCode = 500; await context.Response.WriteAsJsonAsync(new { error = "The service could not complete this request. Please try again." }); }
+});
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api") && context.Request.Method is not ("GET" or "HEAD" or "OPTIONS"))
+    {
+        var origin = context.Request.Headers.Origin.ToString();
+        if (origin.Length > 0 && origin != $"{context.Request.Scheme}://{context.Request.Host}") { context.Response.StatusCode = 403; return; }
+        if ((context.Request.Path.StartsWithSegments("/api/account") || context.User.Identity?.IsAuthenticated == true)
+            && context.User.Identity?.AuthenticationType != AccountAuthentication.Bearer)
+            await context.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(context);
+    }
+    await next();
+});
+app.UseDefaultFiles(); app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions { RequestPath = "/shared", FileProvider =
+    new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.Combine(AppContext.BaseDirectory, "Shared")) });
+AccountAuthentication.Map(app);
+CatalogEndpoints.Map(app);
+CoverStorage.Map(app);
+ModerationEndpoints.Map(app);
+ImportEndpoints.Map(app);
+app.MapGet("/health", async (LibraryDatabase db) => await db.Database.CanConnectAsync()
+    ? Results.Ok(new { status = "ready" }) : Results.Json(new { status = "starting" }, statusCode: 503));
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await DevelopmentDatabase.InitializeAsync(scope.ServiceProvider.GetRequiredService<LibraryDatabase>());
+}
+await app.RunAsync();
+public partial class Program { }

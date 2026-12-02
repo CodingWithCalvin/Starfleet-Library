@@ -5,7 +5,7 @@ using System.Text;
 namespace StarfleetLibrary.Core;
 
 /// <summary>Optional artwork must never prevent a catalog from opening, including offline.</summary>
-public sealed class CoverImageCache(HttpClient client, string directory, string? importedCoverDirectory = null)
+public sealed class CoverImageCache(HttpClient client, string directory, string? importedCoverDirectory = null, Func<Book, string?>? accountCover = null)
 {
     private const int MaxBytes = 5 * 1024 * 1024;
     private readonly SemaphoreSlim _downloads = new(3);
@@ -24,6 +24,12 @@ public sealed class CoverImageCache(HttpClient client, string directory, string?
 
     public async Task<string?> GetAsync(Book book)
     {
+        if (book.DefinitionId is not null)
+        {
+            if (accountCover?.Invoke(book) is { } file && File.Exists(file)) return file;
+            // Approved definitions control artwork. Never replace it with an old local or ISBN fallback cover.
+            return BookCover.IsWebUrl(book.CoverUrl) ? await GetSourceAsync(new Uri(book.CoverUrl!)).ConfigureAwait(false) : null;
+        }
         if (BookCover.IsWebUrl(book.CoverUrl))
         {
             var custom = await GetSourceAsync(new Uri(book.CoverUrl!.Trim())).ConfigureAwait(false);

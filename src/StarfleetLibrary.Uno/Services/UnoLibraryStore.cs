@@ -1,6 +1,7 @@
 using System.Text.Json;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Sync;
+using StarfleetLibrary.Accounts;
 using System.Security.Cryptography;
 
 namespace StarfleetLibrary.Uno.Services;
@@ -15,9 +16,12 @@ public sealed class UnoLibraryStore
     public string CatalogPath => repository.FilePath;
     public string CoverDirectory => Path.Combine(Root, "Data", "covers");
     public string CacheDirectory => Path.Combine(Root, "Cache", "covers");
-    public IReadOnlyList<Book> Books => books.Select(b => b with { }).ToArray();
-    public bool IsReadOnly { get; private set; }
-    public string? LoadError { get; private set; }
+    public AccountWorkspace Accounts { get; }
+    public IReadOnlyList<Book> Books => Accounts.IsEnabled ? Accounts.Library?.Books ?? [] : books.Select(b => b with { }).ToArray();
+    private bool localReadOnly;
+    private string? localError;
+    public bool IsReadOnly => Accounts.IsEnabled ? Accounts.Library is null || Accounts.Library.LoadError is not null : localReadOnly;
+    public string? LoadError => Accounts.IsEnabled ? Accounts.Library?.LoadError : localError;
     public string? ImportMessage { get; private set; }
     public LibraryPreferences Preferences { get; private set; } = new();
     public event Action? Changed;
@@ -31,6 +35,8 @@ public sealed class UnoLibraryStore
     {
         Root = Path.GetFullPath(root ?? DefaultRoot);
         repository = new CatalogRepository(Path.Combine(Root, "Data", "catalog.json"));
+        // The application handles first-run account onboarding after loading any original catalog.
+        Accounts = new(Root, hasOriginalLibrary: true);
     }
 
     public async Task InitializeAsync(string? sourceRoot = null)
@@ -62,8 +68,8 @@ public sealed class UnoLibraryStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {
-            IsReadOnly = true;
-            LoadError = $"The library could not be loaded. Your files have been preserved. {ex.Message}";
+            localReadOnly = true;
+            localError = $"The library could not be loaded. Your files have been preserved. {ex.Message}";
         }
         finally { gate.Release(); }
     }
@@ -77,17 +83,22 @@ public sealed class UnoLibraryStore
                 File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
     }
 
-    public Task SaveAsync(Book book, Book? expected = null) => MutateAsync(current =>
+    public Task SaveAsync(Book book, Book? expected = null) => Accounts.IsEnabled ? AccountChangeAsync(() => Accounts.RequireLibrary().SaveAsync(book, expected)) : MutateAsync(current =>
     {
         CatalogEditGuard.RequireUnchanged(current, expected);
         return current.Where(b => b.Id != book.Id).Append(book with { }).ToArray();
     });
-    public Task DeleteAsync(Guid id, Book? expected = null) => MutateAsync(current =>
+    public Task DeleteAsync(Guid id, Book? expected = null) => Accounts.IsEnabled ? AccountChangeAsync(() => Accounts.RequireLibrary().DeleteAsync(id, expected)) : MutateAsync(current =>
     {
         CatalogEditGuard.RequireUnchanged(current, expected);
         return current.Where(b => b.Id != id).ToArray();
     });
-    public Task ReplaceAsync(IReadOnlyList<Book> replacement) => MutateAsync(_ => replacement.Select(b => b with { }).ToArray(), backup: true);
+    public Task ReplaceAsync(IReadOnlyList<Book> replacement)
+    {
+        if (Accounts.IsEnabled) throw new InvalidOperationException("Use Import collection on the website to match approved editions. Your account library cannot be replaced by a local backup.");
+        return MutateAsync(_ => replacement.Select(b => b with { }).ToArray(), backup: true);
+    }
+    private async Task AccountChangeAsync(Func<Task> change) { await change(); Changed?.Invoke(); }
 
     private async Task MutateAsync(Func<IReadOnlyList<Book>, IReadOnlyList<Book>> change, bool backup = false)
     {

@@ -208,6 +208,11 @@ public sealed partial class MainPage
 
     private async Task EditNumberAsync(Book original)
     {
+        if (store.Accounts.Library is { } account)
+        {
+            await StarfleetLibrary.Controls.AccountDialogs.OpenDefinitionAsync(account, original.DefinitionId);
+            return;
+        }
         if (store.IsReadOnly) return;
         var reference = NumberedBooks.FindByIsbn(original.Isbn);
         var panel = new StackPanel { Spacing = 12 };
