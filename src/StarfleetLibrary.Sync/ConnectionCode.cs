@@ -32,7 +32,7 @@ public static class ConnectionCode
         }
         catch (Exception error) when (error is FormatException or JsonException or InvalidDataException or ArgumentException)
         {
-            throw new InvalidDataException("This connection code is incomplete or invalid. Scan the QR code in desktop Settings, or copy the entire connection code.", error);
+            throw new InvalidDataException("This connection code is incomplete or invalid. Scan the QR code for your original library or copy its entire saved connection code.", error);
         }
     }
 
@@ -40,7 +40,7 @@ public static class ConnectionCode
     public static string ConnectionError(Exception error) => error switch
     {
         HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } =>
-            "The library service rejected this connection. Show a fresh connection code in desktop Settings and try again.",
+            "The library service rejected this connection. Check that your saved connection code is current and try again.",
         HttpRequestException { StatusCode: HttpStatusCode.NotFound } =>
             "The library service was not found at this address. Check that private sync works on the desktop.",
         HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } =>
@@ -49,7 +49,7 @@ public static class ConnectionCode
             $"The library service returned HTTP {(int)status}. Try again, or check Sync now on the desktop.",
         HttpRequestException => "Could not reach the library service. Check your internet connection and try again.",
         OperationCanceledException => "The library connection timed out. Check your internet connection and try again.",
-        CryptographicException => "The code could not unlock this library. Scan a fresh QR code from desktop Settings.",
+        CryptographicException => "The code could not unlock this library. Check the connection code for your original library.",
         InvalidDataException or JsonException => "The service returned an unreadable library. Check Sync now on the desktop.",
         _ => $"Could not connect ({error.GetType().Name}). Try again and report this error if it continues."
     };

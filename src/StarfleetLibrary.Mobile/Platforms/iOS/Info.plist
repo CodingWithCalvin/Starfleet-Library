@@ -5,7 +5,7 @@
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
 		<key>NSCameraUsageDescription</key>
-		<string>Scan book barcodes and the QR code on your desktop to connect your library. Camera images stay on your iPhone.</string>
+		<string>Scan book barcodes or a connection QR code for your original library. Camera images stay on your iPhone.</string>
 		<key>UIDeviceFamily</key>
 		<array>
 			<integer>1</integer>

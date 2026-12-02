@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Sync;
-using StarfleetLibrary.Uno.Services;
 using StarfleetLibrary.Controls;
 
 namespace StarfleetLibrary.Mobile;

@@ -1,0 +1,101 @@
+using System.IO.Compression;
+using System.Text;
+using StarfleetLibrary.Core;
+
+internal static class SpreadsheetChecks
+{
+    private const string Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    private const string Relations = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private const string PackageRels = "http://schemas.openxmlformats.org/package/2006/relationships";
+    private const string Type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
+
+    private static string Row(params string[] cells) => "<row>" + string.Concat(cells) + "</row>";
+    private static string Text(string value) => $"<c t=\"inlineStr\"><is><t>{value}</t></is></c>";
+    private static string Number(string value) => $"<c><v>{value}</v></c>";
+
+    private static MemoryStream Workbook(string rows, string strings = "", string type = Type, string target = "../worksheets/list.xml",
+        string extraRelation = "", string worksheetPrefix = "")
+    {
+        var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            void Part(string name, string value)
+            {
+                using var writer = new StreamWriter(archive.CreateEntry(name).Open(), new UTF8Encoding(false));
+                writer.Write(value);
+            }
+            Part("[Content_Types].xml", $"<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/xl/custom/workbook.xml\" ContentType=\"{type}\"/></Types>");
+            Part("_rels/.rels", $"<Relationships xmlns=\"{PackageRels}\"><Relationship Id=\"office\" Type=\"{Relations}/officeDocument\" Target=\"xl/custom/workbook.xml\"/></Relationships>");
+            Part("xl/custom/workbook.xml", $"<workbook xmlns=\"{Main}\" xmlns:r=\"{Relations}\"><sheets><sheet name=\"Library\" sheetId=\"9\" r:id=\"chosen\"/></sheets></workbook>");
+            Part("xl/custom/_rels/workbook.xml.rels", $"<Relationships xmlns=\"{PackageRels}\"><Relationship Id=\"chosen\" Type=\"{Relations}/worksheet\" Target=\"{target}\" {extraRelation}/><Relationship Id=\"text\" Type=\"{Relations}/sharedStrings\" Target=\"/xl/strings.xml\"/></Relationships>");
+            Part("xl/worksheets/list.xml", $"{worksheetPrefix}<worksheet xmlns=\"{Main}\"><sheetData>{rows}</sheetData></worksheet>");
+            Part("xl/strings.xml", $"<sst xmlns=\"{Main}\">{strings}</sst>");
+        }
+        stream.Position = 0;
+        return stream;
+    }
+
+    public static async Task Values()
+    {
+        var header = Row("<c t=\"s\"><v>0</v></c>", Text("Book Title"), Text("Author(s)"), Text("Book Format"),
+            Text("Kind"), Text("Ownership Status"), Text("Personal notes"), Text("Copy ID"));
+        const string original = "bb17547d-8b6a-44b0-909b-f9e1251ebcc2";
+        var sparse = $"<row r=\"5\"><c r=\"B5\" t=\"inlineStr\"><is><r><t>Deep </t></r><r><t>Space</t></r><rPh sb=\"0\" eb=\"2\"><t>phonetic guide</t></rPh></is></c>" +
+            $"<c r=\"C5\" t=\"s\"><v>1</v></c>{Text("e-book")}{Text("comic")}{Text("wish list")}{Text("private &amp; personal")}{Text(original)}</row>";
+        var strings = "<si><r><t>IS</t></r><r><t>BN</t></r></si><si><t>Author, One</t></si>";
+        var duplicates = Row(Text("0-8044-2957-X")) + Row(Text("080442957x"));
+        using var file = Workbook(Row() + header + duplicates + sparse + Row(Number("9.781441247100E+12")) +
+            Row(Text("9.781441247100e12")) + Row(Number("671652419")), strings);
+        var result = await SpreadsheetReader.ReadAsync(file);
+        // Check the test fixture itself explicitly, then assert no inferred edition metadata or fake title was added.
+        if (result.Count != 6 || result[0].Isbn != "080442957X" || result[0].Title.Length != 0 ||
+            result[0].Format.HasValue || result[0].Kind.HasValue || result[0].Ownership != OwnershipStatus.Owned ||
+            result[0].SourceId == result[1].SourceId) throw new Exception("ISBN text or duplicate identities changed.");
+        var third = result[2];
+        if (third.RowNumber != 5 || third.Title != "Deep Space" || third.Authors != "Author, One" ||
+            third.Format != BookFormat.Ebook || third.Kind != BookKind.Comic || third.Ownership != OwnershipStatus.Wishlist ||
+            third.Notes != "private & personal" || third.SourceId != Guid.Parse(original))
+            throw new Exception("Sparse Excel row lost data or exposed a phonetic guide.");
+        if (result[3].Isbn != "9781441247100" || result[4].Isbn != result[3].Isbn || result[5].Isbn != "0671652419")
+            throw new Exception("Numeric or scientific ISBN changed.");
+        using var second = Workbook(header + Row(Number("9781441247100")) + duplicates, strings);
+        var again = await SpreadsheetReader.ReadAsync(second);
+        if (again[0].SourceId != result[3].SourceId || again[1].SourceId != result[0].SourceId || again[2].SourceId != result[1].SourceId)
+            throw new Exception("Reordering unrelated rows changed the generated copy IDs.");
+        using var paired = Workbook(Row(Text("ISBN-10"), Text("ISBN_13")) + Row(Text("0671652419"), Number("9780671652418")));
+        var pair = (await SpreadsheetReader.ReadAsync(paired)).Single();
+        if (pair.Isbn != "9780671652418") throw new Exception("Equivalent ISBN-10/13 columns were not recognized.");
+    }
+
+    public static async Task Invalid()
+    {
+        async Task Reject(Stream input, string contains)
+        {
+            using (input)
+            {
+                try { await SpreadsheetReader.ReadAsync(input); }
+                catch (InvalidDataException error) when (error.Message.Contains(contains, StringComparison.OrdinalIgnoreCase)) { return; }
+            }
+            throw new Exception("Expected a workbook error mentioning " + contains);
+        }
+        var header = Row(Text("ISBN"));
+        await Reject(new MemoryStream("CSV"u8.ToArray()), ".xlsx");
+        await Reject(new MemoryStream(new byte[SpreadsheetReader.MaximumBytes + 1]), "5 MB");
+        await Reject(Workbook(header, type: "application/vnd.ms-excel.sheet.macroEnabled.main+xml"), "macro");
+        await Reject(Workbook(header, target: "https://example.org/sheet", extraRelation: "TargetMode=\"External\""), "external");
+        await Reject(Workbook(header, worksheetPrefix: "<!DOCTYPE worksheet [<!ENTITY foo 'value'>]>"), "XML");
+        await Reject(Workbook(header + Row("<c><f>1+1</f><v>2</v></c>")), "Row 2: Replace formulas");
+        await Reject(Workbook(header + Row("<c t=\"s\"><v>1</v></c>")), "Row 2: Invalid shared");
+        await Reject(Workbook(header + Row("<c t=\"s\"><v>-1</v></c>")), "Row 2: Invalid shared");
+        await Reject(Workbook(header + Row(Number("-9780671652418"))), "numeric ISBN");
+        await Reject(Workbook(header + Row(Text("0000000000"))), "ISBN is invalid");
+        await Reject(Workbook(Row(Text("ISBN10"), Text("ISBN13")) + Row(Text("0671652419"), Text("9781441247100"))), "different editions");
+        await Reject(Workbook(Row(Text("ISBN"), Text("Format")) + Row(Text("0671652419"), Text("print"))), "Row 2: Choose");
+        await Reject(Workbook(Row(Text("ISBN"), Text("Notes")) + "<row r=\"98\"><c r=\"B98\" t=\"inlineStr\"><is><t>only a note</t></is></c></row>"), "Row 98: Supply");
+        await Reject(Workbook(Row(Text("Title"), Text("Authors"), Text("Author"))), "Duplicate");
+        await Reject(Workbook(Row(Text("Notes"))), "ISBN column");
+        var repeatedId = Row(Text("0671652419"), Text("0fab6bd1-c050-4c7b-8b56-f2c7d8f4c91f"));
+        await Reject(Workbook(Row(Text("ISBN"), Text("Source ID")) + repeatedId + repeatedId), "Row 3: Copy IDs");
+        await Reject(Workbook(header + string.Concat(Enumerable.Repeat(Row(Text("0671652419")), SpreadsheetReader.MaximumRows + 1))), "5,000");
+    }
+}

@@ -2,7 +2,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\StarfleetLibrary.Core\StarfleetLibrary.Core.csproj" />
-    <Compile Include="..\StarfleetLibrary.Uno\Services\ISBNLookup.cs" Link="ISBNLookup.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
@@ -18,14 +19,18 @@ using SkiaSharp;
 var root = Path.Combine(Path.GetTempPath(), "starfleet-account-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 var checkout = new DirectoryInfo(AppContext.BaseDirectory);
-while (checkout is not null && !File.Exists(Path.Combine(checkout.FullName, "StarfleetLibrary.Uno.slnx"))) checkout = checkout.Parent;
+while (checkout is not null && !File.Exists(Path.Combine(checkout.FullName, "StarfleetLibrary.slnx"))) checkout = checkout.Parent;
 var serverRoot = Path.Combine(checkout?.FullName ?? throw new InvalidOperationException("Checkout not found."), "src", "StarfleetLibrary.Server");
 var browserTests = args.Contains("--browser");
 var mailbox = new TestMailbox();
 await using var factory = new WebApplicationFactory<CatalogService>().WithWebHostBuilder(builder =>
 {
     builder.UseContentRoot(serverRoot);
-    builder.ConfigureServices(services => services.AddSingleton<IAccountEmailSender>(mailbox));
+    builder.ConfigureServices(services =>
+    {
+        services.AddSingleton<IAccountEmailSender>(mailbox);
+        services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(root, "keys")));
+    });
     builder.UseEnvironment("Testing");
     builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
     {
@@ -123,6 +128,9 @@ try
     await Status(await clients[0].PostAsync("/api/bootstrap", null), HttpStatusCode.Forbidden);
     var batch = await Json(await clients[4].PostAsync("/api/bootstrap", null));
     var batchId = batch.GetProperty("id").GetGuid();
+    var queuedSeed = SpreadsheetChecks.Workbook(["Title","Author","Format","Notes"], [metadata.Title, metadata.Authors, "ebook", "Bootstrap spreadsheet delivery"]);
+    var seedUpload = await Json(await clients[1].PostAsync("/api/spreadsheet-imports/", new ByteArrayContent(queuedSeed)));
+    Assert(seedUpload.GetProperty("queued").GetInt32() == 1, "Unknown spreadsheet entry did not wait for validation");
     var sharedWork = (await Json(await anonymous.GetAsync($"/api/catalog/{editionId}"))).GetProperty("workId").GetGuid();
     var seed = await Submit(clients[4], metadata with { Isbn = "", Format = BookFormat.Ebook, PublisherIdentifier = "Initial licensed publication 1" }, workId: sharedWork);
     var seedId = seed.GetProperty("id").GetGuid();
@@ -135,6 +143,9 @@ try
     await Status(await clients[0].PostAsJsonAsync($"/api/bootstrap/approve/{seedId}", approval), HttpStatusCode.Forbidden);
     await Status(await clients[4].PostAsJsonAsync($"/api/bootstrap/approve/{seedId}", new CatalogEndpoints.BootstrapApproval("")), HttpStatusCode.BadRequest);
     await Status(await clients[4].PostAsJsonAsync($"/api/bootstrap/approve/{seedId}", approval), HttpStatusCode.NoContent);
+    var seedLibrary = await Json(await clients[1].GetAsync("/api/collection"));
+    Assert(seedLibrary.GetProperty("copies").EnumerateArray().Any(c => c.GetProperty("notes").GetString() == "Bootstrap spreadsheet delivery"
+        && c.GetProperty("editionId").GetGuid() == seed.GetProperty("editionId").GetGuid()), "Initial approval did not release an outstanding spreadsheet request");
     var remainingSeed = await Submit(clients[4], metadata with { Isbn = "", PublisherIdentifier = "Initial licensed publication 2" });
     var remainingId = remainingSeed.GetProperty("id").GetGuid();
     await Status(await clients[4].PostAsync($"/api/bootstrap/{batchId}/stage/{remainingId}", null), HttpStatusCode.NoContent);
@@ -175,10 +186,14 @@ try
     var originalWish = original with { Id = Guid.NewGuid(), Ownership = OwnershipStatus.Wishlist, Notes = "Wishlist copy" };
     var wrongFormat = original with { Id = Guid.NewGuid(), Format = BookFormat.Ebook };
     var backupBytes = CatalogBackup.Encode([original, originalWish, wrongFormat]);
-    var upload = await Json(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(backupBytes)));
-    var importId = upload.GetProperty("id").GetGuid();
-    var retryUpload = await Json(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(backupBytes)));
-    Assert(retryUpload.GetProperty("id").GetGuid() == importId, "Repeated upload duplicated the import preview");
+    await Status(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(backupBytes)), HttpStatusCode.Gone);
+    async Task<Guid> SavedLegacyPreview(byte[] bytes)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var imports = scope.ServiceProvider.GetRequiredService<ImportService>();
+        return (await imports.UploadAsync(members[3].Id, new MemoryStream(bytes), default)).Id;
+    }
+    var importId = await SavedLegacyPreview(backupBytes);
     await Status(await clients[4].GetAsync($"/api/imports/{importId}"), HttpStatusCode.NotFound);
     var preview = await Json(await clients[3].GetAsync($"/api/imports/{importId}"));
     Assert(preview.GetProperty("ready").GetInt32() == 2 && preview.GetProperty("needsReview").GetInt32() == 1, "Import did not flag a print ISBN attached to an ebook");
@@ -199,8 +214,8 @@ try
         using (var entry = archive.CreateEntry("catalog.json").Open()) entry.Write(backupBytes);
         using (var entry = archive.CreateEntry($"covers/{original.Id:N}.jpg").Open()) entry.Write(encodedCover.ToArray());
     }
-    var zipUpload = await Json(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(transferZip.ToArray())));
-    var zipPreview = await Json(await clients[3].GetAsync("/api/imports/" + zipUpload.GetProperty("id").GetGuid()));
+    await Status(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(transferZip.ToArray())), HttpStatusCode.Gone);
+    var zipPreview = await Json(await clients[3].GetAsync("/api/imports/" + await SavedLegacyPreview(transferZip.ToArray())));
     Assert(zipPreview.GetProperty("covers").GetInt32() == 1 && zipPreview.GetProperty("imported").GetInt32() == 2, "ZIP import lost covers or forgot import receipts");
     using var unsafeZip = new MemoryStream();
     using (var archive = new System.IO.Compression.ZipArchive(unsafeZip, System.IO.Compression.ZipArchiveMode.Create, true))
@@ -208,8 +223,10 @@ try
         using (var entry = archive.CreateEntry("catalog.json").Open()) entry.Write(backupBytes);
         using (var entry = archive.CreateEntry("../outside.jpg").Open()) entry.Write(encodedCover.ToArray());
     }
-    await Status(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(unsafeZip.ToArray())), HttpStatusCode.BadRequest);
+    await Status(await clients[3].PostAsync("/api/imports/", new ByteArrayContent(unsafeZip.ToArray())), HttpStatusCode.Gone);
     Pass("private import previews preserve duplicates, notes and covers, reject format mismatches, and safely retry without overwriting");
+    await SpreadsheetChecks.Run(clients, anonymous, changed, editionId, original.Id);
+    Pass("spreadsheet imports deliver approved copies and privately release queued requests after publication");
     var verifier = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     var start = await Json(await anonymous.PostAsJsonAsync("/api/native/start", new AccountAuthentication.NativeStart("iphone", AccountAuthentication.Challenge(verifier))));
     var loginId = start.GetProperty("id").GetGuid();
@@ -246,7 +263,9 @@ try
         using var signupClient = Client();
         var signupToken = await PasswordChecks.PrepareBrowserSignup(signupClient, mailbox);
         var fixture = Path.Combine(checkout!.FullName, "work", "browser-fixture.json"); Directory.CreateDirectory(Path.GetDirectoryName(fixture)!);
-        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importBackup = System.Text.Encoding.UTF8.GetString(backupBytes) }));
+        var importWorkbook = Convert.ToBase64String(SpreadsheetChecks.Workbook(["ISBN","Title","Author"], [metadata.Isbn,"",""],
+            ["","Browser spreadsheet candidate","Fixture Author"], ["","Browser off-topic candidate","Fixture Author"]));
+        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook, importId }));
         Console.WriteLine("BROWSER_FIXTURE_READY");
         await Task.Delay(Timeout.Infinite);
     }

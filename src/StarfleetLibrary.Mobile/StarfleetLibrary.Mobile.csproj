@@ -1,7 +1,6 @@
 <Project Sdk="Uno.Sdk/6.7.45">
   <PropertyGroup>
     <TargetFrameworks>net10.0-ios</TargetFrameworks>
-    <TargetFrameworks Condition="'$(MobileWindowsPreview)' == 'true'">net10.0-windows10.0.26100</TargetFrameworks>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
 
     <OutputType>Exe</OutputType>
@@ -31,33 +30,18 @@
     <!-- Optional IL stripping stalled on the hosted Mac; retain IL and keep normal native compilation. -->
     <EnableAssemblyILStripping>false</EnableAssemblyILStripping>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(MobileWindowsPreview)' == 'true'">
-    <WindowsPackageType>None</WindowsPackageType>
-    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <SelfContained>true</SelfContained>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-  </PropertyGroup>
   <!-- Native runtime checks are compiled only into the CI simulator build. -->
   <PropertyGroup Condition="'$(AppearanceSmokeTest)' == 'true'">
     <DefineConstants>$(DefineConstants);APPEARANCE_SMOKE_TEST</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(AppearanceSmokeTest)' == 'true'">
+    <Compile Include="..\..\tests\StarfleetLibrary.Mobile.Tests\PaletteChecks.cs" Link="Tests\PaletteChecks.cs" />
     <Compile Include="..\..\tests\StarfleetLibrary.Mobile.Tests\MainPage.AppearanceSmoke.cs" Link="Tests\MainPage.AppearanceSmoke.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\StarfleetLibrary.Core\StarfleetLibrary.Core.csproj" />
     <ProjectReference Include="..\StarfleetLibrary.Accounts\StarfleetLibrary.Accounts.csproj" />
-    <Compile Include="..\StarfleetLibrary.Uno\Services\AccountSessionStorage.cs" Link="Services\AccountSessionStorage.cs" />
-    <Compile Include="..\StarfleetLibrary.Uno\Controls\AccountDialogs.cs" Link="Controls\AccountDialogs.cs" />
     <ProjectReference Include="..\StarfleetLibrary.Sync\StarfleetLibrary.Sync.csproj" />
-    <Compile Include="..\StarfleetLibrary.Uno\Services\ISBNLookup.cs" Link="ISBNLookup.cs" />
-    <Compile Include="..\StarfleetLibrary.Uno\Controls\EditionSearchPanel.cs" Link="Controls\EditionSearchPanel.cs" />
-    <Compile Include="..\StarfleetLibrary.Uno\Controls\StoryArcEditor.cs" Link="Controls\StoryArcEditor.cs" />
-    <Compile Include="..\StarfleetLibrary.Uno\Controls\LibraryPalette.cs" Link="Controls\LibraryPalette.cs" />
-    <Compile Include="..\StarfleetLibrary.Uno\Controls\LibraryThemeResources.cs" Link="Controls\LibraryThemeResources.cs" />
-    <Compile Include="..\StarfleetLibrary.Uno\Controls\Appearance.cs" Link="Controls\Appearance.cs" />
-    <Compile Include="..\StarfleetLibrary.Uno\Controls\CoverFormatBadge.cs" Link="Controls\CoverFormatBadge.cs" />
-    <Compile Include="..\StarfleetLibrary.Uno\Controls\ShoppingPrinter.cs" Link="Controls\ShoppingPrinter.cs" />
   </ItemGroup>
 </Project>

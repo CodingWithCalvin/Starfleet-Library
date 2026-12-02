@@ -18,7 +18,7 @@ public sealed partial class MainPage
                 var choice = await new ContentDialog
                 {
                     XamlRoot = XamlRoot, Title = "Connect your library",
-                    Content = Txt("On your PC, open Settings → Connect iPhone. Scan the QR code displayed there to connect your collection and wishlist.\n\nYour connection stays private between your devices and your library service."),
+                    Content = Txt("Scan the connection QR code for your original library or paste your saved private connection code to access its collection and wishlist.\n\nYour connection stays private between your devices and your library service."),
                     PrimaryButtonText = "Scan QR code", SecondaryButtonText = "Paste code", CloseButtonText = "Cancel"
                 }.ShowAsync();
                 if (choice == ContentDialogResult.None) return;
@@ -39,7 +39,7 @@ public sealed partial class MainPage
             }
             var input = new PasswordBox
             {
-                Header = "Private connection code", PlaceholderText = "Paste the complete code from desktop Settings",
+                Header = "Private connection code", PlaceholderText = "Paste your original library connection code",
                 MinWidth = 260, MaxLength = ConnectionCode.MaximumLength,
                 Visibility = scannedSettings is null ? Visibility.Visible : Visibility.Collapsed
             };

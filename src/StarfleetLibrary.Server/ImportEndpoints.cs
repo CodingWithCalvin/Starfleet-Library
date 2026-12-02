@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server.Data;
@@ -13,12 +12,7 @@ public static class ImportEndpoints
         routes.MapGet("/", async (HttpContext context, LibraryDatabase db) => Results.Ok(await db.Imports.AsNoTracking()
             .Where(x => x.MemberId == AccountAuthentication.UserId(context.User)).OrderByDescending(x => x.CreatedAt)
             .Select(x => new { x.Id, x.CreatedAt }).ToArrayAsync()));
-        routes.MapPost("/", async (HttpContext context, ImportService imports) =>
-        {
-            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size) size.MaxRequestBodySize = CatalogTransfer.MaximumArchiveBytes;
-            var batch = await imports.UploadAsync(AccountAuthentication.UserId(context.User), context.Request.Body, context.RequestAborted);
-            return Results.Ok(new { batch.Id });
-        }).RequireRateLimiting("write");
+        routes.MapPost("/", () => Results.Json(new { error = "Upload an Excel workbook on the Import collection page." }, statusCode: StatusCodes.Status410Gone));
         routes.MapGet("/{id:guid}", async (Guid id, HttpContext context, ImportService imports) =>
             Results.Ok(await imports.PreviewAsync(AccountAuthentication.UserId(context.User), id, context.RequestAborted)));
         routes.MapPost("/{id:guid}/select/{sourceId:guid}", async (Guid id, Guid sourceId, Match request, HttpContext context, ImportService imports) =>

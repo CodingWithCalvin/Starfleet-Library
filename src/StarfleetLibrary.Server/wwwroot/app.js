@@ -11,7 +11,7 @@ const titles = {catalog:'Book catalog',collection:'Collection',wishlist:'Wishlis
 titles.import='Import collection';
 const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the edition and its licensing evidence. Three other members must approve each revision.',submissions:'Track your definitions and proposed corrections.',account:'Manage your library sign-in and devices.'};
 descriptions.admin='Review shared book data, handle reports and manage catalog availability. Personal libraries remain private.';
-descriptions.import='Bring your original collection, wishlist and reading history into your account. Review edition matches before importing.';
+descriptions.import='Import your collection and wishlist from an Excel workbook.';
 const defaults = () => ({search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',layout:'covers',first:1,last:97,physical:true});
 const state = {account:null, editions:[], copies:[], ownEditions:[], withdrawn:[], proposals:[], arcs:[], novels:[], view:'catalog', filters:{}, generation:0};
 let detailEdition = null;
@@ -88,7 +88,11 @@ async function navigate(view, push=true) {
   try {
     if(['collection','wishlist','guide'].includes(view))await loadCollection();
     if(view==='catalog')await loadCatalog();
-    if(['reviews','submissions'].includes(view)){const proposals=await api('/api/proposals?mine='+(view==='submissions'));if(generation!==state.generation)return;state.proposals=proposals;}
+    if(['reviews','submissions'].includes(view)){
+      const [proposals, validation]=await Promise.all([api('/api/proposals?mine='+(view==='submissions')),view==='reviews'?api('/api/spreadsheet-imports/validation'):[]]);
+      if(generation!==state.generation)return;
+      state.proposals=proposals;state.validation=validation;
+    }
     if(view==='admin'){await renderAdmin();return;}
     if(view==='import'){await renderImport();return;}
     if(generation===state.generation)render();
@@ -172,8 +176,12 @@ function renderGuide() {
   $('#content').innerHTML=(rows.length?rows.map(x=>`<article class="guide-item"><span class="tick" aria-hidden="true"></span><div><h3>${escape(x.title)}</h3><p>${escape(x.reasons.join(' · '))} · ${escape(x.formats.join(', '))}</p>${x.isbn?`<p>ISBN ${escape(x.isbn)}</p>`:''}</div></article>`).join(''):'<p class="empty">No missing books in this selection.</p>')+report.warnings.map(x=>`<p class="muted">${escape(x)}</p>`).join('');
 }
 function renderReviews() {
-  $('#result-count').textContent=state.proposals.length+' submissions';
-  $('#content').innerHTML=state.proposals.length?`<div class="review-list">${state.proposals.map(p=>`<button class="review-item" data-proposal="${p.id}"><span><strong>${escape(p.metadata.title)}</strong><small>${formats[p.metadata.format]} · ${escape(p.metadata.isbn||p.metadata.publisherIdentifier)} · ${states[p.state]}</small></span><span class="review-votes">${p.approvals} / ${p.requiredApprovals} approvals</span></button>`).join('')}</div>`:'<p class="empty">No submissions to show.</p>';
+  const reviewing=state.view==='reviews';
+  const listedProposals=new Set(state.proposals.map(p=>p.id));
+  const queue=reviewing?(state.validation||[]).filter(r=>r.status==='queued'||(r.status==='pending'&&r.proposalId&&!listedProposals.has(r.proposalId))):[];
+  $('#result-count').textContent=reviewing?`${state.proposals.length} submissions · ${queue.length} spreadsheet entries`:state.proposals.length+' submissions';
+  const submissions=state.proposals.length?`<div class="review-list">${state.proposals.map(p=>`<button class="review-item" data-proposal="${p.id}"><span><strong>${escape(p.metadata.title)}</strong><small>${formats[p.metadata.format]} · ${escape(p.metadata.isbn||p.metadata.publisherIdentifier)} · ${states[p.state]}</small></span><span class="review-votes">${p.approvals} / ${p.requiredApprovals} approvals</span></button>`).join('')}</div>`:'<p class="muted">No submissions to show.</p>';
+  $('#content').innerHTML=reviewing?`<section><h2>Awaiting votes</h2>${submissions}</section><section class="form-section"><h2>Spreadsheet validation</h2>${queue.length?`<p>Check the edition and its licensing evidence before submitting it for approval.</p><div class="review-list">${queue.map(r=>`<button class="review-item" ${r.status==='pending'?'data-proposal="'+escape(r.proposalId)+'"':'data-validate-row="'+escape(r.id)+'"'}><span><strong>${escape(r.title||r.isbn)}</strong><small>${escape([r.authors,r.isbn,formats[r.format]].filter(Boolean).join(' · '))}</small></span><span class="review-votes">${r.status==='pending'?'Review submission':'Check edition'}</span></button>`).join('')}</div>`:'<p class="muted">No spreadsheet entries need validation.</p>'}</section>`:submissions;
 }
 function renderAccount() {
   const member = state.account.member;
@@ -204,12 +212,19 @@ async function addCopy(id,ownership) {
   await api('/api/collection','POST',{id:crypto.randomUUID(),editionId:id,revision:0,ownership,readingStatus:0,currentPage:0,rating:0,notes:'',addedAt:new Date().toISOString(),deleted:false});
   await loadCollection();showEdition(id);render();message(ownership===1?'Added to your wishlist.':'Added an owned copy.');
 }
-function metadataForm(existing=null,proposal=null,related=null,importRow=null) {
+function metadataForm(existing=null,proposal=null,related=null,importRow=null,validationRow=null) {
   if(!state.account.member){passwords.login('', 'Sign in to submit an edition for community review.');return;}
   const original=proposal?.metadata||existing?.metadata;
   const m=original?{...original}:{title:'',authors:'',isbn:'',publisherIdentifier:'',publisher:'',publicationYear:'',edition:'',format:0,kind:0,publicationType:0,series:7,bookNumber:'',storyArcId:'',storyArcPart:null,pageCount:0,coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''};
   if(related){Object.assign(m,related.metadata,{isbn:'',publisherIdentifier:'',edition:'',coverAssetId:null});}
   if(importRow){for(const key of ['title','authors','isbn','publisher','publicationYear','edition','format','kind','series','bookNumber','storyArcId','storyArcPart','pageCount'])m[key]=importRow.source[key];m.publicationType=m.kind===1?1:0;m.coverAssetId=importRow.coverAssetId;}
+  if(validationRow){
+    for(const key of ['title','authors','isbn','publisher','publicationYear','edition','series','bookNumber','storyArcId','storyArcPart','pageCount']){
+      if(validationRow[key]!=null)m[key]=validationRow[key];
+    }
+    m.format=validationRow.format??'';
+    m.publicationType=validationRow.kind===1?1:'';
+  }
   const locked=!!existing||!!proposal;
   modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>START WITH THE ISBN</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button></div><p class="muted">Lookup fills a draft. Check the format against the edition you own.</p></fieldset><div class="form-grid"><label class="full">Title<input name="title" required maxlength="500"></label><label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId"><option value="">Infer from references</option><option value="none">No story arc</option>${state.arcs.map(a=>`<option value="${a.id}">${escape(a.name)}</option>`).join('')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label><label>Publisher<input name="publisher" required maxlength="300"></label><label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section"><legend>COVER ARTWORK</legend><div id="cover-preview"></div><div class="actions"><label>Upload cover<input id="cover-file" type="file" accept="image/jpeg,image/png,image/webp"></label><button type="button" id="isbn-cover">Find cover by ISBN</button><button type="button" id="remove-cover">Remove cover</button></div><small>JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small></fieldset>
@@ -222,8 +237,19 @@ function metadataForm(existing=null,proposal=null,related=null,importRow=null) {
     $('#find-work').onclick=e=>busy(e.target,async()=>{const data=await api('/api/catalog?q='+encodeURIComponent($('#work-query').value));const works=new Map(data.editions.filter(e=>e.metadata.kind===(Number(form.elements.publicationType.value)===1?1:0)).map(e=>[e.workId,e]));const selected=form.elements.workId.value;form.elements.workId.innerHTML='<option value="">Create a separate work</option>'+[...works.values()].map(e=>`<option value="${e.workId}">${escape(e.metadata.title)} — ${escape(e.metadata.authors)}</option>`).join('');form.elements.workId.value=works.has(selected)?selected:'';$('#work-status').textContent=works.size?'Choose the same story, even when this edition has another format or ISBN.':'No matching approved works. Try a shorter title.';});
   }
   if(importRow)form.elements.format.disabled=true;
+  if(validationRow){
+    for(const [name,label] of [['format','Choose the format'],['publicationType','Choose the publication type']]){
+      form.elements[name].prepend(new Option(label,''));
+      form.elements[name].required=true;
+    }
+    if(validationRow.isbn)form.elements.isbn.readOnly=true;
+    else {form.elements.title.readOnly=true;form.elements.authors.readOnly=true;}
+    if(validationRow.format!=null)form.elements.format.disabled=true;
+    if(validationRow.kind===1)form.elements.publicationType.disabled=true;
+    if(validationRow.kind===0)form.elements.publicationType.querySelector('option[value="1"]').disabled=true;
+  }
   const fill=()=>{for(const [key,value]of Object.entries(m))if(form.elements[key])form.elements[key].value=value??'';$('#cover-preview').innerHTML=m.coverAssetId?cover(m,'upload-preview'):'';};fill();
-  $('#lookup').onclick=()=>busy($('#lookup'),async()=>{const result=await api('/api/lookup/'+encodeURIComponent(form.elements.isbn.value));for(const key of ['title','authors','publisher','publicationYear','pageCount','series','bookNumber'])m[key]=result[key];if(!locked)m.isbn=result.isbn;for(const key of ['format','publicationType','publisherIdentifier','edition','storyArcId','storyArcPart','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;fill();});
+  $('#lookup').onclick=()=>busy($('#lookup'),async()=>{const result=await api('/api/lookup/'+encodeURIComponent(form.elements.isbn.value));for(const key of ['title','authors','publisher','publicationYear','pageCount','series','bookNumber'])m[key]=result[key];if(validationRow&&!validationRow.isbn){m.title=validationRow.title;m.authors=validationRow.authors;}if(!locked)m.isbn=result.isbn;for(const key of ['format','publicationType','publisherIdentifier','edition','storyArcId','storyArcPart','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;fill();});
   $('#cover-file').onchange=()=>busy($('#isbn-cover'),async()=>{const file=$('#cover-file').files[0];if(!file)return;const asset=await api('/api/covers','POST',file);m.coverAssetId=asset.id;$('#cover-preview').innerHTML=cover({...m,title:form.elements.title.value},'upload-preview');});
   $('#isbn-cover').onclick=()=>busy($('#isbn-cover'),async()=>{const asset=await api('/api/covers/isbn/'+encodeURIComponent(form.elements.isbn.value),'POST');m.coverAssetId=asset.id;$('#cover-preview').innerHTML=cover(m,'upload-preview');});
   $('#remove-cover').onclick=()=>{m.coverAssetId=null;$('#cover-preview').innerHTML='';};
@@ -231,8 +257,9 @@ function metadataForm(existing=null,proposal=null,related=null,importRow=null) {
     for(const key of ['title','authors','isbn','publisherIdentifier','publisher','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
     for(const key of ['format','publicationType','series','pageCount'])m[key]=Number(form.elements[key].value);
     m.kind=m.publicationType===1?1:0;m.storyArcPart=form.elements.storyArcPart.value===''?null:Number(form.elements.storyArcPart.value);
-    await api(importRow?`/api/imports/${state.importId}/submit/${importRow.source.id}`:'/api/proposals','POST',{metadata:m,editionId:existing?.id||proposal?.editionId||null,baseVersion:existing?.version??proposal?.baseVersion??0,supersedes:proposal?.id||null,workId:form.elements.workId?.value||null});
-    closeModal();await navigate(importRow?'import':'submissions');message('Submitted for three independent reviews.');
+    const path=validationRow?`/api/spreadsheet-imports/validation/${validationRow.id}/submit`:importRow?`/api/imports/${state.importId}/submit/${importRow.source.id}`:'/api/proposals';
+    await api(path,'POST',{metadata:m,editionId:existing?.id||proposal?.editionId||null,baseVersion:existing?.version??proposal?.baseVersion??0,supersedes:proposal?.id||null,workId:form.elements.workId?.value||null});
+    closeModal();await navigate(validationRow?'reviews':importRow?'import':'submissions');message('Submitted for three independent reviews.');
   });};
 }
 async function showProposal(id) {
@@ -249,7 +276,7 @@ async function showProposal(id) {
     <div class="actions"><button data-report="${p.id}" data-is-proposal="true">Report a problem</button></div>
     ${(p.decisions||[]).map(d=>`<p class="notice">Administrator decision: ${escape(d.reason)}</p>`).join('')}<h3 class="form-section">Reviews</h3>${p.reviews.length?p.reviews.map(r=>`<div class="review-comment"><strong>${escape(r.displayName)}</strong> · ${r.approve?'Approved':'Correction requested'}<p>${escape(r.comment)}</p></div>`).join(''):'<p class="muted">No reviews yet.</p>'}`);
   if($('#review-form')) {
-    const save=async approve=>{await api('/api/proposals/'+id+'/review','POST',{approve,confirmsLicense:$('#license-check').checked,confirmsMetadata:$('#metadata-check').checked,comment:$('#review-comment').value});await showProposal(id);state.proposals=await api('/api/proposals?mine='+(state.view==='submissions'));render();};
+    const save=async approve=>{await api('/api/proposals/'+id+'/review','POST',{approve,confirmsLicense:$('#license-check').checked,confirmsMetadata:$('#metadata-check').checked,comment:$('#review-comment').value});await showProposal(id);if(['submissions','reviews'].includes(state.view))await navigate(state.view,false);};
     $('#review-form').onsubmit=e=>{e.preventDefault();busy(e.submitter,()=>save(true));};
     $('#request-correction').onclick=e=>busy(e.target,()=>save(false));
   }
@@ -264,7 +291,7 @@ async function nativeConnect(id) {
     modal('Device request expired', '<p>Return to Starfleet Library on your device and select Sign in again to get a new connection code.</p>');
     return;
   }
-  modal('Connect Starfleet Library',`<p>Allow the ${request.client==='iphone'?'iPhone':'Windows'} app to use your account as <strong>${escape(state.account.member.displayName)}</strong>?</p><p class="notice">Compare this code with the one shown in the app: <strong>${escape(request.comparisonCode)}</strong></p><p>Continue only if you just started signing in on this device.</p><button id="approve-native" class="primary">Connect this device</button>`);
+  modal('Connect Starfleet Library',`<p>Allow the ${request.client==='iphone'?'iPhone':'previously installed'} app to use your account as <strong>${escape(state.account.member.displayName)}</strong>?</p><p class="notice">Compare this code with the one shown in the app: <strong>${escape(request.comparisonCode)}</strong></p><p>Continue only if you just started signing in on this device.</p><button id="approve-native" class="primary">Connect this device</button>`);
   $('#approve-native').onclick=e=>busy(e.target,async()=>{await api('/api/native/'+encodeURIComponent(id)+'/approve','POST');modal('You’re connected','<p>Return to Starfleet Library. Your collection will load automatically.</p>');history.replaceState(null,'','/?view=collection');});
 }
 async function accountAction(action) {
@@ -274,21 +301,87 @@ async function accountAction(action) {
     const data=await api('/api/collection');const url=URL.createObjectURL(new Blob([JSON.stringify({exportedAt:new Date().toISOString(),...data},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='starfleet-library.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return;
   }
   if(action==='revoke'&&!confirm('Sign out on every device, including this browser? Your library will remain saved.'))return;
-  await api('/api/account/'+(action==='revoke'?'revoke-all':'signout'),'POST');await refreshAccount();state.copies=[];state.ownEditions=[];state.proposals=[];closeModal();await navigate('catalog');
+  await api('/api/account/'+(action==='revoke'?'revoke-all':'signout'),'POST');await refreshAccount();state.copies=[];state.ownEditions=[];state.proposals=[];state.validation=[];state.importId=null;state.importPreview=null;state.importRow=null;closeModal();await navigate('catalog');
 }
 async function renderImport() {
-  const saved=await api('/api/imports/');
-  const preview=state.importId?await api('/api/imports/'+state.importId):null;state.importPreview=preview;
-  $('#result-count').textContent=preview?`${preview.rows.length} original copies`:'Choose a desktop export to begin';
-  $('#content').innerHTML=`<section class="import-intro"><h2>Bring your library with you</h2><p>In the Windows app, open Settings and choose <strong>Export catalog backup</strong> for a JSON file, or <strong>Export library with covers</strong> for a ZIP containing local artwork.</p><p class="muted">Copies, wishlist entries, private notes, ratings, dates and reading progress are preserved. Previously imported copies are skipped, so retrying does not add duplicates. Shared metadata comes from approved definitions.</p><form id="import-upload" class="lookup-row"><label>Collection export<input id="import-file" type="file" accept=".json,.zip,application/json,application/zip" required></label><button type="submit" class="primary">Preview import</button></form></section>
-    ${saved.length?`<details class="form-section"><summary>Saved import previews</summary><div class="copy-list">${saved.map(s=>`<button data-open-import="${s.id}">Preview from ${new Date(s.createdAt).toLocaleString()}</button>`).join('')}</div></details>`:''}
+  const generation=state.generation;
+  const [saved,history,preview]=await Promise.all([
+    api('/api/imports/'),api('/api/spreadsheet-imports/'),state.importId?api('/api/imports/'+state.importId):null
+  ]);
+  if(state.view!=='import'||generation!==state.generation)return;
+  state.importPreview=preview;
+  $('#result-count').textContent=history.length?`${history.filter(r=>r.status==='added').length} added · ${history.filter(r=>r.status==='queued'||r.status==='pending').length} awaiting validation or approval`:'';
+  const statuses={added:'Added to library',queued:'Needs validation',pending:'Awaiting approval',rejected:'Declined'};
+  $('#content').innerHTML=`<section><h2>Upload a workbook</h2>
+    <p><a href="/library-import-template.xlsx" download>Download the Excel template</a> and enter one copy per row. Include an ISBN or both the title and author. Format and kind help identify the edition.</p>
+    <p class="muted">Approved matches go into your collection or wishlist. Other rows go to community validation and are added when an edition is approved. Your shelf and notes stay private.</p>
+    <form id="import-upload" class="lookup-row"><label>Excel workbook (.xlsx)<input id="import-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required aria-describedby="import-limit"></label><button type="submit" class="primary">Import workbook</button></form>
+    <small id="import-limit">Up to 5 MB and 5,000 copies. Use plain values in the first worksheet.</small></section>
+    ${history.length?`<section class="form-section"><h2>Your spreadsheet imports</h2><div class="table-wrap"><table><thead><tr><th>Book</th><th>ISBN</th><th>Format</th><th>Status</th></tr></thead><tbody>${history.map(r=>`<tr><td>${escape(r.title||edition(r.editionId)?.metadata.title||'Title pending')}</td><td>${escape(r.isbn||'—')}</td><td>${escape(formats[r.format??edition(r.editionId)?.metadata.format]||'Unspecified')}</td><td>${escape(statuses[r.status]||r.status)}${r.status==='rejected'&&r.reason?`<br><small>${escape(r.reason)}</small>`:''}</td></tr>`).join('')}</tbody></table></div></section>`:''}
+    ${saved.length?`<details class="form-section" ${preview?'open':''}><summary>Earlier saved previews</summary><div class="copy-list">${saved.map(s=>`<button data-open-import="${escape(s.id)}">Preview from ${new Date(s.createdAt).toLocaleString()}</button>`).join('')}</div></details>`:''}
     ${preview?`<div class="stats form-section"><div><strong>${preview.ready}</strong><span>Ready to import</span></div><div><strong>${preview.needsReview}</strong><span>Need matching / approval</span></div><div><strong>${preview.imported}</strong><span>Already imported</span></div></div><p class="muted">${preview.owned} owned copies · ${preview.wishlist} wishlist entries · ${preview.covers} included cover images</p><div class="actions"><button id="import-ready" class="primary" ${preview.ready?'':'disabled'}>Import ${preview.ready} ready copies</button><button id="refresh-import">Refresh matches</button><button id="discard-import">Discard this preview</button></div><div class="table-wrap form-section"><table><thead><tr><th>Original book</th><th>Format / shelf</th><th>Match</th><th></th></tr></thead><tbody>${preview.rows.map(r=>`<tr><td>${escape(r.source.title)}<br><small>${escape(r.source.isbn||'No ISBN')}</small></td><td>${formats[r.source.format]}<br><small>${r.source.ownership===1?'Wishlist':'Owned'}</small></td><td>${r.status==='ready'?'Ready':r.status==='pending'?'Awaiting approval':r.status==='imported'?'Imported':'Needs review'}</td><td><button data-import-row="${r.source.id}">${r.status==='ready'||r.status==='imported'?'Inspect':'Review match'}</button></td></tr>`).join('')}</tbody></table></div>`:''}`;
-  $('#import-upload').onsubmit=e=>{e.preventDefault();busy(e.submitter,async()=>{const file=$('#import-file').files[0];if(!file)return;if(file.size>100*1024*1024)throw new Error('Choose a transfer smaller than 100 MB.');const result=await api('/api/imports/','POST',file);state.importId=result.id;await renderImport();message('Preview saved. Review the matches before importing.');});};
+  $('#import-upload').onsubmit=event=>{
+    event.preventDefault();
+    const file=$('#import-file').files[0];
+    if(!file)return;
+    busy(event.submitter,async()=>{
+      if(!/\.xlsx$/i.test(file.name))throw new Error('Choose an Excel workbook with an .xlsx extension.');
+      if(file.size>5*1024*1024)throw new Error('Choose a workbook of 5 MB or less.');
+      const result=await api('/api/spreadsheet-imports/','POST',file);
+      if(generation!==state.generation)return;
+      message(`Workbook imported. ${result.added} added · ${result.queued} queued · ${result.skipped} already imported.`);
+      await renderImport();
+    });
+  };
   if(preview){
     $('#refresh-import').onclick=e=>busy(e.target,renderImport);
     $('#import-ready').onclick=e=>busy(e.target,async()=>{const result=await api('/api/imports/'+preview.id+'/commit','POST',{sourceIds:preview.rows.filter(r=>r.status==='ready').map(r=>r.source.id)});await loadCollection();await renderImport();message(`Imported ${result.imported} copies. ${preview.needsReview} still need matching or approval.`);});
     $('#discard-import').onclick=e=>busy(e.target,async()=>{if(!confirm('Discard this private preview? Copies already imported into your account will remain.'))return;await api('/api/imports/'+preview.id,'DELETE');state.importId=null;await renderImport();});
   }
+}
+function validateSpreadsheetRow(id) {
+  const row=state.validation.find(r=>r.id===id);
+  if(!row)return;
+  const canModerate=state.account.member.isAdmin||state.account.member.isOwner;
+  modal(row.title||row.isbn,`<p class="muted">Submitted book details</p>
+    <dl class="metadata">${[['Title',row.title],['Author',row.authors],['ISBN',row.isbn],['Format',formats[row.format]],['Kind',['Book','Comic'][row.kind]]].map(([key,value])=>`<div><dt>${key}</dt><dd>${escape(value||'Unspecified')}</dd></div>`).join('')}</dl>
+    <div class="actions"><button id="prepare-definition" class="primary">Prepare a definition</button></div>
+    ${canModerate?`<section class="form-section"><h3>Match an approved edition</h3>
+      <form id="approved-match-search" class="lookup-row"><label>Search by title or ISBN<input name="query" required value="${escape(row.isbn||row.title)}"></label><button type="submit">Search</button></form>
+      <div id="approved-matches" class="copy-list" aria-live="polite"></div></section><button class="danger" id="decline-entry">Decline entry</button>`:''}`);
+  $('#prepare-definition').onclick=()=>metadataForm(null,null,null,null,row);
+  const search=$('#approved-match-search');
+  if(!search)return;
+  $('#decline-entry').onclick=()=>decisionForm('Decline spreadsheet entry','Explain why this entry cannot join the catalog. The reason will appear in the uploader’s import history.',async reason=>{
+    await api('/api/spreadsheet-imports/validation/'+id+'/reject','POST',{reason});
+    closeModal();await navigate('reviews',false);message('Spreadsheet entry declined.');
+  });
+  search.onsubmit=event=>{
+    event.preventDefault();
+    busy(event.submitter,async()=>{
+      const query=search.elements.query.value.trim();
+      if(!query)return;
+      const {editions}=await api('/api/catalog?q='+encodeURIComponent(query));
+      if(!search.isConnected)return;
+      const matches=editions.filter(e=>(!row.isbn||row.isbn===e.metadata.isbn)&&(row.format==null||row.format===e.metadata.format)&&(row.kind==null||row.kind===e.metadata.kind));
+      const results=$('#approved-matches');
+      results.innerHTML=matches.map(e=>`<button data-match-candidate="${escape(e.id)}"><span><strong>${escape(e.metadata.title)}</strong><br><small>${escape([e.metadata.authors,formats[e.metadata.format],e.metadata.isbn||e.metadata.publisherIdentifier].filter(Boolean).join(' · '))}</small></span>Inspect</button>`).join('')||'<p class="muted">No approved editions match these details.</p>';
+      results.onclick=event=>{
+        const button=event.target.closest('[data-match-candidate]');
+        if(!button)return;
+        const candidate=matches.find(e=>e.id===button.dataset.matchCandidate);
+        const m=candidate.metadata;
+        modal('Confirm edition match',`<p>Link the spreadsheet entry <strong>${escape(row.title||row.isbn)}</strong> to this approved edition.</p>${metadataDetails(m)}
+          <p><a href="${escape(m.officialSourceUrl)}" target="_blank" rel="noopener noreferrer">Publisher or license-holder reference ↗</a></p><p>${escape(m.eligibilityNotes)}</p>
+          <div class="actions"><button id="confirm-match" class="primary">Use this approved edition</button><button id="change-match">Back to validation</button></div>`);
+        $('#change-match').onclick=()=>validateSpreadsheetRow(id);
+        $('#confirm-match').onclick=e=>busy(e.target,async()=>{
+          await api('/api/spreadsheet-imports/validation/'+id+'/match','POST',{editionId:candidate.id});
+          closeModal();await navigate('reviews',false);message('Matched to an approved edition.');
+        });
+      };
+    });
+  };
 }
 async function showImportRow(id) {
   const row=state.importPreview.rows.find(r=>r.source.id===id);state.importRow=row;const b=row.source;
@@ -370,6 +463,7 @@ async function start() {
     if(button.dataset.related)metadataForm(null,null,edition(button.dataset.related));
     if(button.dataset.proposal)await showProposal(button.dataset.proposal);
     if(button.dataset.history)await showHistory(button.dataset.history);
+    if(button.dataset.validateRow)validateSpreadsheetRow(button.dataset.validateRow);
     if(button.dataset.importRow)await showImportRow(button.dataset.importRow);
     if(button.dataset.openImport){state.importId=button.dataset.openImport;await renderImport();}
     if(button.dataset.matchImport){await api(`/api/imports/${state.importId}/select/${state.importRow.source.id}`,'POST',{editionId:button.dataset.matchImport});closeModal();await renderImport();}
@@ -381,7 +475,6 @@ async function start() {
     if(button.dataset.action)await accountAction(button.dataset.action);
   });});
   document.addEventListener('error',event=>{const img=event.target;if(img instanceof HTMLImageElement&&img.src.includes('/api/covers/')){const placeholder=document.createElement('span');placeholder.className='cover-placeholder '+img.className;placeholder.textContent=img.alt.replace(/^Cover of /,'');img.replaceWith(placeholder);}},true);
-  const importNav=document.createElement('button');importNav.dataset.view='import';importNav.textContent='Import collection';$('nav').insertBefore(importNav,$('nav .nav-label:nth-of-type(2)'));
   addEventListener('popstate',()=>navigate(new URLSearchParams(location.search).get('view')||'catalog',false));
   await loadPage();
 }

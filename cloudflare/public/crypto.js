@@ -12,14 +12,14 @@ export function parseConnection(code, origin) {
     const settings = JSON.parse(decoder.decode(fromBase64(value.slice(13))));
     const url = new URL(settings.serverUrl);
     if (url.origin !== origin || url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
-      throw new Error('This code belongs to a different library address. Open the address configured in your desktop app.');
+      throw new Error('This code belongs to a different library address. Open the address for your original library.');
     }
     if (!uuid.test(settings.vaultId) || settings.vaultId === '00000000-0000-0000-0000-000000000000' ||
         !/^[A-Za-z0-9+/]{43}=$/.test(settings.deviceToken) || fromBase64(settings.encryptionKey).length !== 32) throw new Error();
     return settings;
   } catch (error) {
     if (error.message.startsWith('This code')) throw error;
-    throw new Error('Paste the complete connection code from Settings in the Windows app.');
+    throw new Error('Paste the complete connection code for your original library.');
   }
 }
 

@@ -24,6 +24,8 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     public DbSet<CollectionImport> Imports => Set<CollectionImport>();
     public DbSet<ImportSelection> ImportSelections => Set<ImportSelection>();
     public DbSet<ImportReceipt> ImportReceipts => Set<ImportReceipt>();
+    public DbSet<SpreadsheetCandidate> SpreadsheetCandidates => Set<SpreadsheetCandidate>();
+    public DbSet<SpreadsheetCopy> SpreadsheetCopies => Set<SpreadsheetCopy>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -89,6 +91,18 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<ImportReceipt>().HasKey(x => new { x.MemberId, x.SourceId });
         model.Entity<ImportReceipt>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<ImportReceipt>().HasOne<Definition>().WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<SpreadsheetCandidate>().Property(x => x.Fingerprint).HasMaxLength(64);
+        model.Entity<SpreadsheetCandidate>().HasIndex(x => x.Fingerprint).IsUnique();
+        model.Entity<SpreadsheetCandidate>().Property(x => x.Isbn).HasMaxLength(13);
+        model.Entity<SpreadsheetCandidate>().HasIndex(x => x.Isbn);
+        model.Entity<SpreadsheetCandidate>().Property(x => x.Title).HasMaxLength(500);
+        model.Entity<SpreadsheetCandidate>().Property(x => x.Authors).HasMaxLength(1000);
+        model.Entity<SpreadsheetCandidate>().HasOne<Definition>().WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<SpreadsheetCopy>().HasKey(x => new { x.MemberId, x.SourceId });
+        model.Entity<SpreadsheetCopy>().Property(x => x.RejectionReason).HasMaxLength(2000);
+        model.Entity<SpreadsheetCopy>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<SpreadsheetCopy>().HasOne<SpreadsheetCandidate>().WithMany().HasForeignKey(x => x.CandidateId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<SpreadsheetCopy>().HasIndex(x => new { x.CandidateId, x.Delivered });
     }
 }
 

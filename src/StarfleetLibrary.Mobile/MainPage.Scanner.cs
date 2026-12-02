@@ -49,7 +49,7 @@ public sealed partial class MainPage
         {
             if (store.Accounts.IsEnabled) { await AddAccountBookAsync(code); return; }
             var book=new Book { Isbn=code,Ownership=shelf };
-            try{var found=await new StarfleetLibrary.Uno.Services.ISBNLookup(http).FindAsync(code);book=found with { Ownership=shelf };}
+            try{var found=await new ISBNLookup(http).FindAsync(code);book=found with { Ownership=shelf };}
             catch{ /* ISBN remains usable for a manual, offline entry. */ }
             ShowEditor(book,true);
         },true));
