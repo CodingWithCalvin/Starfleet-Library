@@ -73,6 +73,8 @@ body[data-view=members] .result-bar,body[data-view=reports] .result-bar{display:
 .member-pages{align-items:center}
 .member-delete{padding-top:18px;margin-top:24px;border-top:1px solid var(--line)}
 #member-access .check input{width:auto}
+#decision-form:has(.check){display:grid;gap:12px}
+#decision-form:has(.check) .actions{margin-top:0}
 #member-delete strong{overflow-wrap:anywhere}
 @media(max-width:600px){#member-results th,#member-results td{padding:8px}#member-results .manage-member{padding:6px 8px}}
 

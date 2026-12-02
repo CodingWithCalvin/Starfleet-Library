@@ -191,12 +191,21 @@ try
     await Status(await clients[4].PostAsJsonAsync($"/api/admin/definitions/{editionId}/availability", new ModerationEndpoints.Availability(false, "Official reference confirmed.")), HttpStatusCode.NoContent);
     var history = await Json(await anonymous.GetAsync($"/api/catalog/{editionId}/history"));
     Assert(history.GetArrayLength() == 2 && !history.GetRawText().Contains("Replacement draft"), "Public history exposed an unapproved revision");
+    Assert(history.EnumerateArray().All(h => h.GetProperty("approvalSource").GetString() == "community" && !h.GetProperty("initialImport").GetBoolean()),
+        "Existing peer-reviewed publications must keep their community attribution.");
+    var initialHistory = await Json(await anonymous.GetAsync($"/api/catalog/{seed.GetProperty("editionId").GetGuid()}/history"));
+    var initialVersion = initialHistory.EnumerateArray().Single();
+    Assert(initialVersion.GetProperty("approvalSource").GetString() == "initialImport" && initialVersion.GetProperty("initialImport").GetBoolean(),
+        "The original catalog import must retain its distinct approval source.");
     await Status(await clients[4].PostAsJsonAsync($"/api/admin/proposals/{remainingId}/reject", new ModerationEndpoints.Decision("Missing official publication evidence.")), HttpStatusCode.NoContent);
     await Status(await Review(clients[2], remainingId), HttpStatusCode.Conflict);
     await Status(await clients[5].PostAsJsonAsync($"/api/admin/members/{members[5].Id}", new ModerationEndpoints.MemberAccess(false, true, "Attempt to disable owner")), HttpStatusCode.Conflict);
     Pass("catalog history, reports and administrator decisions preserve private copies and enforce roles");
     await SpreadsheetChecks.Run(clients, anonymous, changed, editionId);
     Pass("spreadsheet imports deliver approved copies and privately release queued requests after publication");
+    await using (var scope = factory.Services.CreateAsyncScope())
+        await AdminApprovalChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients, members, metadata);
+    Pass("administrator approval publishes verified revisions, releases queued copies, and records the decision separately from peer votes");
     await SharingChecks.Run(anonymous, clients[6], members[6], clients[7], members[7], clients[4], editionId, seed.GetProperty("editionId").GetGuid(), coverId);
     Pass("friend consent, public link revocation and privacy of shared copies");
     await using (var scope = factory.Services.CreateAsyncScope())

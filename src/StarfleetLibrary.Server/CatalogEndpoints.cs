@@ -51,13 +51,14 @@ public static class CatalogEndpoints
             query = mine == true ? query.Where(x => x.SubmitterId == user) : query.Where(x => x.State == ReviewState.Pending);
             var rows = await query.OrderByDescending(x => x.SubmittedAt).Take(200).ToArrayAsync();
             var ids = rows.Select(x => x.Id).ToArray();
+            var sources = await CatalogService.ApprovalSourcesAsync(db, rows.Where(p => p.State == ReviewState.Approved).Select(p => p.Id).ToArray(), context.RequestAborted);
             var votes = await db.Reviews.AsNoTracking().Where(x => ids.Contains(x.ProposalId) && !db.Members.IgnoreQueryFilters().Any(m => m.Id == x.MemberId && m.Suspended)).ToArrayAsync();
             return Results.Ok(rows.Select(x => new CatalogProposal(x.Id, x.EditionId, x.SubmitterId, x.BaseVersion,
                 JsonSerializer.Deserialize<EditionMetadata>(x.Metadata, CatalogService.Json)!, x.State,
                 votes.Count(v => v.ProposalId == x.Id && v.Approve), CatalogService.RequiredApprovals,
-                DateTimeOffset.FromUnixTimeMilliseconds(x.SubmittedAt))));
+                DateTimeOffset.FromUnixTimeMilliseconds(x.SubmittedAt), sources.GetValueOrDefault(x.Id))));
         }).RequireAuthorization();
-        app.MapGet("/api/proposals/{id:guid}", async (Guid id, LibraryDatabase db) =>
+        app.MapGet("/api/proposals/{id:guid}", async (Guid id, LibraryDatabase db, CancellationToken ct) =>
         {
             var proposal = await db.Proposals.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
             if (proposal is null) return Results.NotFound();
@@ -67,7 +68,9 @@ public static class CatalogEndpoints
                 where review.ProposalId == id && !member.Suspended
                 select new { review.MemberId, member.DisplayName, review.Approve, review.Comment, review.ReviewedAt }).ToArrayAsync();
             var related = await db.Definitions.AsNoTracking().Where(x => x.WorkId == definition.WorkId && x.Id != definition.Id && x.Version > 0 && !x.Withdrawn).Take(50).ToArrayAsync();
+            var sources = await CatalogService.ApprovalSourcesAsync(db, proposal.State == ReviewState.Approved ? [id] : [], ct);
             return Results.Ok(new { proposal.Id, proposal.SubmitterId, proposal.EditionId, proposal.BaseVersion, proposal.State, definition.WorkId,
+                definition.Withdrawn, approvalSource = sources.GetValueOrDefault(id),
                 relatedEditions = related.Select(Edition),
                 metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, CatalogService.Json),
                 current = definition.ApprovedMetadata is null ? null : Edition(definition), reviews,

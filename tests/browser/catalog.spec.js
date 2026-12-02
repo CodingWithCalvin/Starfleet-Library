@@ -80,7 +80,7 @@ test('administrators can propose a correction from a filtered definition list or
   expect(proposal.editionId).toBe(fixture.editionId);
   expect(response.request().postDataJSON().baseVersion).toBeGreaterThan(0);
   await expect(dialog).toBeHidden();
-  await expect(page.locator('#notice')).toHaveText('Submitted for three independent reviews.');
+  await expect(page.locator('#notice')).toHaveText('Submitted for approval.');
   await expect(search).toHaveValue(isbn);
   await expect(list.getByRole('row')).toHaveCount(2);
   await expect(details).toHaveText(title);
