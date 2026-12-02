@@ -21,9 +21,13 @@ The server uses its managed identity to access SQL, covers and the protected coo
 
 ## Database and first owner
 
-Run `dotnet tool restore`, then use `dotnet ef migrations script --idempotent --project src/StarfleetLibrary.Server` to review schema changes. The administration tool reads `STARFLEET_SQL_CONNECTION` and `STARFLEET_SQL_ACCESS_TOKEN` from its process environment. Obtain a short-lived database token from `az account get-access-token --subscription <id> --resource https://database.windows.net/`; do not print or persist it. The connection string should name your SQL server/database and require encryption, without a password or competing authentication setting.
+Run `dotnet tool restore`, then use `dotnet ef migrations script --idempotent --project src/StarfleetLibrary.Server` to review schema changes. From an allowed IP, sign in to Azure CLI as the database administrator. Read the deployment outputs and set the administration tool's connection string and short-lived token in the current PowerShell process.
 
 ```powershell
+$outputs = az deployment group show --subscription $subscription --resource-group $group --name starfleet-community --query properties.outputs --output json | ConvertFrom-Json
+$appName = $outputs.appName.value
+$env:STARFLEET_SQL_CONNECTION = "Server=tcp:$($outputs.sqlServer.value),1433;Database=$($outputs.sqlDatabase.value);Encrypt=True;TrustServerCertificate=False"
+$env:STARFLEET_SQL_ACCESS_TOKEN = az account get-access-token --subscription $subscription --resource 'https://database.windows.net/' --query accessToken --output tsv
 dotnet run --project tools/StarfleetLibrary.Admin -- migrate
 dotnet run --project tools/StarfleetLibrary.Admin -- grant-service '<app managed identity client ID>'
 ```
@@ -57,7 +61,66 @@ az webapp config appsettings set --subscription $subscription --resource-group $
 
 Reapply these settings after redeploying the base App Service template. Test registration and recovery with an inbox you control.
 
-Use `dotnet publish src/StarfleetLibrary.Server -c Release -o artifacts/server` to produce the deployment package. The GitHub Actions service workflow builds/tests this artifact; deployments require your own Azure credentials or federated GitHub identity. Avoid publishing database exports, test fixtures or files from `work/`.
+## Automatic production deployment
+
+The **Azure community service** workflow tests the website and API on pull requests. A fork can run these checks as soon as GitHub Actions is enabled. To deploy from your fork, provision its App Service, database and HTTPS origin, then connect its `main` branch to Azure as described below. [Workflow definition](../../.github/workflows/server.yml)
+
+### Authorize the release identity
+
+Use PowerShell from your checkout with the Azure and GitHub CLIs signed in. The setup operator needs permission to create a user-assigned managed identity in the resource group, assign a role on the web app, and read the fork's OIDC configuration. Use a database administrator for the one-time SQL grant.
+
+Read the fork's default OIDC subject prefix. GitHub includes immutable owner and repository IDs in newer prefixes. For an organization with a custom template, set `$subject` to the exact claim for this fork and `refs/heads/main` before creating the Azure credential. [GitHub OIDC subject formats](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims)
+
+```powershell
+$repo = '<your GitHub owner>/<your fork>'
+$oidc = gh api "repos/$repo/actions/oidc/customization/sub" | ConvertFrom-Json
+if (!$oidc.use_default -or !$oidc.sub_claim_prefix) { throw 'Review the repository OIDC subject before configuring Azure.' }
+$subject = "$($oidc.sub_claim_prefix):ref:refs/heads/main"
+```
+
+Use the subscription, resource group and app name from the preceding setup. Create a dedicated release identity and grant **Website Contributor** on this App Service. Azure accepts GitHub tokens only when the issuer, audience and subject match the federated credential. [App Service deployment identity](https://learn.microsoft.com/en-us/azure/app-service/deploy-github-actions?tabs=openid)
+
+```powershell
+$appId = az webapp show --subscription $subscription --resource-group $group --name $appName --query id --output tsv
+$identityName = 'starfleet-library-release'
+$identity = az identity create --subscription $subscription --resource-group $group --name $identityName --output json | ConvertFrom-Json
+az identity federated-credential create --subscription $subscription --resource-group $group --identity-name $identityName --name github-main --issuer 'https://token.actions.githubusercontent.com' --audiences 'api://AzureADTokenExchange' --subject $subject --output none
+az role assignment create --subscription $subscription --role 'Website Contributor' --scope $appId --assignee-object-id $identity.principalId --assignee-principal-type ServicePrincipal --output none
+```
+
+Apply the initial schema as described in **Database and first owner**. With the database administrator's connection and access token still in the process environment, run the following against the application database.
+
+```powershell
+dotnet run --project tools/StarfleetLibrary.Admin -- grant-migrator $identity.clientId
+```
+
+The migrator can create tables, change objects and reference them in the `dbo` schema, and maintain EF's migration history. Review any future data backfill for additional table permissions. The web app continues to use its own managed identity. The GitHub runner needs network access to the SQL endpoint during deployment.
+
+### Configure the fork
+
+In the fork, open **Settings → Secrets and variables → Actions → Variables**. Use **New repository variable** for each setting. The release job exchanges a GitHub OpenID Connect (OIDC) token for short-lived Azure credentials.
+
+| Repository variable | Value for your deployment |
+| --- | --- |
+| `AZURE_CLIENT_ID` | `$identity.clientId` from setup |
+| `AZURE_TENANT_ID` | `$identity.tenantId` from setup |
+| `AZURE_SUBSCRIPTION_ID` | Subscription containing the App Service |
+| `AZURE_RESOURCE_GROUP` | Resource group containing the App Service |
+| `AZURE_WEBAPP_NAME` | App Service name, available as the `appName` output of `main.bicep` |
+| `AZURE_SQL_SERVER` | Fully qualified SQL server hostname from the `sqlServer` output, such as `<server>.database.windows.net` |
+| `AZURE_SQL_DATABASE` | Database name from the `sqlDatabase` output |
+| `PRODUCTION_URL` | Canonical HTTPS origin configured for the website, such as `https://library.example.org` |
+| `DEPLOY_TO_AZURE` | Set to `true` after the release identity and destination are ready |
+
+### Release and retry
+
+After the checks pass on `main`, **Deploy to Azure** validates the commit against the current branch, verifies both artifacts' SHA-256 digests, applies pending Entity Framework migrations, and deploys the web ZIP. A successful release serves the run's full commit SHA at `/release.txt` and returns `{"status":"ready"}` at `/health`, which checks database connectivity. Plan schema changes so the previous app version can keep serving during migration.
+
+For the first release, or after changing repository variables, open **Actions → Azure community service → Run workflow** and choose `main`. Subsequent pushes to `main` run the workflow automatically. Pull requests and manual runs on other branches cannot deploy.
+
+If a run fails, open the first failed step in **Actions**. An Azure sign-in failure points to the tenant, client ID, or federated subject. An Azure SQL login or permission error points to the database name, network access, or release identity's database grants. If the ZIP deployed but verification failed, compare the live `/release.txt` with the run's SHA and check `/health` and the App Service logs.
+
+After fixing the cause, choose **Re-run failed jobs** while the commit is still at the tip of `main` and the run's artifacts are available. The workflow retains them for 14 days. If the run reports that its commit has been superseded, follow the current `main` run. If its artifacts have expired, choose **Run workflow** on `main` to build and deploy the current commit.
 
 ## Local development and verification
 

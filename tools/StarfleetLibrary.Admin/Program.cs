@@ -5,7 +5,7 @@ using StarfleetLibrary.Server.Data;
 
 if (args.Length == 0)
 {
-    Console.WriteLine("Commands: migrate | grant-service <managed-identity-client-id> | list-members | grant-owner <member-id> | reserve-email <existing-member-id> <address>");
+    Console.WriteLine("Commands: migrate | grant-service <managed-identity-client-id> | grant-migrator <managed-identity-client-id> | list-members | grant-owner <member-id> | reserve-email <existing-member-id> <address>");
     Console.WriteLine("Set STARFLEET_SQL_CONNECTION and STARFLEET_SQL_ACCESS_TOKEN in the process environment. Credentials are never printed.");
     return 1;
 }
@@ -16,25 +16,33 @@ switch (args[0])
 {
     case "migrate":
         await database.Database.MigrateAsync(); Console.WriteLine("Database migrations applied."); break;
-    case "grant-service" when args.Length == 2 && Guid.TryParse(args[1], out var clientId):
+    case "grant-service" or "grant-migrator" when args.Length == 2 && Guid.TryParse(args[1], out var clientId):
+        var migrator = args[0] == "grant-migrator";
         await connection.OpenAsync();
+        await using (var grant = (SqlTransaction)await connection.BeginTransactionAsync())
         await using (var command = connection.CreateCommand())
         {
+            command.Transaction = grant;
             command.CommandText = """
-                IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'StarfleetLibraryService')
+                IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = @name)
                 BEGIN
                     DECLARE @sidText NVARCHAR(34) = CONVERT(VARCHAR(34), CONVERT(VARBINARY(16), @clientId), 1);
-                    DECLARE @sql NVARCHAR(MAX) = N'CREATE USER [StarfleetLibraryService] WITH SID = ' + @sidText + N', TYPE = E';
+                    DECLARE @sql NVARCHAR(MAX) = N'CREATE USER ' + QUOTENAME(@name) + N' WITH SID = ' + @sidText + N', TYPE = E';
                     EXEC (@sql);
                 END;
-                IF (SELECT sid FROM sys.database_principals WHERE name = N'StarfleetLibraryService') <> CONVERT(VARBINARY(16), @clientId)
-                    THROW 51000, 'The service principal already exists with a different identity.', 1;
-                GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::dbo TO [StarfleetLibraryService];
-                """;
+                IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = @name AND type = 'E' AND sid = CONVERT(VARBINARY(16), @clientId))
+                    THROW 51000, 'The database user already exists with a different identity.', 1;
+                """ + Environment.NewLine + (migrator ? """
+                GRANT CREATE TABLE TO [StarfleetLibraryMigrator];
+                GRANT ALTER, REFERENCES ON SCHEMA::dbo TO [StarfleetLibraryMigrator];
+                GRANT SELECT, INSERT, DELETE ON OBJECT::dbo.[__EFMigrationsHistory] TO [StarfleetLibraryMigrator];
+                """ : "GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::dbo TO [StarfleetLibraryService];");
+            command.Parameters.Add("@name", SqlDbType.NVarChar, 128).Value = migrator ? "StarfleetLibraryMigrator" : "StarfleetLibraryService";
             command.Parameters.Add("@clientId", SqlDbType.UniqueIdentifier).Value = clientId;
             await command.ExecuteNonQueryAsync();
+            await grant.CommitAsync();
         }
-        Console.WriteLine("Granted the app data access without schema-administration privileges."); break;
+        Console.WriteLine(migrator ? "Granted deployment access to the application schema and migration history." : "Granted the app data access without schema-administration privileges."); break;
     case "list-members":
         foreach (var member in await database.Members.AsNoTracking().OrderBy(x => x.CreatedAt).ToArrayAsync())
         {

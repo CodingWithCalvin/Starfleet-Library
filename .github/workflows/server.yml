@@ -2,7 +2,6 @@ name: Azure community service
 on:
   push:
     branches: [main]
-    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'tests/StarfleetLibrary.Core.Tests/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/browser/**', 'tests/*.test.mjs', 'tools/barcode-decoder/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml', 'Directory.Build.props', 'global.json', 'StarfleetLibrary.slnx', 'package*.json']
   pull_request:
     paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'tests/StarfleetLibrary.Core.Tests/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/browser/**', 'tests/*.test.mjs', 'tools/barcode-decoder/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml', 'Directory.Build.props', 'global.json', 'StarfleetLibrary.slnx', 'package*.json']
   workflow_dispatch:
@@ -10,11 +9,16 @@ permissions:
   contents: read
 concurrency:
   group: azure-community-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    outputs:
+      web-id: ${{ steps.web.outputs.artifact-id }}
+      web-digest: ${{ steps.web.outputs.artifact-digest }}
+      migrations-id: ${{ steps.migrations.outputs.artifact-id }}
+      migrations-digest: ${{ steps.migrations.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -46,10 +50,98 @@ jobs:
           dotnet build tools/StarfleetLibrary.Admin -c Release
           dotnet tool restore
           dotnet ef migrations has-pending-model-changes --project src/StarfleetLibrary.Server
-      - name: Publish Azure service
-        run: dotnet publish src/StarfleetLibrary.Server -c Release -o artifacts/server
-      - uses: actions/upload-artifact@v4
+      - name: Publish service and migration tool
+        run: |
+          dotnet publish src/StarfleetLibrary.Server -c Release --no-restore -p:UseAppHost=false -o artifacts/server
+          dotnet publish tools/StarfleetLibrary.Admin -c Release --no-restore -p:UseAppHost=false -o artifacts/migrations
+          printf '%s\n' "$GITHUB_SHA" > artifacts/server/wwwroot/release.txt
+      - id: web
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Starfleet-Library-Azure-Service
           path: artifacts/server/
+          if-no-files-found: error
+          overwrite: true
           retention-days: 14
+      - id: migrations
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Starfleet-Library-Database-Migrations
+          path: artifacts/migrations/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  deploy:
+    name: Deploy to Azure
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_TO_AZURE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
+      AZURE_SQL_SERVER: ${{ vars.AZURE_SQL_SERVER }}
+      AZURE_SQL_DATABASE: ${{ vars.AZURE_SQL_DATABASE }}
+      PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+    steps:
+      - name: Verify release commit and download tested artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEB_ID: ${{ needs.build.outputs.web-id }}
+          WEB_DIGEST: ${{ needs.build.outputs.web-digest }}
+          MIGRATIONS_ID: ${{ needs.build.outputs.migrations-id }}
+          MIGRATIONS_DIGEST: ${{ needs.build.outputs.migrations-digest }}
+        run: |
+          set -euo pipefail
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo "::error::This run has been superseded. Deploy the current main run."
+            exit 1
+          fi
+          : "${AZURE_RESOURCE_GROUP:?}" "${AZURE_WEBAPP_NAME:?}" "${AZURE_SQL_SERVER:?}" "${AZURE_SQL_DATABASE:?}" "${PRODUCTION_URL:?}"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$WEB_ID/zip" > server.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$MIGRATIONS_ID/zip" > migrations.zip
+          printf '%s  server.zip\n%s  migrations.zip\n' "${WEB_DIGEST#sha256:}" "${MIGRATIONS_DIGEST#sha256:}" | sha256sum --check
+          [[ "$(unzip -p server.zip wwwroot/release.txt)" == "$GITHUB_SHA" ]]
+          unzip -q migrations.zip -d migrations
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Sign in to Azure
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Apply database migrations
+        run: |
+          set -euo pipefail
+          token=$(az account get-access-token --resource https://database.windows.net/ --query accessToken --output tsv)
+          echo "::add-mask::$token"
+          export STARFLEET_SQL_ACCESS_TOKEN="$token"
+          export STARFLEET_SQL_CONNECTION="Server=tcp:$AZURE_SQL_SERVER,1433;Database=$AZURE_SQL_DATABASE;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30"
+          dotnet migrations/StarfleetLibrary.Admin.dll migrate
+      - name: Deploy verified ZIP to App Service
+        run: |
+          az webapp deploy --subscription "$AZURE_SUBSCRIPTION_ID" --resource-group "$AZURE_RESOURCE_GROUP" \
+            --name "$AZURE_WEBAPP_NAME" --src-path server.zip --type zip --timeout 600000 --track-status true --output none
+      - name: Verify live release and database health
+        run: |
+          set -euo pipefail
+          origin=${PRODUCTION_URL%/}
+          for attempt in {1..24}; do
+            if [[ "$(curl --fail --silent --max-time 8 "$origin/release.txt?revision=$GITHUB_SHA")" == "$GITHUB_SHA" ]] &&
+              curl --fail --silent --max-time 8 "$origin/health?revision=$GITHUB_SHA" | jq -e '.status == "ready"' > /dev/null; then
+              echo "Verified deployment of $GITHUB_SHA at $origin."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The site did not serve the expected commit and a ready database."
+          exit 1
