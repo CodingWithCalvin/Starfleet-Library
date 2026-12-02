@@ -6,7 +6,7 @@ namespace StarfleetLibrary.Server;
 
 public interface IAccountEmailSender
 {
-    Task SendAsync(string recipient, string subject, string text, CancellationToken cancellationToken = default);
+    Task SendAsync(string recipient, EmailContent content, CancellationToken cancellationToken = default);
 }
 
 public static class AccountEmailRegistration
@@ -32,14 +32,14 @@ internal sealed class AzureAccountEmailSender : IAccountEmailSender
         }
     }
 
-    public async Task SendAsync(string recipient, string subject, string text, CancellationToken cancellationToken = default)
+    public async Task SendAsync(string recipient, EmailContent content, CancellationToken cancellationToken = default)
     {
         if (client is null || string.IsNullOrWhiteSpace(senderAddress))
         {
             throw new InvalidOperationException("Email:Endpoint and Email:SenderAddress must be configured for account email.");
         }
 
-        var message = new EmailMessage(senderAddress, recipient, new EmailContent(subject) { PlainText = text });
+        var message = new EmailMessage(senderAddress, recipient, content);
         await client.SendAsync(WaitUntil.Started, message, cancellationToken);
     }
 }

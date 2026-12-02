@@ -113,20 +113,16 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
         db.EmailTickets.Add(ticket);
         await db.SaveChangesAsync();
 
-        var subject = purpose == "reset" ? "Reset your Starfleet Library password" : "Verify your Starfleet Library email";
         var origin = configuration["Site:Origin"]?.TrimEnd('/');
         if (string.IsNullOrEmpty(origin) && (environment.IsDevelopment() || environment.IsEnvironment("Testing"))
             && context.Request.Host.Host is "localhost" or "127.0.0.1" or "[::1]")
             origin = $"{context.Request.Scheme}://{context.Request.Host}";
         if (string.IsNullOrEmpty(origin))
             throw new InvalidOperationException("Configure Site:Origin for account email.");
-        var action = purpose == "reset" ? "reset" : "verify";
-        var instructions = purpose == "reset" ? "Set a new password within 30 minutes." : "Set your password within two hours.";
-        if (purpose == "enroll") instructions += " Open this link in the browser where you started account setup.";
-        var body = $"{instructions}\n\n{origin}/?auth={action}#token={token}\n\nIf you did not request this email, you can ignore it.";
+        var content = AccountEmail.Create(purpose, origin, token);
         try
         {
-            await mail.SendAsync(email, subject, body, context.RequestAborted);
+            await mail.SendAsync(email, content, context.RequestAborted);
         }
         catch (Exception ex) when (!context.RequestAborted.IsCancellationRequested)
         {

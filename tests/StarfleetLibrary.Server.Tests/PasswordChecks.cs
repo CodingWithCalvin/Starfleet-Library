@@ -3,26 +3,50 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Azure.Communication.Email;
 using StarfleetLibrary.Server;
 
 namespace StarfleetLibrary.Server.Tests;
 
 internal sealed class TestMailbox : IAccountEmailSender
 {
-    private readonly Dictionary<string, string> messages = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, EmailContent> messages = new(StringComparer.OrdinalIgnoreCase);
 
-    public Task SendAsync(string recipient, string subject, string text, CancellationToken cancellationToken = default)
+    public Task SendAsync(string recipient, EmailContent content, CancellationToken cancellationToken = default)
     {
-        messages[recipient] = text;
+        messages[recipient] = content;
         return Task.CompletedTask;
     }
 
-    public string TakeToken(string email, string action)
+    public string TakeToken(string email, string action, bool enrollment = false)
     {
-        if (!messages.Remove(email, out var body))
+        if (!messages.Remove(email, out var message))
             throw new Exception("Expected an account email in the test mailbox.");
-        var link = Regex.Match(body, @"https://library\.example/\?auth=" + action + @"#token=([A-Za-z0-9_-]+)");
-        return link.Success ? link.Groups[1].Value : throw new Exception("The email did not contain a link on the configured origin.");
+        if (string.IsNullOrWhiteSpace(message.PlainText) || string.IsNullOrWhiteSpace(message.Html))
+            throw new Exception("The account email needs both HTML and plain-text alternatives.");
+
+        var html = WebUtility.HtmlDecode(message.Html);
+        var plain = message.PlainText;
+        if (!message.Subject.Contains("Starfleet Library", StringComparison.OrdinalIgnoreCase) ||
+            !Regex.IsMatch(html, @"Starfleet\s+Library", RegexOptions.IgnoreCase))
+            throw new Exception("The account email lost its Starfleet Library branding.");
+        if (Regex.IsMatch(plain, @"</?(html|body|table|img|a|p)\b", RegexOptions.IgnoreCase))
+            throw new Exception("The plain-text alternative contains HTML markup.");
+
+        var expiry = action == "reset" ? @"(?:30|thirty)\s+minutes" : @"(?:2|two)\s+hours";
+        foreach (var body in new[] { plain, Regex.Replace(html, "<[^>]+>", " ") })
+        {
+            if (!Regex.IsMatch(body, expiry, RegexOptions.IgnoreCase) ||
+                !body.Contains("password", StringComparison.OrdinalIgnoreCase))
+                throw new Exception("An email alternative lost its password instructions or link lifetime.");
+            if (enrollment && !body.Contains("browser", StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Existing members need the same-browser instruction in both email alternatives.");
+        }
+
+        var link = Regex.Match(plain, @"https://library\.example/\?auth=" + action + @"#token=([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])");
+        if (!link.Success || !Regex.IsMatch(html, """(?i:\bhref)\s*=\s*(["'])""" + Regex.Escape(link.Value) + @"\1"))
+            throw new Exception("The HTML action and plain-text fallback must link to the same account operation and token.");
+        return link.Groups[1].Value;
     }
 }
 
@@ -69,7 +93,7 @@ internal static class PasswordChecks
 
         const string ownerEmail = "legacy-owner@example.test";
         await Expected(existingMember.PostAsJsonAsync("/api/account/enroll", new { email = ownerEmail }), HttpStatusCode.Accepted);
-        var enrollment = mailbox.TakeToken(ownerEmail, "verify");
+        var enrollment = mailbox.TakeToken(ownerEmail, "verify", enrollment: true);
         await PostSession(existingMember, "/api/account/verify", new { token = enrollment, password });
         var owner = (await Refresh(existingMember)).GetProperty("member");
         if (owner.GetProperty("id").GetGuid() != memberId || !owner.GetProperty("isOwner").GetBoolean())
