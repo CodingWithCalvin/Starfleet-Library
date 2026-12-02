@@ -8,14 +8,14 @@ internal static class BuyingGuideChecks
         var books = arc.Parts.Take(5).Select(p => new Book { Title = p.Title, Isbn = p.Isbns[0], Series = TrekSeries.NextGeneration }).ToList();
         var wish = new Book { Title = "The First Virtue", Isbn = arc.Parts[5].Isbns[0], Series = TrekSeries.NextGeneration, Ownership = OwnershipStatus.Wishlist };
         books.Add(wish); books.Add(wish with { Id = Guid.NewGuid() });
-        var before = CatalogBackup.Encode(books);
+        var before = books.Select(book => book with { }).ToArray();
         var report = BuyingGuide.Build(books, TrekSeries.NextGeneration, null, 51, 56, true);
         Check.Equal(1, report.Items.Length);
         Check.Equal(3, report.Items[0].Reasons.Length);
         Check.True(report.Items[0].Identification.Contains("TNG #56"));
         Check.True(report.Items[0].Identification.Contains("Double Helix 6/6"));
         Check.Equal("Paperback", report.Items[0].FormatLabel);
-        Check.Equal(before, CatalogBackup.Encode(books), true);
+        Check.True(before.SequenceEqual(books));
         books.Add(wish with { Id = Guid.NewGuid(), Ownership = OwnershipStatus.Owned });
         Check.Equal(0, BuyingGuide.Build(books, TrekSeries.NextGeneration, null, 51, 56, true).Items.Length);
     }

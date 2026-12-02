@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {createHash, randomBytes} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 
 test('sign-in waits for startup and email links survive a temporary failure', async ({page}) => {
@@ -19,26 +19,19 @@ test('sign-in waits for startup and email links survive a temporary failure', as
   await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('Sign in to Starfleet Library');
 });
 
-test('library email signs in and returns to the requested iPhone connection', async ({page, request}) => {
+test('email sign-in returns to the requested buying guide and survives a reload', async ({page}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
-  const verifier = randomBytes(32).toString('base64url');
-  const challenge = createHash('sha256').update(verifier).digest('base64url');
-  const start = await request.post('/api/native/start', {data: {client: 'iphone', challenge}});
-  expect(start.ok()).toBe(true);
-  const {id, verificationPath} = await start.json();
-
-  await page.goto(verificationPath);
+  await page.goto('/?view=guide');
+  await page.getByRole('main').getByRole('button', {name:'Sign in', exact:true}).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Email address').fill(fixture.loginEmail);
-  await dialog.getByLabel('Password', {exact: true}).fill(fixture.loginPassword);
-  await dialog.getByRole('button', {name: 'Sign in', exact: true}).click();
-  await expect(dialog).toContainText(id.replaceAll('-', '').slice(0, 8).toUpperCase());
-  await dialog.getByRole('button', {name: 'Connect this device'}).click();
-  await expect(dialog).toContainText('You’re connected');
-  const exchange = await request.post('/api/native/exchange', {data: {id, verifier}});
-  expect(exchange.status()).toBe(200);
-  const session = await exchange.json();
-  expect(session.token).toHaveLength(43);
+  await dialog.getByLabel('Password', {exact:true}).fill(fixture.loginPassword);
+  await dialog.getByRole('button', {name:'Sign in', exact:true}).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole('searchbox')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', {name:'Buying guide', exact:true})).toBeVisible();
+  await expect(page.getByRole('searchbox')).toBeVisible();
 });
 
 test('following the email verification link sets the password and restores the wishlist', async ({page}) => {

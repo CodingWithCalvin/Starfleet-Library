@@ -1,6 +1,6 @@
 # Azure deployment
 
-This environment is the replacement account/community service. Deploy it alongside the legacy library until the import and all clients have been verified. The website and API share one HTTPS origin. Account libraries are private hosted data; approved definitions and artwork are public.
+The Azure deployment hosts the web app and its API on one HTTPS origin for desktop and mobile browsers. Members use the same account from Safari, a Home Screen icon or a computer. The account library stays private unless the member shares their owned books with friends or publishes a read-only link. [iPhone setup](../../docs/COMMUNITY-LIBRARY.md#signing-in-on-iphone) · [Public collection links](../../docs/COMMUNITY-LIBRARY.md#friends-and-public-collections)
 
 ## Resources
 
@@ -32,11 +32,11 @@ After verifying your email and signing in, use `list-members` to identify your e
 
 ## Domain and HTTPS
 
-At the registrar, delegate your domain to the four nameservers returned by Azure DNS. Create an apex A record for the app's inbound IP, a `www` CNAME to its default hostname, and `asuid`/`asuid.www` TXT records containing its custom-domain verification ID. Use `az webapp config hostname get-external-ip` and `az webapp show` to retrieve these values from your deployment. Bind each hostname to the app, provision App Service managed certificates, and enable SNI TLS. Set `Site__Origin` to the canonical HTTPS origin; browser visits to its `www` alias redirect there before sign-in. Account verification and recovery links use that origin. Forks must also change `AccountApi.DefaultOrigin` in `src/StarfleetLibrary.Accounts/AccountApi.cs` to their own service before building native clients.
+At the registrar, delegate your domain to the four nameservers returned by Azure DNS. Create an apex A record for the app's inbound IP, a `www` CNAME to its default hostname, and `asuid`/`asuid.www` TXT records containing its custom-domain verification ID. Use `az webapp config hostname get-external-ip` and `az webapp show` to retrieve these values from your deployment. Bind each hostname to the app, provision App Service managed certificates, and enable SNI TLS. Set `Site__Origin` to your canonical HTTPS origin. Browser visits to its `www` alias redirect there before sign-in. The web app uses the same origin for account verification, password recovery and public collection links. HTTPS also enables camera access for mobile barcode scanning.
 
 ## Email and password
 
-Website and native sign-in use the same Azure service. **Create an account** emails a single-use link. Opening it lets the mailbox owner choose a password. **Forgot password?** emails a reset link. Password resets revoke existing device sessions.
+**Create an account** emails a single-use link. Opening it lets the mailbox owner choose a password. **Forgot password?** emails a reset link. Resetting the password signs the account out of all browser sessions.
 
 Use the website's domain for the sender address. The first template creates the Email Communication Service and registers a customer-managed domain. Keep `$senderDomain` equal to the canonical website hostname.
 
@@ -57,12 +57,6 @@ az webapp config appsettings set --subscription $subscription --resource-group $
 
 Reapply these settings after redeploying the base App Service template. Test registration and recovery with an inbox you control.
 
-For a member migrating from the previous login system, open **Account** while signed in and set up an email and password. A database administrator can also reserve an address for the exact existing member before they use **Create an account**. Verify the member and mailbox first, especially for an owner. The mailbox owner chooses the password after opening the verification link.
-
-```powershell
-dotnet run --project tools/StarfleetLibrary.Admin -- reserve-email '<existing member ID>' '<confirmed email>'
-```
-
 Use `dotnet publish src/StarfleetLibrary.Server -c Release -o artifacts/server` to produce the deployment package. The GitHub Actions service workflow builds/tests this artifact; deployments require your own Azure credentials or federated GitHub identity. Avoid publishing database exports, test fixtures or files from `work/`.
 
 ## Local development and verification
@@ -74,8 +68,9 @@ dotnet run --project tests/StarfleetLibrary.Server.Tests -c Release
 dotnet run --project tests/StarfleetLibrary.Core.Tests -c Release
 cd tests/browser
 npm ci
-npx playwright install chromium
+npx playwright install chromium webkit
 npm test
+npx playwright test scanner sharing --browser=webkit
 ```
 
 The browser tests start an isolated fixture database, run the backend checks, then use short-lived fixture cookies for simulated members. The email sign-in tests use disposable accounts. Fixture files remain under ignored `work/`; production contains no test login route.

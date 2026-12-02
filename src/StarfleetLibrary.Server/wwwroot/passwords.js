@@ -55,7 +55,7 @@ export function passwordDialogs({api, modal, busy, finishSignIn, rememberDestina
 
   const requests = {
     register: {title: 'Create your account', intro: 'We’ll email you a link to verify your address and set a password.', submit: 'Send verification link'},
-    enroll: {title: 'Set up email sign-in', intro: 'Use an email address you can access. Open the verification link in this browser to keep your library and account permissions.', submit: 'Send verification link'},
+    enroll: {title: 'Set up email sign-in', intro: 'Use an email address you can access. Open the verification link in this browser to choose your password.', submit: 'Send verification link'},
     'forgot-password': {title: 'Reset your password', intro: 'Enter your library email address to request a password reset link.', submit: 'Send reset link'}
   };
 

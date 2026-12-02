@@ -2,7 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace StarfleetLibrary.Core;
 
-// Append values: numeric identities are shared with existing synced catalogs and the reader.
+// Append new values so published catalog records retain their series IDs.
 public enum TrekSeries { OriginalSeries, NextGeneration, DeepSpaceNine, Voyager, Enterprise, Discovery, Picard, Other, StrangeNewWorlds, Titan, NewFrontier, Vanguard, Seekers, CorpsOfEngineers, TemporalInvestigations, LowerDecks, Prodigy, AnimatedSeries }
 public enum BookKind { Book, Comic }
 public enum BookFormat { Paperback, Hardcover, Ebook, Audiobook }
@@ -22,7 +22,6 @@ public sealed record Book
     [JsonRequired] public string PublicationYear { get; set; } = string.Empty;
     [JsonRequired] public string Edition { get; set; } = string.Empty;
     [JsonRequired] public BookFormat Format { get; set; } = BookFormat.Paperback;
-    // Optional for compatibility with existing Swift and MAUI backups.
     public BookKind Kind { get; set; } = BookKind.Book;
     [JsonRequired] public OwnershipStatus Ownership { get; set; } = OwnershipStatus.Owned;
     [JsonRequired] public ReadingStatus ReadingStatus { get; set; } = ReadingStatus.Unread;

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server;
 using StarfleetLibrary.Server.Data;
@@ -100,6 +101,128 @@ internal static class SharingChecks
         await Expect(visitor.GetAsync(PublicCollections + newToken), HttpStatusCode.OK);
         await SetPublic(owner, false);
         await Expect(visitor.GetAsync(PublicCollections + newToken), HttpStatusCode.NotFound);
+        await CheckPublicHandles(visitor, owner, friend, collection);
+    }
+
+    private static async Task CheckPublicHandles(HttpClient visitor, HttpClient owner, HttpClient friend, JsonElement expectedShelf)
+    {
+        const string byHandle = PublicCollections + "by-handle/";
+        const string first = "bridge-42", renamed = "ten-forward";
+        static Task<HttpResponseMessage> PutHandle(HttpClient client, string? handle) =>
+            client.PutAsJsonAsync(Sharing + "/handle", new { handle });
+        static async Task SaveHandle(HttpClient client, string? handle)
+        {
+            using var saved = await PutHandle(client, handle);
+            saved.EnsureSuccessStatusCode();
+            var state = await Json(client.GetAsync(Sharing));
+            Check(state.GetProperty("publicHandle").GetString() == handle?.ToLowerInvariant(), "The member's saved public handle did not round-trip.");
+        }
+
+        await Expect(PutHandle(visitor, first), HttpStatusCode.Unauthorized);
+        Check((await Json(owner.GetAsync(Sharing))).GetProperty("publicHandle").ValueKind == JsonValueKind.Null, "An account without a handle returned a public handle.");
+        foreach (var invalid in new[] { "ab", new string('b', 31), "-bridge", "bridge-", "two--hyphens", "space here", "café", "bridge_42", "a/b" })
+            await Expect(PutHandle(owner, invalid), HttpStatusCode.BadRequest);
+        await SaveHandle(owner, "abc");
+        await SaveHandle(owner, new string('b', 30));
+        await SaveHandle(owner, "Bridge-42");
+        await SaveHandle(owner, first);
+        await Expect(PutHandle(friend, "BRIDGE-42"), HttpStatusCode.Conflict);
+        await Expect(visitor.GetAsync(byHandle + first), HttpStatusCode.NotFound);
+        var tokenPath = PublicCollections + (await SetPublic(owner, true)).GetProperty("publicToken").GetString();
+        Check(JsonElement.DeepEquals(expectedShelf, await Json(visitor.GetAsync(byHandle + "BRIDGE-42"))), "The public handle exposed a different collection than the private sharing projection.");
+        await SaveHandle(owner, renamed);
+        await Expect(visitor.GetAsync(byHandle + first), HttpStatusCode.NotFound);
+        await Expect(visitor.GetAsync(byHandle + renamed), HttpStatusCode.OK);
+        await Expect(visitor.GetAsync(tokenPath), HttpStatusCode.OK);
+        await SetPublic(owner, false);
+        await Expect(visitor.GetAsync(byHandle + renamed), HttpStatusCode.NotFound);
+        await Expect(visitor.GetAsync(tokenPath), HttpStatusCode.NotFound);
+        await Expect(PutHandle(friend, renamed), HttpStatusCode.Conflict);
+        Check((await Json(owner.GetAsync(Sharing))).GetProperty("publicHandle").GetString() == renamed, "Disabling a public collection dropped its chosen handle.");
+        var renewedTokenPath = PublicCollections + (await SetPublic(owner, true)).GetProperty("publicToken").GetString();
+        await Expect(visitor.GetAsync(byHandle + renamed), HttpStatusCode.OK);
+        await Expect(visitor.GetAsync(tokenPath), HttpStatusCode.NotFound);
+        await SaveHandle(owner, null);
+        await Expect(visitor.GetAsync(byHandle + renamed), HttpStatusCode.NotFound);
+        await Expect(visitor.GetAsync(renewedTokenPath), HttpStatusCode.OK);
+        await SetPublic(owner, false);
+        await SaveHandle(friend, renamed);
+        await SaveHandle(friend, null);
+    }
+
+    internal static async Task PublicFriendship(LibraryDatabase db, HttpClient visitor, HttpClient owner, Guid ownerId, HttpClient reader)
+    {
+        const string statusPath = Sharing + "/public-friendship";
+        const string requestPath = Sharing + "/public-requests";
+        const string handle = "friendship-shelf";
+        var token = (await SetPublic(owner, true)).GetProperty("publicToken").GetString()!;
+        var readerToken = (await SetPublic(reader, true)).GetProperty("publicToken").GetString()!;
+        var byHandle = statusPath + "?handle=" + handle;
+        var byToken = statusPath + "?token=" + token;
+        var toReader = statusPath + "?token=" + readerToken;
+        using (var handleSaved = await owner.PutAsJsonAsync(Sharing + "/handle", new { handle }))
+            handleSaved.EnsureSuccessStatusCode();
+        using (var shelf = await visitor.GetAsync(PublicCollections + "by-handle/" + handle))
+        {
+            shelf.EnsureSuccessStatusCode();
+            Check(shelf.Content.Headers.ContentLocation?.OriginalString == PublicCollections + token,
+                "The handle response did not identify the exact public shelf being viewed.");
+        }
+
+        async Task Status(HttpClient client, string path, string expected)
+        {
+            var state = await Json(client.GetAsync(path));
+            Check(state.GetProperty("status").GetString() == expected, $"Expected {expected} friendship status for {path}.");
+            Check(!state.GetRawText().Contains(ownerId.ToString(), StringComparison.OrdinalIgnoreCase) && !state.TryGetProperty("friendCode", out _),
+                "Checking a public friendship exposed the member ID or friend code.");
+        }
+
+        await Expect(visitor.GetAsync(byToken), HttpStatusCode.Unauthorized);
+        await Expect(visitor.PostAsJsonAsync(requestPath, new { handle }), HttpStatusCode.Unauthorized);
+        await Expect(reader.GetAsync(statusPath), HttpStatusCode.BadRequest);
+        await Expect(reader.GetAsync(byToken + "&handle=" + handle), HttpStatusCode.BadRequest);
+        await Expect(reader.PostAsJsonAsync(requestPath, new { }), HttpStatusCode.BadRequest);
+        await Expect(reader.PostAsJsonAsync(requestPath, new { handle, token }), HttpStatusCode.BadRequest);
+        await Status(owner, byToken, "self");
+        await Expect(owner.PostAsJsonAsync(requestPath, new { handle }), HttpStatusCode.BadRequest);
+        await Status(reader, byHandle, "none");
+        await Expect(reader.PostAsJsonAsync(requestPath, new { token }), HttpStatusCode.NoContent);
+        await Expect(reader.PostAsJsonAsync(requestPath, new { handle }), HttpStatusCode.NoContent);
+        await Status(reader, byHandle, "outgoing");
+        await Status(owner, toReader, "incoming");
+        await Expect(owner.PostAsJsonAsync(requestPath, new { token = readerToken }), HttpStatusCode.Conflict);
+        await Status(owner, toReader, "incoming");
+        var settings = await Json(owner.GetAsync(Sharing));
+        var pair = Sharing + "/relationships/" + settings.GetProperty("relationships").EnumerateArray().Single().GetProperty("id").GetGuid();
+        await Expect(owner.PostAsync(pair + "/accept", null), HttpStatusCode.NoContent);
+        await Status(reader, byToken, "friends");
+        await Status(owner, toReader, "friends");
+        await Expect(reader.PostAsJsonAsync(requestPath, new { handle }), HttpStatusCode.NoContent);
+        await Expect(reader.DeleteAsync(pair), HttpStatusCode.NoContent);
+        await Expect(reader.PostAsJsonAsync(requestPath, new { handle }), HttpStatusCode.NoContent);
+        settings = await Json(reader.GetAsync(Sharing));
+        await Expect(reader.DeleteAsync(Sharing + "/relationships/" + settings.GetProperty("relationships").EnumerateArray().Single().GetProperty("id").GetGuid()), HttpStatusCode.NoContent);
+
+        async Task Unavailable()
+        {
+            using var shelf = await visitor.GetAsync(PublicCollections + "by-handle/" + handle);
+            Check(shelf.StatusCode == HttpStatusCode.NotFound && shelf.Content.Headers.ContentLocation is null,
+                "An unavailable shelf exposed its canonical public address.");
+            await Expect(reader.GetAsync(byHandle), HttpStatusCode.NotFound);
+            await Expect(reader.GetAsync(byToken), HttpStatusCode.NotFound);
+            await Expect(reader.PostAsJsonAsync(requestPath, new { handle }), HttpStatusCode.NotFound);
+            await Expect(reader.PostAsJsonAsync(requestPath, new { token }), HttpStatusCode.NotFound);
+        }
+        var member = db.Members.Where(m => m.Id == ownerId);
+        await member.ExecuteUpdateAsync(change => change.SetProperty(m => m.Suspended, true));
+        try { await Unavailable(); }
+        finally { await member.ExecuteUpdateAsync(change => change.SetProperty(m => m.Suspended, false)); }
+        await Status(reader, byHandle, "none");
+        await SetPublic(owner, false);
+        await Unavailable();
+        await SetPublic(reader, false);
+        using var cleared = await owner.PutAsJsonAsync(Sharing + "/handle", new { handle = (string?)null });
+        cleared.EnsureSuccessStatusCode();
     }
 
     private static Task<HttpResponseMessage> Request(HttpClient client, string friendCode) =>

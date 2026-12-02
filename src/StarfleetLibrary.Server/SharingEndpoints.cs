@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server.Data;
@@ -10,17 +13,30 @@ public static class SharingEndpoints
 {
     public sealed record FriendRequest(string? FriendCode);
     public sealed record PublicSharingRequest(bool? Enabled);
+    public sealed record PublicHandleRequest([property: JsonRequired] string? Handle);
+    public sealed record PublicCollectionLink(string? Handle, string? Token);
 
     public static void Map(WebApplication app)
     {
         var routes = app.MapGroup("/api/sharing").RequireAuthorization();
         routes.MapGet("", GetSettings);
         routes.MapPost("/requests", SendRequest).RequireRateLimiting("write");
+        routes.MapGet("/public-friendship", GetPublicFriendship);
+        routes.MapPost("/public-requests", SendPublicRequest).RequireRateLimiting("write");
         routes.MapPost("/relationships/{id:guid}/accept", AcceptRequest).RequireRateLimiting("write");
         routes.MapDelete("/relationships/{id:guid}", RemoveRelationship).RequireRateLimiting("write");
         routes.MapPut("/public", SetPublicSharing).RequireRateLimiting("write");
+        routes.MapPut("/handle", SetPublicHandle).RequireRateLimiting("write");
         routes.MapGet("/relationships/{id:guid}/collection", GetFriendCollection);
-        app.MapGet("/api/public/collections/{token}", GetPublicCollection);
+        app.MapGet("/api/public/collections/{token}", (string token, LibraryDatabase db, CancellationToken ct) =>
+            ReadCollection(PublicOwners(db, null, token), db, ct));
+        app.MapGet("/api/public/collections/by-handle/{handle}", GetCollectionByHandle);
+        app.MapMethods("/u/{handle}", [HttpMethods.Get, HttpMethods.Head], (string handle, HttpContext ctx, IWebHostEnvironment env) =>
+        {
+            if (NormalizeHandle(handle) is null) return Results.NotFound();
+            ctx.Response.Headers.CacheControl = "no-cache";
+            return Results.Stream(env.WebRootFileProvider.GetFileInfo("index.html").CreateReadStream(), "text/html; charset=utf-8");
+        });
     }
 
     private static async Task<SharingProfile> GetProfile(LibraryDatabase db, Guid member, CancellationToken ct)
@@ -64,6 +80,7 @@ public static class SharingEndpoints
         {
             friendCode = string.Join("-", Enumerable.Range(0, 5).Select(i => profile.FriendCode.Substring(i * 4, 4))),
             profile.PublicToken,
+            profile.PublicHandle,
             relationships = relationships.Select(f => new { f.Id, displayName = DisplayName(f.DisplayName),
                 status = f.Accepted ? "friends" : f.Outgoing ? "outgoing" : "incoming" })
         });
@@ -83,12 +100,30 @@ public static class SharingEndpoints
                             where profile.FriendCode == code && !peer.Suspended
                             select (Guid?)peer.Id).SingleOrDefaultAsync(ct);
         if (target is null) return Results.NotFound(new { error = "This friend code was not found." });
-        if (target == member) return Results.BadRequest(new { error = "Enter another member's friend code." });
+        return await RequestFriendship(member, target.Value, db, ct);
+    }
+
+    private static async Task<IResult> SendPublicRequest(PublicCollectionLink link, HttpContext ctx, LibraryDatabase db, CancellationToken ct)
+    {
+        if ((link.Handle is null) == (link.Token is null)) return InvalidPublicLink();
+        // Keep the public link and suspension state stable until the request has been saved.
+        var isolation = db.Database.IsSqlite() ? System.Data.IsolationLevel.Serializable : System.Data.IsolationLevel.RepeatableRead;
+        await using var transaction = await db.Database.BeginTransactionAsync(isolation, ct);
+        var target = await PublicOwners(db, link.Handle, link.Token).Select(m => (Guid?)m.Id).SingleOrDefaultAsync(ct);
+        if (target is null) return MissingCollection();
+        var result = await RequestFriendship(AccountAuthentication.UserId(ctx.User), target.Value, db, ct);
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    private static async Task<IResult> RequestFriendship(Guid member, Guid target, LibraryDatabase db, CancellationToken ct)
+    {
+        if (target == member) return Results.BadRequest(new { error = "You cannot send a friend request to yourself." });
 
         // Store the same ordered pair regardless of which member sent the invitation.
-        var firstRequested = member.CompareTo(target.Value) < 0;
-        var first = firstRequested ? member : target.Value;
-        var second = firstRequested ? target.Value : member;
+        var firstRequested = member.CompareTo(target) < 0;
+        var first = firstRequested ? member : target;
+        var second = firstRequested ? target : member;
         var pair = db.Friendships.AsNoTracking().Where(f => f.FirstMemberId == first && f.SecondMemberId == second);
         var existing = await pair.SingleOrDefaultAsync(ct);
         if (existing is null)
@@ -156,17 +191,80 @@ public static class SharingEndpoints
         return ReadCollection(owner, db, ct);
     }
 
-    private static Task<IResult> GetPublicCollection(string token, LibraryDatabase db, CancellationToken ct)
+    private static string? NormalizeHandle(string handle)
     {
-        if (token.Length != 32 || !token.All(char.IsAsciiHexDigit)) return Task.FromResult(MissingCollection());
-        var key = token.ToLowerInvariant();
-        var owner = from p in db.SharingProfiles
-                    join m in db.Members on p.MemberId equals m.Id
-                    where p.PublicToken == key && !m.Suspended
-                    select m;
-        return ReadCollection(owner, db, ct);
+        if (handle.Length is < 3 or > 30 || handle[0] == '-' || handle[^1] == '-' || handle.Contains("--", StringComparison.Ordinal)
+            || !handle.All(c => char.IsAsciiLetterOrDigit(c) || c == '-')) return null;
+        return handle.ToLowerInvariant();
     }
 
+    private static async Task<IResult> SetPublicHandle(PublicHandleRequest request, HttpContext ctx, LibraryDatabase db, CancellationToken ct)
+    {
+        var handle = request.Handle is null ? null : NormalizeHandle(request.Handle);
+        if (request.Handle is not null && handle is null)
+            return Results.BadRequest(new { error = "Use 3 to 30 letters (A–Z) or digits, with optional single hyphens between them." });
+
+        var member = AccountAuthentication.UserId(ctx.User);
+        await GetProfile(db, member, ct);
+        try
+        {
+            await db.SharingProfiles.Where(p => p.MemberId == member).ExecuteUpdateAsync(set => set.SetProperty(p => p.PublicHandle, handle), ct);
+        }
+        catch (System.Data.Common.DbException error) when (error is SqlException { Number: 2601 or 2627 } or SqliteException { SqliteExtendedErrorCode: 2067 })
+        {
+            return Results.Conflict(new { error = "This public handle is already in use. Choose another handle." });
+        }
+        return Results.Ok(new { publicHandle = handle });
+    }
+
+    private static IQueryable<Member> PublicOwners(LibraryDatabase db, string? handle, string? token)
+    {
+        var profiles = db.SharingProfiles.Where(p => p.PublicToken != null);
+        if (handle is not null && NormalizeHandle(handle) is { } name)
+            profiles = profiles.Where(p => p.PublicHandle == name);
+        else if (token is { Length: 32 } && token.All(char.IsAsciiHexDigit))
+        {
+            var key = token.ToLowerInvariant();
+            profiles = profiles.Where(p => p.PublicToken == key);
+        }
+        else return db.Members.Where(m => false);
+        return from p in profiles
+               join m in db.Members on p.MemberId equals m.Id
+               where !m.Suspended
+               select m;
+    }
+
+    private static async Task<IResult> GetCollectionByHandle(string handle, HttpContext ctx, LibraryDatabase db, CancellationToken ct)
+    {
+        if (NormalizeHandle(handle) is not { } name) return MissingCollection();
+        var profiles = db.SharingProfiles.Where(p => p.PublicHandle == name);
+        var token = await profiles.Select(p => p.PublicToken).SingleOrDefaultAsync(ct);
+        if (token is null) return MissingCollection();
+
+        // A handle can be claimed by another member. Bind the displayed collection and its follow-up actions to the same link.
+        var owners = PublicOwners(db, null, token).Where(m => profiles.Any(p => p.MemberId == m.Id));
+        var collection = await ReadCollection(owners, db, ct);
+        if (collection is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK })
+            ctx.Response.Headers.ContentLocation = "/api/public/collections/" + token;
+        return collection;
+    }
+
+    private static async Task<IResult> GetPublicFriendship(string? handle, string? token, HttpContext ctx, LibraryDatabase db, CancellationToken ct)
+    {
+        if ((handle is null) == (token is null)) return InvalidPublicLink();
+        var me = AccountAuthentication.UserId(ctx.User);
+        var state = await (from owner in PublicOwners(db, handle, token)
+                           join f in Relationships(db, me) on owner.Id equals (f.FirstMemberId == me ? f.SecondMemberId : f.FirstMemberId) into pair
+                           from f in pair.DefaultIfEmpty()
+                           select new { Self = owner.Id == me, Relationship = f }).SingleOrDefaultAsync(ct);
+        if (state is null) return MissingCollection();
+        var friend = state.Relationship;
+        var status = state.Self ? "self" : friend is null ? "none" : friend.Accepted ? "friends"
+            : friend.FirstRequested == (friend.FirstMemberId == me) ? "outgoing" : "incoming";
+        return Results.Ok(new { status, relationshipId = friend?.Id });
+    }
+
+    private static IResult InvalidPublicLink() => Results.BadRequest(new { error = "Supply one public handle or collection token." });
     private static IResult MissingCollection() => Results.NotFound(new { error = "This collection is unavailable." });
 
     private sealed class OwnedEditionCount

@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "Starfleet Library",
+  "short_name": "Starfleet Library",
+  "start_url": "/?view=collection",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101a2b",
+  "theme_color": "#101a2b",
+  "icons": [
+    { "src": "/shared/logo.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/email/starfleet-library.png", "sizes": "160x160", "type": "image/png" }
+  ]
+}

@@ -111,7 +111,7 @@ public sealed class CatalogService(LibraryDatabase db)
         if (copy.ValidationError is { } error) throw new CatalogException(error);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var saved = await db.Copies.FindAsync([memberId, copy.Id], ct);
-        if ((saved?.Revision ?? 0) != copy.Revision) throw new CatalogException("This copy changed on another device. Reload it before saving.", 409);
+        if ((saved?.Revision ?? 0) != copy.Revision) throw new CatalogException("This copy changed. Reload it before saving.", 409);
         if (saved is not null && saved.EditionId != copy.EditionId) throw new CatalogException("An existing copy cannot silently change editions.");
         if (copy.Deleted && saved is null) throw new CatalogException("Copy not found.", 404);
         if (!await db.Definitions.AnyAsync(x => x.Id == copy.EditionId && x.Version > 0 && (!x.Withdrawn || saved != null), ct))

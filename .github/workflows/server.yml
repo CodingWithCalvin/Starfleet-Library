@@ -1,10 +1,10 @@
 name: Azure community service
 on:
   push:
-    branches: [main, 'feature/azure-community-catalog']
-    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'src/StarfleetLibrary.Accounts/**', 'src/StarfleetLibrary.Sync/**', 'tests/StarfleetLibrary.Core.Tests/**', 'tests/StarfleetLibrary.Sync.Tests/**', 'tests/StarfleetLibrary.PrivateSync.Tests/**', 'cloudflare/public/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/StarfleetLibrary.Accounts.Tests/**', 'tests/browser/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml', 'Directory.Build.props', 'global.json']
+    branches: [main]
+    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'tests/StarfleetLibrary.Core.Tests/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/browser/**', 'tests/*.test.mjs', 'tools/barcode-decoder/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml', 'Directory.Build.props', 'global.json', 'StarfleetLibrary.slnx', 'package*.json']
   pull_request:
-    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'src/StarfleetLibrary.Accounts/**', 'src/StarfleetLibrary.Sync/**', 'tests/StarfleetLibrary.Core.Tests/**', 'tests/StarfleetLibrary.Sync.Tests/**', 'tests/StarfleetLibrary.PrivateSync.Tests/**', 'cloudflare/public/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/StarfleetLibrary.Accounts.Tests/**', 'tests/browser/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml']
+    paths: ['src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'tests/StarfleetLibrary.Core.Tests/**', 'tests/StarfleetLibrary.Server.Tests/**', 'tests/browser/**', 'tests/*.test.mjs', 'tools/barcode-decoder/**', 'tools/StarfleetLibrary.Admin/**', 'infra/azure/**', 'dotnet-tools.json', '.github/workflows/server.yml', 'Directory.Build.props', 'global.json', 'StarfleetLibrary.slnx', 'package*.json']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,23 +24,20 @@ jobs:
         run: dotnet run --project tests/StarfleetLibrary.Server.Tests -c Release
       - name: Test existing library behavior
         run: dotnet run --project tests/StarfleetLibrary.Core.Tests -c Release
-      - name: Test synchronization and existing encrypted libraries
-        run: |
-          dotnet run --project tests/StarfleetLibrary.Sync.Tests -c Release
-          dotnet run --project tests/StarfleetLibrary.PrivateSync.Tests -c Release
-      - name: Test native account caching and offline conflicts
-        run: dotnet run --project tests/StarfleetLibrary.Accounts.Tests -c Release
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: tests/browser/package-lock.json
+      - name: Test catalog tools and retail barcode decoding
+        run: node --test tests/*.test.mjs
       - name: Test catalog, administration and phone layouts
         working-directory: tests/browser
         run: |
           npm ci
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium webkit
           npm test
+          npx playwright test scanner sharing --browser=webkit
       - name: Validate deployment and migration tooling
         run: |
           az bicep build --file infra/azure/main.bicep --stdout > /dev/null

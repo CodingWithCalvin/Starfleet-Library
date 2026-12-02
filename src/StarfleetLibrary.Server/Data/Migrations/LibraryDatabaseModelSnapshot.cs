@@ -112,39 +112,6 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.ToTable("Reports");
                 });
 
-            modelBuilder.Entity("StarfleetLibrary.Server.Data.CollectionImport", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("CatalogJson")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("CoversJson")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<long>("CreatedAt")
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("Fingerprint")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("nvarchar(64)");
-
-                    b.Property<Guid>("MemberId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("MemberId", "Fingerprint")
-                        .IsUnique();
-
-                    b.ToTable("Imports");
-                });
-
             modelBuilder.Entity("StarfleetLibrary.Server.Data.CoverAsset", b =>
                 {
                     b.Property<string>("Id")
@@ -335,24 +302,6 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.ToTable("ImportReceipts");
                 });
 
-            modelBuilder.Entity("StarfleetLibrary.Server.Data.ImportSelection", b =>
-                {
-                    b.Property<Guid>("ImportId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("SourceId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("EditionId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("ImportId", "SourceId");
-
-                    b.HasIndex("EditionId");
-
-                    b.ToTable("ImportSelections");
-                });
-
             modelBuilder.Entity("StarfleetLibrary.Server.Data.Member", b =>
                 {
                     b.Property<Guid>("Id")
@@ -382,55 +331,6 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Members");
-                });
-
-            modelBuilder.Entity("StarfleetLibrary.Server.Data.NativeLogin", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Challenge")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("nvarchar(64)");
-
-                    b.Property<string>("Client")
-                        .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("nvarchar(30)");
-
-                    b.Property<long>("ExpiresAt")
-                        .HasColumnType("bigint");
-
-                    b.Property<Guid?>("MemberId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("NativeLogins");
-                });
-
-            modelBuilder.Entity("StarfleetLibrary.Server.Data.NativeSession", b =>
-                {
-                    b.Property<string>("TokenHash")
-                        .HasMaxLength(64)
-                        .HasColumnType("nvarchar(64)");
-
-                    b.Property<long>("ExpiresAt")
-                        .HasColumnType("bigint");
-
-                    b.Property<Guid>("MemberId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("SecurityVersion")
-                        .HasColumnType("int");
-
-                    b.HasKey("TokenHash");
-
-                    b.HasIndex("MemberId");
-
-                    b.ToTable("Sessions");
                 });
 
             modelBuilder.Entity("StarfleetLibrary.Server.Data.PasswordAccount", b =>
@@ -568,6 +468,10 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<string>("PublicHandle")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<string>("PublicToken")
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
@@ -576,6 +480,10 @@ namespace StarfleetLibrary.Server.Data.Migrations
 
                     b.HasIndex("FriendCode")
                         .IsUnique();
+
+                    b.HasIndex("PublicHandle")
+                        .IsUnique()
+                        .HasFilter("[PublicHandle] IS NOT NULL");
 
                     b.HasIndex("PublicToken")
                         .IsUnique()
@@ -691,15 +599,6 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("StarfleetLibrary.Server.Data.CollectionImport", b =>
-                {
-                    b.HasOne("StarfleetLibrary.Server.Data.Member", null)
-                        .WithMany()
-                        .HasForeignKey("MemberId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("StarfleetLibrary.Server.Data.CoverUpload", b =>
                 {
                     b.HasOne("StarfleetLibrary.Server.Data.CoverAsset", null)
@@ -768,30 +667,6 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("StarfleetLibrary.Server.Data.Member", null)
-                        .WithMany()
-                        .HasForeignKey("MemberId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("StarfleetLibrary.Server.Data.ImportSelection", b =>
-                {
-                    b.HasOne("StarfleetLibrary.Server.Data.Definition", null)
-                        .WithMany()
-                        .HasForeignKey("EditionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("StarfleetLibrary.Server.Data.CollectionImport", null)
-                        .WithMany()
-                        .HasForeignKey("ImportId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("StarfleetLibrary.Server.Data.NativeSession", b =>
-                {
                     b.HasOne("StarfleetLibrary.Server.Data.Member", null)
                         .WithMany()
                         .HasForeignKey("MemberId")

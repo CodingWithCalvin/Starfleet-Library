@@ -18,7 +18,6 @@ builder.Services.AddDbContext<LibraryDatabase>(options =>
     else throw new InvalidOperationException("Configure the Azure SQL Library connection string before starting the service.");
 });
 builder.Services.AddScoped<CatalogService>();
-builder.Services.AddScoped<ImportService>();
 builder.Services.AddScoped<SpreadsheetImports>();
 builder.Services.AddSingleton<CoverStorage>();
 builder.Services.AddHttpClient<StarfleetLibrary.Core.ISBNLookup>();
@@ -42,7 +41,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
-    foreach (var (name, limit) in new[] { ("password", 30), ("signin", 20), ("poll", 60), ("write", 60) })
+    foreach (var (name, limit) in new[] { ("password", 30), ("write", 60) })
         options.AddPolicy(name, context => RateLimitPartition.GetFixedWindowLimiter(
             context.User.Identity?.IsAuthenticated == true ? AccountAuthentication.UserId(context.User).ToString() : context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = limit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
@@ -68,7 +67,7 @@ app.Use(async (context, next) =>
 {
     context.Response.Headers.XContentTypeOptions = "nosniff";
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
-    context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+    context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
     if (context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/auth")) context.Response.Headers.CacheControl = "no-store";
     else if (context.Request.Path == "/" || Path.GetExtension(context.Request.Path.Value) is ".html" or ".js" or ".css")
         context.Response.Headers.CacheControl = "no-cache";
@@ -87,24 +86,20 @@ app.UseAuthorization();
 app.UseRateLimiter();
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path.StartsWithSegments("/api") && context.Request.Method is not ("GET" or "HEAD" or "OPTIONS"))
+    if (context.GetEndpoint() is not null && context.Request.Path.StartsWithSegments("/api") && context.Request.Method is not ("GET" or "HEAD" or "OPTIONS"))
     {
         var origin = context.Request.Headers.Origin.ToString();
         if (origin.Length > 0 && origin != $"{context.Request.Scheme}://{context.Request.Host}") { context.Response.StatusCode = 403; return; }
-        if ((context.Request.Path.StartsWithSegments("/api/account") || context.User.Identity?.IsAuthenticated == true)
-            && context.User.Identity?.AuthenticationType != AccountAuthentication.Bearer)
+        if (context.Request.Path.StartsWithSegments("/api/account") || context.User.Identity?.IsAuthenticated == true)
             await context.RequestServices.GetRequiredService<IAntiforgery>().ValidateRequestAsync(context);
     }
     await next();
 });
 app.UseDefaultFiles(); app.UseStaticFiles();
-app.UseStaticFiles(new StaticFileOptions { RequestPath = "/shared", FileProvider =
-    new Microsoft.Extensions.FileProviders.PhysicalFileProvider(Path.Combine(AppContext.BaseDirectory, "Shared")) });
 AccountAuthentication.Map(app);
 CatalogEndpoints.Map(app);
 CoverStorage.Map(app);
 ModerationEndpoints.Map(app);
-ImportEndpoints.Map(app);
 SpreadsheetImportEndpoints.Map(app);
 SharingEndpoints.Map(app);
 app.MapGet("/health", async (LibraryDatabase db) => await db.Database.CanConnectAsync()

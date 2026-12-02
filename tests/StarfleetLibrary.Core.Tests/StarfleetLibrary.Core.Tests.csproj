@@ -7,7 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/StarfleetLibrary.Core/StarfleetLibrary.Core.csproj" />
-    <None Update="Fixtures/swift-v1.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/StarfleetLibrary.Server/wwwroot/library-import-template.xlsx" Link="Fixtures/library-import-template.xlsx" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

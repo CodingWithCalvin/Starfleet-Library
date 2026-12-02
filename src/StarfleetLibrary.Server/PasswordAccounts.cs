@@ -215,11 +215,7 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
         account.FailedAttempts = 0;
         account.RetryAfter = 0;
         if (ticket.MemberId.HasValue)
-        {
             member.SecurityVersion++;
-            await db.Sessions.Where(x => x.MemberId == member.Id).ExecuteDeleteAsync();
-            await db.NativeLogins.Where(x => x.MemberId == member.Id).ExecuteDeleteAsync();
-        }
         await db.EmailTickets.Where(x => x.Email == ticket.Email || x.MemberId == member.Id).ExecuteDeleteAsync();
         await db.SaveChangesAsync();
         await transaction.CommitAsync();

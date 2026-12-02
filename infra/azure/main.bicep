@@ -33,7 +33,7 @@ resource blobs 'Microsoft.Storage/storageAccounts/blobServices@2025-01-01' = {
   name: 'default'
   properties: { deleteRetentionPolicy: { enabled: true, days: 14 } }
 }
-resource containers 'Microsoft.Storage/storageAccounts/blobServices/containers@2025-01-01' = [for name in ['covers', 'protection', 'imports']: {
+resource containers 'Microsoft.Storage/storageAccounts/blobServices/containers@2025-01-01' = [for name in ['covers', 'protection']: {
   parent: blobs
   name: name
   properties: { publicAccess: 'None' }

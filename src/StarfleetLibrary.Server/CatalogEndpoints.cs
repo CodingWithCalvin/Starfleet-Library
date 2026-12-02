@@ -9,6 +9,8 @@ public static class CatalogEndpoints
 {
     public static void Map(WebApplication app)
     {
+        app.MapGet("/api/scan", BookScanner.Lookup);
+        app.MapGet("/api/scan/other-editions", BookScanner.OtherEditions).RequireAuthorization().RequireRateLimiting("write");
         app.MapGet("/api/lookup/{isbn}", async (string isbn, ISBNLookup lookup, HttpContext context) =>
         {
             if (!IsbnUtility.IsValid(isbn)) return Results.BadRequest(new { error = "Enter a valid ISBN-10 or ISBN-13." });

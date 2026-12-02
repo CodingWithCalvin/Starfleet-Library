@@ -1,0 +1,9 @@
+{
+  "name": "starfleet-barcode-decoder",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "devDependencies": {
+    "zxing-wasm": "3.1.8"
+  }
+}

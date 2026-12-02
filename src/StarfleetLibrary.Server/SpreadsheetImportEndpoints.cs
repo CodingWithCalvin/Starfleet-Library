@@ -4,6 +4,8 @@ namespace StarfleetLibrary.Server;
 
 public static class SpreadsheetImportEndpoints
 {
+    public sealed record EditionMatch(Guid EditionId);
+
     public static void Map(WebApplication app)
     {
         var routes = app.MapGroup("/api/spreadsheet-imports").RequireAuthorization();
@@ -25,7 +27,7 @@ public static class SpreadsheetImportEndpoints
             await imports.RejectAsync(AccountAuthentication.UserId(context.User), id, decision.Reason, ct);
             return Results.NoContent();
         }).RequireRateLimiting("write");
-        routes.MapPost("/validation/{id:guid}/match", async (Guid id, ImportEndpoints.Match selection, HttpContext context, SpreadsheetImports imports, CancellationToken ct) =>
+        routes.MapPost("/validation/{id:guid}/match", async (Guid id, EditionMatch selection, HttpContext context, SpreadsheetImports imports, CancellationToken ct) =>
         {
             await imports.MatchAsync(AccountAuthentication.UserId(context.User), id, selection.EditionId, ct);
             return Results.NoContent();
