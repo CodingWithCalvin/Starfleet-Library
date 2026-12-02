@@ -44,6 +44,14 @@ Official publisher/license-holder evidence is required. A title containing “St
 
 Deployment instructions are in [the Azure guide](../infra/azure/README.md).
 
+## Friends and public collections
+
+Open **Friends** on the website or **Account → Friends and sharing** on iPhone. Give someone your friend code or enter theirs and choose **Send friend request**. Once the recipient accepts, both members can view each other’s owned books, covers, formats and copy counts. Either person can remove the friendship.
+
+Choose **Make collection public** to get a read-only link that opens without signing in. **Turn off public sharing** disables that link. Enabling it again generates a new link. Public sharing and friendship are independent. A member can share with friends while keeping public access off.
+
+Shared views show the member’s display name and owned editions from the approved catalog. Wishlists, notes, ratings, reading progress and dates stay private. A friend’s collection is available online on iPhone and is kept separate from your own offline library.
+
 ## Importing an existing collection
 
 1. Sign in to the website and choose **Import collection → Download the Excel template**.
@@ -77,7 +85,7 @@ An existing paired library stays on the iPhone and remains available through **O
 
 ## Required acceptance checks
 
-- A second account cannot read, change, export or delete the first account's collection, even with guessed identifiers.
+- A second account needs an accepted friendship or active public link to see the shared view. Only the owner can read private copy details, edit or export their library.
 - No pending/rejected definition can be added, including through a direct API call or offline replay.
 - Self-votes and duplicate votes cannot advance approval; concurrent third votes publish once.
 - Changing proposal content invalidates prior votes; stale proposals cannot replace newer metadata.

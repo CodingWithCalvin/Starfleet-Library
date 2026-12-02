@@ -104,6 +104,7 @@ CoverStorage.Map(app);
 ModerationEndpoints.Map(app);
 ImportEndpoints.Map(app);
 SpreadsheetImportEndpoints.Map(app);
+SharingEndpoints.Map(app);
 app.MapGet("/health", async (LibraryDatabase db) => await db.Database.CanConnectAsync()
     ? Results.Ok(new { status = "ready" }) : Results.Json(new { status = "starting" }, statusCode: 503));
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))

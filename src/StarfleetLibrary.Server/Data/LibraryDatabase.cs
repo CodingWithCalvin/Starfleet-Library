@@ -26,10 +26,21 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     public DbSet<ImportReceipt> ImportReceipts => Set<ImportReceipt>();
     public DbSet<SpreadsheetCandidate> SpreadsheetCandidates => Set<SpreadsheetCandidate>();
     public DbSet<SpreadsheetCopy> SpreadsheetCopies => Set<SpreadsheetCopy>();
+    public DbSet<SharingProfile> SharingProfiles => Set<SharingProfile>();
+    public DbSet<Friendship> Friendships => Set<Friendship>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<Member>().Property(x => x.DisplayName).HasMaxLength(120);
+        model.Entity<SharingProfile>().HasKey(x => x.MemberId);
+        model.Entity<SharingProfile>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<SharingProfile>().Property(x => x.FriendCode).HasMaxLength(20);
+        model.Entity<SharingProfile>().HasIndex(x => x.FriendCode).IsUnique();
+        model.Entity<SharingProfile>().Property(x => x.PublicToken).HasMaxLength(32);
+        model.Entity<SharingProfile>().HasIndex(x => x.PublicToken).IsUnique().HasFilter("[PublicToken] IS NOT NULL");
+        model.Entity<Friendship>().HasOne<Member>().WithMany().HasForeignKey(x => x.FirstMemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Friendship>().HasOne<Member>().WithMany().HasForeignKey(x => x.SecondMemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<Friendship>().HasIndex(x => new { x.FirstMemberId, x.SecondMemberId }).IsUnique();
         model.Entity<PasswordAccount>().HasKey(x => x.MemberId);
         model.Entity<PasswordAccount>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId);
         model.Entity<PasswordAccount>().Property(x => x.Email).HasMaxLength(254);

@@ -16,6 +16,12 @@ public sealed record AccountSession(string Server, string Token, long ExpiresAt,
     }
 }
 public sealed record AccountProfile(AccountMember? Member);
+public sealed record SharingProfile(string FriendCode, string? PublicToken, FriendRelationship[] Relationships);
+public sealed record FriendRelationship(Guid Id, string DisplayName, string Status);
+public sealed record FriendRequest(string FriendCode);
+public sealed record PublicSharingRequest(bool Enabled);
+public sealed record SharedCollection(string DisplayName, SharedEdition[] Editions);
+public sealed record SharedEdition(Guid Id, Guid WorkId, EditionMetadata Metadata, int Count);
 public sealed record NativeStartRequest(string Client, string Challenge);
 public sealed record NativeStartResponse(Guid Id, string VerificationPath, int ExpiresIn);
 public sealed record NativeExchangeRequest(Guid Id, string Verifier);
@@ -32,6 +38,10 @@ public sealed record AccountCache(string Server, Guid MemberId, CollectionSnapsh
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(AccountSession))]
 [JsonSerializable(typeof(AccountProfile))]
+[JsonSerializable(typeof(SharingProfile))]
+[JsonSerializable(typeof(FriendRequest))]
+[JsonSerializable(typeof(PublicSharingRequest))]
+[JsonSerializable(typeof(SharedCollection))]
 [JsonSerializable(typeof(NativeStartRequest))]
 [JsonSerializable(typeof(NativeStartResponse))]
 [JsonSerializable(typeof(NativeExchangeRequest))]

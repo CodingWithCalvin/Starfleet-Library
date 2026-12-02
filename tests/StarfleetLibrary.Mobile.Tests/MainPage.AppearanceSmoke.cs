@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml.Media;
+using StarfleetLibrary.Accounts;
 using StarfleetLibrary.Controls;
 using StarfleetLibrary.Core;
 
@@ -12,6 +13,7 @@ public sealed partial class MainPage
     {
         if (Environment.GetEnvironmentVariable("STARFLEET_CI_APPEARANCE_LIVE") != "1") return;
         PaletteChecks.Run();
+        await CheckFriendCollectionAsync();
         store.Accounts.UseOriginalLibrary();
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "appearance-smoke");
         Directory.CreateDirectory(directory);
@@ -111,6 +113,33 @@ public sealed partial class MainPage
                 return;
             }
         }
+    }
+
+    private async Task CheckFriendCollectionAsync()
+    {
+        var edition = new SharedEdition(Guid.NewGuid(), Guid.NewGuid(),
+            new EditionMetadata { Title = "The Genesis Wave", Authors = "John Vornholt", Isbn = "9780671047238" }, 2);
+        var dialog = FriendCollectionDialog(new SharedCollection("Test reader", [edition]), new Uri("https://library.example/"));
+        var showing = dialog.ShowAsync();
+        try
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(15);
+            while (!dialog.IsLoaded && DateTime.UtcNow < deadline) await Task.Delay(100);
+            var grid = (Grid)dialog.Content;
+            var listView = grid.Children.OfType<ListView>().Single();
+            var search = grid.Children.OfType<TextBox>().Single();
+            var count = grid.Children.OfType<TextBlock>().Single();
+            Check(dialog.IsLoaded && listView.Items.Count == 1 && count.Text == "2 copies", "Shared collection copy count is incorrect");
+            while (!Visuals(listView).OfType<TextBlock>().Any(t => t.Text == edition.Metadata.Title) && DateTime.UtcNow < deadline)
+                await Task.Delay(100);
+            Check(Visuals(listView).OfType<TextBlock>().Any(t => t.Text == "Paperback ×2"), "Shared edition details did not render");
+            search.Text = "not present";
+            Check(listView.Items.Count == 0, "Shared collection search did not filter");
+            search.Text = edition.Metadata.Isbn;
+            Check(listView.Items.Count == 1, "Shared ISBN search failed");
+            Console.WriteLine("STARFLEET_FRIEND_COLLECTION_PASS");
+        }
+        finally { dialog.Hide(); await showing; }
     }
 
     private static IEnumerable<DependencyObject> Visuals(DependencyObject parent)

@@ -1,11 +1,12 @@
 # Starfleet Library
 
-Track Star Trek books and comics on the [Starfleet Library website](https://starfleetlibrary.app/) and in the native iPhone app. Browse the public catalog or sign in with your email and password to keep a private collection and wishlist across both.
+Track Star Trek books and comics on the website and in the native iPhone app. Sign in to keep your collection and wishlist in sync. Collections start private. [Starfleet Library](https://starfleetlibrary.app/)
 
 ## Your library
 
 - Search by title, author or ISBN. Filter by series, story arc, format or publication type and browse covers, cards or a table.
 - Keep separate copies and formats of a book. Each copy has its own reading progress, rating and notes. In cover view, format badges show how many copies you own.
+- Exchange friend codes to browse each other’s collections after accepting a request. You can also turn on a public collection link that anyone can open. [Friends and collection sharing](docs/COMMUNITY-LIBRARY.md#friends-and-public-collections)
 - Use the buying guide to combine wishlist entries, gaps in numbered series and missing story-arc parts. Select a format when shopping for a specific edition. The browser can print the buying guide and wishlist. [Numbered books and missing volumes](docs/NUMBERED-BOOKS.md)
 - Scan a book’s ISBN on iPhone to check your collection while shopping. After syncing, you can browse your downloaded books offline. [iPhone setup and sideloading](docs/NATIVE-IOS.md)
 
@@ -15,7 +16,7 @@ On the website, choose **Import collection** and download the Excel template. En
 
 ## Community catalog
 
-Edition definitions cover officially licensed Star Trek publications, including novels, comics, guides and reference books. Any member can propose a definition or a correction with a publisher or license-holder reference. Three other members must approve the revision. Approved metadata and artwork are shared across collections. Personal ownership, reading progress and notes remain private. [Accounts and catalog review](docs/COMMUNITY-LIBRARY.md)
+Edition definitions cover officially licensed Star Trek publications, including novels, comics, guides and reference books. Any member can propose a definition or a correction with a publisher or license-holder reference. Three other members must approve the revision. Approved metadata and artwork are shared across collections. Wishlists, ratings, reading progress and notes stay private. [Accounts and catalog review](docs/COMMUNITY-LIBRARY.md)
 
 ## Run or host your own copy
 

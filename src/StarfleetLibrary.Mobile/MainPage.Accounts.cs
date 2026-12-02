@@ -23,11 +23,12 @@ public sealed partial class MainPage
         var panel = new StackPanel { Spacing = 14 };
         panel.Children.Add(Txt(account is null ? "Use your library email and password to sync your collection and wishlist." : $"Signed in as {account.Session.Member.DisplayName}\n{account.PendingCount} changes waiting to sync."));
         var action = "";
-        var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = AppAppearance.Theme, Title = "Library account", Content = panel, CloseButtonText = "Close" };
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = AppAppearance.Theme, Title = "Library account", Content = new ScrollViewer { Content = panel }, CloseButtonText = "Close" };
         void Add(string name, string choice) => panel.Children.Add(Btn(name, (_, _) => { action = choice; dialog.Hide(); }));
         Add(account is null ? "Sign in" : "Sign in again / change account", "signin");
         if (account is not null)
         {
+            Add("Friends and sharing", "friends");
             Add("Sync now / review changes", "sync"); Add("Community catalog and reviews", "catalog"); Add("Sign out", "signout");
         }
         if (store.Accounts.IsEnabled) Add("Open original paired library", "local");
@@ -42,6 +43,7 @@ public sealed partial class MainPage
                     if (account is not null) await AccountDialogs.ReviewConflictsAsync(XamlRoot, account);
                     await SyncAsync(); break;
                 case "catalog": if (account is not null) await AccountDialogs.OpenDefinitionAsync(account); break;
+                case "friends" when account is not null: await ShowFriendsAsync(account.Session); break;
                 case "local": store.Accounts.UseOriginalLibrary(); ShowShelf(); await SyncAsync(); break;
                 case "signout" when account is not null:
                     if (!await Confirm("Sign out?", $"{account.PendingCount} unsent changes stay saved for this account on this iPhone. Sign in to the same account to resume them.", "Sign out")) return;

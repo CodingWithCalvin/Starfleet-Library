@@ -283,6 +283,34 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.ToTable("Identities");
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.Friendship", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Accepted")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("FirstMemberId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("FirstRequested")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("SecondMemberId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SecondMemberId");
+
+                    b.HasIndex("FirstMemberId", "SecondMemberId")
+                        .IsUnique();
+
+                    b.ToTable("Friendships");
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.ImportReceipt", b =>
                 {
                     b.Property<Guid>("MemberId")
@@ -530,6 +558,32 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.ToTable("Reviews");
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.SharingProfile", b =>
+                {
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FriendCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("PublicToken")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("MemberId");
+
+                    b.HasIndex("FriendCode")
+                        .IsUnique();
+
+                    b.HasIndex("PublicToken")
+                        .IsUnique()
+                        .HasFilter("[PublicToken] IS NOT NULL");
+
+                    b.ToTable("SharingProfiles");
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.SpreadsheetCandidate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -691,6 +745,21 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.Friendship", b =>
+                {
+                    b.HasOne("StarfleetLibrary.Server.Data.Member", null)
+                        .WithMany()
+                        .HasForeignKey("FirstMemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StarfleetLibrary.Server.Data.Member", null)
+                        .WithMany()
+                        .HasForeignKey("SecondMemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.ImportReceipt", b =>
                 {
                     b.HasOne("StarfleetLibrary.Server.Data.Definition", null)
@@ -790,6 +859,15 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.HasOne("StarfleetLibrary.Server.Data.Proposal", null)
                         .WithMany()
                         .HasForeignKey("ProposalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.SharingProfile", b =>
+                {
+                    b.HasOne("StarfleetLibrary.Server.Data.Member", null)
+                        .WithMany()
+                        .HasForeignKey("MemberId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
