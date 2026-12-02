@@ -2,6 +2,23 @@ import {test, expect} from '@playwright/test';
 import {createHash, randomBytes} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 
+test('sign-in waits for startup and email links survive a temporary failure', async ({page}) => {
+  let finishRequest;
+  const pending = new Promise(resolve => { finishRequest = resolve; });
+  await page.route('**/api/account', async route => {
+    await pending;
+    await route.fulfill({status: 503, contentType: 'application/json', body: '{}'});
+  }, {times: 1});
+  await page.goto('/?auth=reset#token=local-fixture', {waitUntil: 'domcontentloaded'});
+  await expect(page.locator('#account-button')).toBeDisabled();
+  finishRequest();
+  await page.getByRole('button', {name: 'Try again'}).click();
+  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('Choose a new password');
+  await page.locator('#close-dialog').click();
+  await page.locator('#account-button').click();
+  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('Sign in to Starfleet Library');
+});
+
 test('library email signs in and returns to the requested iPhone connection', async ({page, request}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   const verifier = randomBytes(32).toString('base64url');

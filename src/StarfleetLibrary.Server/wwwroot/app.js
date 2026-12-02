@@ -381,9 +381,28 @@ async function start() {
     if(button.dataset.action)await accountAction(button.dataset.action);
   });});
   document.addEventListener('error',event=>{const img=event.target;if(img instanceof HTMLImageElement&&img.src.includes('/api/covers/')){const placeholder=document.createElement('span');placeholder.className='cover-placeholder '+img.className;placeholder.textContent=img.alt.replace(/^Cover of /,'');img.replaceWith(placeholder);}},true);
+  const importNav=document.createElement('button');importNav.dataset.view='import';importNav.textContent='Import collection';$('nav').insertBefore(importNav,$('nav .nav-label:nth-of-type(2)'));
+  addEventListener('popstate',()=>navigate(new URLSearchParams(location.search).get('view')||'catalog',false));
+  await loadPage();
+}
+
+async function loadPage() {
+  $('#account-button').disabled = true;
+  message('');
+  $('#content').innerHTML = '<p class="empty">Loading the library…</p>';
+  try {
+    await loadInitialView();
+    $('#account-button').disabled = false;
+  } catch (error) {
+    message(error.message);
+    $('#content').innerHTML = '<div class="empty"><p>The library could not be loaded.</p><button type="button" id="retry-loading">Try again</button></div>';
+    $('#retry-loading').onclick = loadPage;
+  }
+}
+
+async function loadInitialView() {
   const [account,arcs,reference]=await Promise.all([api('/api/account'),fetch('/shared/story-arcs.json').then(r=>r.json()),fetch('/shared/numbered-novels.tsv').then(r=>r.text())]);
   state.account=account;state.arcs=arcs;state.novels=parseNumberedReference(reference);$('#account-button').textContent=account.member?.displayName||'Sign in';$('#admin-nav').hidden=!account.member?.isAdmin;
-  const importNav=document.createElement('button');importNav.dataset.view='import';importNav.textContent='Import collection';$('nav').insertBefore(importNav,$('nav .nav-label:nth-of-type(2)'));
   $('#series').innerHTML=options(seriesNames,'All series');$('#format').innerHTML=options(formats,'All formats');$('#reading').innerHTML=options(readingStates,'All reading states');
   $('#arc').innerHTML='<option value="">All story / arc collections</option>'+arcs.map(a=>`<option value="${a.id}">${escape(a.name)}</option>`).join('');
   // Preserve filters separately for each view; opening and closing details never resets them.
@@ -395,6 +414,5 @@ async function start() {
   else if(account.member && !account.member.hasPassword && state.view !== 'account') {
     message('Set up email sign-in from Your account before signing out.');
   }
-  addEventListener('popstate',()=>navigate(new URLSearchParams(location.search).get('view')||'catalog',false));
 }
-start().catch(error=>{message(error.message);$('#content').innerHTML='<p class="empty">The library could not be loaded. Refresh to try again.</p>';});
+start();
