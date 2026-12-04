@@ -115,6 +115,6 @@ public static class CatalogEndpoints
     public static CatalogEdition Edition(Definition definition) => new(definition.Id, definition.WorkId, definition.Version,
         JsonSerializer.Deserialize<EditionMetadata>(definition.ApprovedMetadata!, CatalogService.Json)!);
     public sealed record Submission(EditionMetadata Metadata, Guid? EditionId, long BaseVersion, Guid? WorkId, Guid? Supersedes);
-    public sealed record ReviewRequest(bool Approve, bool ConfirmsLicense, bool ConfirmsMetadata, string Comment);
+    public sealed record ReviewRequest(bool Approve, bool ConfirmsLicense, bool ConfirmsMetadata, string? Comment);
     public sealed record BootstrapApproval(string Reason);
 }

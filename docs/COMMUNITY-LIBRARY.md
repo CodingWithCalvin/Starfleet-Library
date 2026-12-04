@@ -31,7 +31,7 @@ To permanently close your account, open the danger section at the bottom of **Pr
 The catalog covers officially licensed Star Trek publications, including novels, comics, reference books, technical manuals and guides. Everyone can browse approved definitions, covers and revision history. Members can submit new editions and corrections.
 
 1. Choose **Submit a book**, or open an approved edition and choose **Propose correction**. An ISBN lookup can fill in draft metadata. Check the title, authors, format and cover against the edition. [Catalog title standard](#catalog-title-standard)
-2. Provide a publisher or license-holder reference showing the publication is eligible. Use the publisher or issue identifier for publications without an ISBN.
+2. Link to the publisher’s or license holder’s page for the edition. A source note is optional. For example, if the page lists several editions, you can point reviewers to the one you own. Use the publisher or issue identifier for publications without an ISBN.
 3. Submit the definition and follow it in **My submissions**. Three other members can approve the same revision, or an administrator can verify and publish it directly. Replacing a pending proposal starts a new review.
 4. After approval, members can add the edition to Collection or Wishlist. Approved corrections also appear in every collection using that edition. Each member keeps their own copies and reading records.
 
@@ -61,7 +61,7 @@ If sources disagree, check the edition and explain your choice in the submission
 
 ## Administration
 
-To publish a book you submitted as an administrator or owner, open the pending revision in **My submissions**. Review the edition metadata and the publisher or license-holder evidence, choose **Approve as administrator**, confirm both checks and record a reason. The edition is available immediately to add to Collection or Wishlist. The same action works for corrections. Revision history identifies administrator approvals, and the administration audit records who made the decision and why.
+To publish a book you submitted as an administrator or owner, open the pending revision in **My submissions**. Review the edition metadata and the publisher or license-holder reference, choose **Approve as administrator**, and confirm both checks. You can leave the approval note blank. The edition is available immediately to add to Collection or Wishlist. The same action works for corrections. Revision history identifies administrator approvals, and the administration audit records who approved each revision, when, and any note they added.
 
 In **Administration → Book definitions**, open an approved edition and choose **Propose correction**. Administrators can also withdraw or restore an edition with a recorded reason. A withdrawn definition becomes unavailable for new additions. Existing owners retain their personal records.
 
@@ -100,4 +100,4 @@ If a paperback has a store UPC on the back, check inside its front cover for the
 
 Approved edition matches go directly to Collection or Wishlist. Under **Your spreadsheet imports**, **Needs validation** means the edition must be identified. **Awaiting approval** means a definition is under review. The copy appears in your account on all devices when its edition is approved or an administrator matches it to an existing approved edition.
 
-On **Review submissions → Spreadsheet validation**, members can check the supplied book information, prepare a definition, and provide a publisher or license-holder link explaining its eligibility. A new definition can be published through community or administrator approval. An administrator can also match an approved edition or decline an entry with a reason. The uploader sees that reason beside **Declined** in their import history. Reviewers see bibliographic details. Personal notes and shelf choices stay private.
+On **Review submissions → Spreadsheet validation**, members can check the supplied book information, prepare a definition, and link to the publisher’s or license holder’s page for that edition. A new definition can be published through community or administrator approval. An administrator can also match an approved edition or decline an entry with a reason. The uploader sees that reason beside **Declined** in their import history. Reviewers see bibliographic details. Personal notes and shelf choices stay private.

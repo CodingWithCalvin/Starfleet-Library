@@ -88,6 +88,9 @@ try
         Format = BookFormat.Paperback, Series = TrekSeries.NextGeneration, PageCount = 300, CoverAssetId = coverId,
         OfficialSourceUrl = "https://www.simonandschuster.com/books/test-reference", EligibilityNotes = "Fixture: official Star Trek publication evidence." };
     Assert(metadata.ValidationError is null, metadata.ValidationError ?? "");
+    Assert((metadata with { OfficialSourceUrl = "http://example.org/edition" }).ValidationError is not null,
+        "A note substituted for a valid HTTPS source");
+    Assert((metadata with { EligibilityNotes = new string('a', 4001) }).ValidationError is not null, "Oversized source notes were accepted");
     var proposal = await Submit(clients[0], metadata);
     await Status(await CoverChecks.Image(clients[1], coverId), HttpStatusCode.OK);
     await Status(await CoverChecks.Image(anonymous, coverId), HttpStatusCode.NotFound);
@@ -124,12 +127,16 @@ try
     Assert(sibling.Id != saved.Id, "Duplicate physical copies were merged");
     Pass("personal collections are isolated and duplicate physical copies stay separate");
     var changed = metadata with { Title = "The Genesis Wave: Book One", PageCount = 90 };
-    var update = await Submit(clients[0], changed, editionId, 1);
+    var correction = JsonSerializer.SerializeToNode(new CatalogEndpoints.Submission(changed, editionId, 1, null, null), CatalogService.Json)!;
+    correction["metadata"]!.AsObject().Remove("eligibilityNotes");
+    var update = await Json(await clients[0].PostAsJsonAsync("/api/proposals", correction));
     var stale = await Submit(clients[1], metadata with { Title = "Stale title" }, editionId, 1);
     foreach (var client in clients.Skip(1).Take(3)) await Status(await Review(client, update.GetProperty("id").GetGuid()), HttpStatusCode.OK);
     await Status(await Review(clients[2], stale.GetProperty("id").GetGuid()), HttpStatusCode.Conflict);
     var updated = await Json(await clients[0].GetAsync("/api/collection"));
     Assert(updated.GetProperty("editions")[0].GetProperty("metadata").GetProperty("title").GetString() == changed.Title, "Approved metadata did not flow to copies");
+    Assert(updated.GetProperty("editions")[0].GetProperty("metadata").GetProperty("eligibilityNotes").GetString() == metadata.EligibilityNotes,
+        "Correcting an unrelated field removed the existing source note");
     foreach (var (client, route, list) in new[] { (anonymous, "/api/catalog", "editions"), (clients[4], "/api/admin/definitions", "items") })
     {
         foreach (var query in new[] { "GENESIS WAVE — BOOK ONE", "Genesis.Wave,BookOne", "génesiswavebookone", "0-671-04723-X" })
@@ -146,12 +153,15 @@ try
     Assert(updated.GetProperty("copies")[0].GetProperty("notes").GetString() == copy.Notes && updated.GetProperty("copies").GetArrayLength() == 2, "Curation changed personal data or copy count");
     await Status(await clients[0].PostAsJsonAsync("/api/collection", saved with { Notes = "Updated personal note" }), HttpStatusCode.OK);
     Pass("approved metadata flows to collections without rewriting notes, progress or duplicate counts");
-    var pending = await Submit(clients[0], changed with { Title = "First draft" }, editionId, 2);
+    var pending = await Submit(clients[0], changed with { Title = "First draft", EligibilityNotes = "   " }, editionId, 2);
     await Status(await Review(clients[1], pending.GetProperty("id").GetGuid()), HttpStatusCode.OK);
-    var replacement = await Submit(clients[0], changed with { Title = "Replacement draft" }, editionId, 2, pending.GetProperty("id").GetGuid());
+    var replacement = await Submit(clients[0], changed with { Title = "Replacement draft", EligibilityNotes = null }, editionId, 2, pending.GetProperty("id").GetGuid());
     await Status(await Review(clients[2], pending.GetProperty("id").GetGuid()), HttpStatusCode.Conflict);
     var queue = await Json(await clients[0].GetAsync("/api/proposals?mine=true"));
-    Assert(queue.EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == replacement.GetProperty("id").GetGuid()).GetProperty("approvals").GetInt32() == 0, "Replacement inherited votes");
+    var replacedDraft = queue.EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == replacement.GetProperty("id").GetGuid());
+    Assert(replacedDraft.GetProperty("approvals").GetInt32() == 0, "Replacement inherited votes");
+    Assert(replacedDraft.GetProperty("metadata").GetProperty("eligibilityNotes").GetString() == "",
+        "Replacing a pending draft restored its explicitly cleared source note");
     await Status(await clients[0].PostAsJsonAsync("/api/proposals", new CatalogEndpoints.Submission(changed with { Format = BookFormat.Ebook }, editionId, 2, null, null)), HttpStatusCode.BadRequest);
     Pass("replacements start with zero votes; curation cannot convert print editions into ebooks");
     await Status(await clients[0].PostAsync("/api/bootstrap", null), HttpStatusCode.Forbidden);
@@ -161,9 +171,10 @@ try
     var seedUpload = await Json(await clients[1].PostAsync("/api/spreadsheet-imports/", new ByteArrayContent(queuedSeed)));
     Assert(seedUpload.GetProperty("queued").GetInt32() == 1, "Unknown spreadsheet entry did not wait for validation");
     var sharedWork = (await Json(await anonymous.GetAsync($"/api/catalog/{editionId}"))).GetProperty("workId").GetGuid();
-    var seed = await Submit(clients[4], metadata with { Isbn = "", Format = BookFormat.Ebook, PublisherIdentifier = "Initial licensed publication 1" }, workId: sharedWork);
+    var seed = await Submit(clients[4], metadata with { Isbn = "", Format = BookFormat.Ebook, PublisherIdentifier = "Initial licensed publication 1", EligibilityNotes = null }, workId: sharedWork);
     var seedId = seed.GetProperty("id").GetGuid();
     var linkedProposal = await Json(await clients[1].GetAsync($"/api/proposals/{seedId}"));
+    Assert(linkedProposal.GetProperty("metadata").GetProperty("eligibilityNotes").GetString() == "", "Source-only submission did not produce an empty note");
     Assert(linkedProposal.GetProperty("workId").GetGuid() == sharedWork && linkedProposal.GetProperty("relatedEditions")[0].GetProperty("id").GetGuid() == editionId, "Reviewers could not inspect the edition grouping");
     await Status(await clients[4].PostAsJsonAsync("/api/proposals", new CatalogEndpoints.Submission(metadata with { Isbn = "", PublisherIdentifier = "Comic fixture", Kind = BookKind.Comic, PublicationType = PublicationType.Comic }, null, 0, sharedWork, null)), HttpStatusCode.BadRequest);
     var approval = new CatalogEndpoints.BootstrapApproval("Verified the official publisher reference for the initial catalog.");

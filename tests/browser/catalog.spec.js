@@ -245,7 +245,6 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await dialog.getByLabel('Publisher',{exact:true}).fill('Test publisher');
   await dialog.getByLabel('Publisher / issue identifier').fill('BROWSER-TEST-ISSUE');
   await dialog.getByLabel('Publisher or license-holder page').fill('https://publisher.example/browser-fixture');
-  await dialog.getByLabel('How does the source establish eligibility?').fill('Synthetic evidence for this local browser fixture.');
   await dialog.getByRole('button',{name:'Submit for review'}).click();
   await expect(dialog).not.toBeVisible();
   await expect(page.getByRole('button',{name:/Browser spreadsheet candidate/})).toContainText('0 / 3 community approvals');
@@ -324,7 +323,7 @@ test('publisher fallback fills a new edition and preserves manual edits across I
   await expect(format.locator('option:checked')).toHaveText('Hardcover');
   await expect(source).toHaveValue(publisherPage);
   await expect(edit).toHaveValue('First printing');
-  await expect(form.getByLabel('How does the source establish eligibility?')).toHaveValue('');
+  await expect(form.getByLabel('Source note (optional)')).toHaveValue('');
 
   await input.fill(otherIsbn);
   await lookup.click();

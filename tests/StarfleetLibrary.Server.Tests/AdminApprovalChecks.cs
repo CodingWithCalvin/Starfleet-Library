@@ -33,7 +33,6 @@ internal static class AdminApprovalChecks
         await Expect(Approve(guest, id), HttpStatusCode.Unauthorized);
         await Expect(Approve(reader, id), HttpStatusCode.Forbidden);
         await Expect(Approve(admin, Guid.NewGuid()), HttpStatusCode.NotFound);
-        await Expect(Approve(admin, id, " "), HttpStatusCode.BadRequest);
         await Expect(Approve(admin, id, new string('a', 2001)), HttpStatusCode.BadRequest);
         await Expect(Approve(admin, id, license: false), HttpStatusCode.BadRequest);
         await Expect(Approve(admin, id, metadata: false), HttpStatusCode.BadRequest);
@@ -48,7 +47,7 @@ internal static class AdminApprovalChecks
         await Expect(guest.GetAsync(publicUrl), HttpStatusCode.NotFound);
         await Expect(Approve(admin, id, " " + reason + " "), HttpStatusCode.NoContent);
         await Expect(Approve(admin, id), HttpStatusCode.Conflict);
-        await CheckDecision(id, members[4].Id, members[4].Id);
+        await CheckDecision(id, members[4].Id, members[4].Id, reason);
         var published = await Json(guest.GetAsync(publicUrl));
         Check(published.GetProperty("version").GetInt32() == 1 && published.GetProperty("metadata").GetProperty("title").GetString() == edition.Title,
             "An administrator's own submission did not publish exactly once.");
@@ -61,14 +60,17 @@ internal static class AdminApprovalChecks
         var correction = request with { EditionId = editionId, BaseVersion = 1, Metadata = edition with { Title = edition.Title + " revised" } };
         var winning = (await Json(reader.PostAsJsonAsync("/api/proposals", correction))).GetProperty("id").GetGuid();
         var stale = (await Json(owner.PostAsJsonAsync("/api/proposals", correction))).GetProperty("id").GetGuid();
+        var reviewUrl = $"/api/proposals/{stale}/review";
+        await Expect(reader.PostAsJsonAsync(reviewUrl, new { approve = false, confirmsLicense = false, confirmsMetadata = false }), HttpStatusCode.BadRequest);
+        await Expect(reader.PostAsJsonAsync(reviewUrl, new { approve = true, confirmsLicense = true, confirmsMetadata = true }), HttpStatusCode.OK);
         Task<HttpResponseMessage> Availability(bool withdrawn) =>
             owner.PostAsJsonAsync($"/api/admin/definitions/{editionId}/availability", new { withdrawn, reason = "Fixture availability change" });
         await Expect(Availability(true), HttpStatusCode.NoContent);
         await Expect(Approve(owner, winning), HttpStatusCode.Conflict);
         await Expect(Availability(false), HttpStatusCode.NoContent);
-        await Expect(Approve(owner, winning), HttpStatusCode.NoContent);
+        await Expect(owner.PostAsJsonAsync($"/api/admin/proposals/{winning}/approve", new { confirmsLicense = true, confirmsMetadata = true }), HttpStatusCode.NoContent);
         await Expect(Approve(owner, stale), HttpStatusCode.Conflict);
-        await CheckDecision(winning, members[5].Id, members[3].Id);
+        await CheckDecision(winning, members[5].Id, members[3].Id, "");
         var history = await Json(guest.GetAsync(publicUrl + "/history"));
         Check(history.GetArrayLength() == 2 && history.EnumerateArray().All(h => h.GetProperty("approvalSource").GetString() == "administrator" && !h.GetProperty("initialImport").GetBoolean())
             && !history.GetRawText().Contains(reason), "Public history misattributed an administrator decision or published its private reason.");
@@ -77,7 +79,7 @@ internal static class AdminApprovalChecks
         Check(updated.GetProperty("metadata").GetProperty("title").GetString() == correction.Metadata.Title && updated.GetProperty("version").GetInt32() == 2,
             "An approved correction did not reach an existing copy or a stale proposal published over it.");
 
-        async Task CheckDecision(Guid proposal, Guid actor, Guid author)
+        async Task CheckDecision(Guid proposal, Guid actor, Guid author, string expectedReason)
         {
             var details = await Json(reader.GetAsync($"/api/proposals/{proposal}"));
             Check(details.GetProperty("approvalSource").GetString() == "administrator" && details.GetProperty("submitterId").GetGuid() == author &&
@@ -85,7 +87,7 @@ internal static class AdminApprovalChecks
             var audit = await db.Audit.Where(e => e.SubjectId == proposal).ToListAsync();
             var decision = audit.Single(e => e.Action == "proposal.admin-approved");
             var publication = audit.Single(e => e.Action == "definition.published");
-            Check(decision.ActorId == actor && decision.Reason == reason && publication.ActorId == actor && !publication.Reason.Contains("3 independent"),
+            Check(decision.ActorId == actor && decision.Reason == expectedReason && publication.ActorId == actor && !publication.Reason.Contains("3 independent"),
                 "The audit failed to record the actual approving member and moderation reason.");
         }
     }
