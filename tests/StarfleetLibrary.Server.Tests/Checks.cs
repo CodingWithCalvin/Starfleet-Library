@@ -129,6 +129,19 @@ try
     await Status(await Review(clients[2], stale.GetProperty("id").GetGuid()), HttpStatusCode.Conflict);
     var updated = await Json(await clients[0].GetAsync("/api/collection"));
     Assert(updated.GetProperty("editions")[0].GetProperty("metadata").GetProperty("title").GetString() == changed.Title, "Approved metadata did not flow to copies");
+    foreach (var (client, route, list) in new[] { (anonymous, "/api/catalog", "editions"), (clients[4], "/api/admin/definitions", "items") })
+    {
+        foreach (var query in new[] { "GENESIS WAVE — BOOK ONE", "Genesis.Wave,BookOne", "génesiswavebookone", "0-671-04723-X" })
+        {
+            var found = await Json(await client.GetAsync($"{route}?q={Uri.EscapeDataString(query)}"));
+            Assert(found.GetProperty("total").GetInt32() == 1 && found.GetProperty(list)[0].GetProperty("id").GetGuid() == editionId, $"Search missed {query} in {route}");
+        }
+        var symbols = await Json(await client.GetAsync($"{route}?q={Uri.EscapeDataString("—.,/")}"));
+        Assert(symbols.GetProperty("total").GetInt32() == 0, $"Punctuation alone listed books in {route}");
+        var nextPage = await Json(await client.GetAsync($"{route}?q=genesis-wave&skip=1"));
+        Assert(nextPage.GetProperty("total").GetInt32() == 1 && nextPage.GetProperty(list).GetArrayLength() == 0, $"Search pagination was inconsistent in {route}");
+    }
+    Pass("catalog and administration searches ignore punctuation, accents and case and accept equivalent ISBNs");
     Assert(updated.GetProperty("copies")[0].GetProperty("notes").GetString() == copy.Notes && updated.GetProperty("copies").GetArrayLength() == 2, "Curation changed personal data or copy count");
     await Status(await clients[0].PostAsJsonAsync("/api/collection", saved with { Notes = "Updated personal note" }), HttpStatusCode.OK);
     Pass("approved metadata flows to collections without rewriting notes, progress or duplicate counts");

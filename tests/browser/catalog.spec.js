@@ -18,6 +18,24 @@ test('public catalog exposes approved definitions and preserves filters after de
   expect(errors).toEqual([]);
 });
 
+test('alternate title separators find the same book on both shelves, in the catalog and in the buying guide', async ({page, context, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  for (const view of ['collection', 'wishlist', 'catalog', 'guide']) {
+    await page.goto('/?view=' + view);
+    const search = page.getByRole('searchbox');
+    const books = view === 'guide' ? page.locator('.guide-item h3') : page.locator('tbody [data-edition]');
+    if (view !== 'guide') await page.getByRole('combobox', {name:'Layout', exact:true}).selectOption('table');
+    for (const query of ['genesis wave book one', 'Genesis Wave — Book One']) {
+      await search.fill(query);
+      await expect(books).toHaveCount(view === 'catalog' ? 2 : 1);
+      await expect(books.first()).toContainText('The Genesis Wave');
+    }
+    await search.fill('Genesis Wave — Book Twenty');
+    await expect(books).toHaveCount(0);
+  }
+});
+
 test('owner reviews underlying catalog data and adds approved copies without exposing administration publicly',async({page,context})=>{
   const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
   await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
@@ -60,6 +78,12 @@ test('administrators can propose a correction from a filtered definition list or
   const title=await details.innerText();
   const isbn=await row.getByRole('cell').nth(1).innerText();
   const search=page.getByRole('searchbox',{name:'Search all definitions'});
+  await search.fill('Genesis Wave — Book Twenty');
+  await page.locator('#admin-search').getByRole('button',{name:'Search'}).click();
+  await expect(details).toHaveCount(0);
+  await search.fill('Genesis Wave — Book One');
+  await page.locator('#admin-search').getByRole('button',{name:'Search'}).click();
+  await expect(details).toBeVisible();
   await search.fill(isbn);
   await page.locator('#admin-search').getByRole('button',{name:'Search'}).click();
   await expect(list.getByRole('row')).toHaveCount(2);
@@ -162,6 +186,9 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await expect(page.locator('#notice')).toContainText('0 added · 0 queued · 3 already imported');
   await page.getByRole('button',{name:'Review submissions',exact:true}).click();
   await page.getByRole('button',{name:/Browser spreadsheet candidate/}).click();
+  await page.getByLabel('Search by title or ISBN').fill('Genesis Wave — Book One');
+  await page.locator('#approved-match-search').getByRole('button',{name:'Search'}).click();
+  await expect(page.getByRole('dialog').locator('[data-match-candidate]')).toHaveCount(2);
   await page.getByRole('button',{name:'Prepare a definition'}).click();
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByLabel('Title',{exact:true})).toHaveValue('Browser spreadsheet candidate');
@@ -221,7 +248,7 @@ test('new edition drafts can link formats to an approved work',async({page,conte
   await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
   await page.locator('#submit-book').click();
-  await page.getByLabel("Find the book's title").fill('Genesis');
+  await page.getByLabel("Find the book's title").fill('Genesis Wave — Book One');
   await page.getByRole('button',{name:'Find matching books'}).click();
   const works=page.getByRole('combobox',{name:'Work / story'});
   await expect(works.locator('option')).toHaveCount(2);

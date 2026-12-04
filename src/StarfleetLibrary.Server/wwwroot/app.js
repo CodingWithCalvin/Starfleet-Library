@@ -1,4 +1,4 @@
-import {compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
+import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
 import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
@@ -357,10 +357,10 @@ function renderGuide() {
   const series = f.series === '' ? null : Number(f.series);
   const format = f.format === '' ? null : Number(f.format);
   const report = buyingGuide(entries(), state.novels, state.arcs, series, format, f.first, f.last, f.physical, true, f.arc);
-  const search = f.search.trim().toLowerCase();
+  const matches = bookSearch(f.search);
   const rows = report.items.filter(item =>
     (f.kind === '' || item.kind === Number(f.kind)) &&
-    [item.title, item.isbn, ...item.reasons, ...item.formats].join(' ').toLowerCase().includes(search));
+    (matches(item.title) || matches(item.isbn) || item.reasons.some(matches) || item.formats.some(matches)));
 
   $('#first').disabled = $('#last').disabled = series === null;
   const run = series === null ? 'numbered series you’ve started' : `${seriesCodes[series]} #${f.first}–${f.last}`;
@@ -440,7 +440,7 @@ async function addCopy(id,ownership) {
 const catalogTitleStandard = `<details class="catalog-title-standard">
   <summary>Catalog title standard</summary>
   <ul>
-    <li>Follow the title page or cover for wording, punctuation and distinctive subtitles. Use the same title across formats when the published titles agree.</li>
+    <li>Follow the title page or cover for wording. Use a colon and one space before a subtitle, as in <cite>Star Trek VI: The Undiscovered Country</cite>. Use a comma before a numbered volume label. Keep punctuation within the title, as in <cite>Q-in-Law</cite>. Book search ignores punctuation.</li>
     <li>Enter <cite>A Time to Die</cite> as the title. Choose <strong>The Next Generation</strong> for Series, <strong>A Time to...</strong> for Story / arc collection, and <strong>2</strong> for Part number. Use Series number for the numbered publishing line.</li>
     <li>Keep identifiers readers need to tell publications apart, such as <cite>The Genesis Wave, Book One</cite>, a comic issue number, or the title of an omnibus. Keep “Star Trek” when it belongs to the publication’s own title.</li>
     <li>Put binding and release details in Format and Edition description.</li>

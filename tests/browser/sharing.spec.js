@@ -46,6 +46,10 @@ test('friends share owned books by consent and a member can revoke a public coll
     const url = await publicLink.inputValue();
     await visitor.goto(url);
     await expect(visitor.getByRole('heading', {name:'Member 6’s collection', exact:true})).toBeVisible();
+    const search = visitor.getByRole('searchbox');
+    await search.fill('Genesis Wave — Book Twenty');
+    await expect(visitor.locator('.cover-tile')).toHaveCount(0);
+    await search.fill('Genesis Wave — Book One');
     await expect(visitor.locator('.cover-tile')).toHaveCount(1);
     await expect(visitor.getByRole('dialog')).not.toBeVisible();
     await expect(visitor.locator('.cover-tile')).toContainText('Paperback ×2');

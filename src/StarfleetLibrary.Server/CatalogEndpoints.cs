@@ -17,15 +17,13 @@ public static class CatalogEndpoints
             try { return Results.Ok(await lookup.FindAsync(isbn, context.RequestAborted)); }
             catch (InvalidOperationException error) { return Results.NotFound(new { error = error.Message }); }
         }).RequireAuthorization().RequireRateLimiting("write");
-        app.MapGet("/api/catalog", async (string? q, int? skip, LibraryDatabase db) =>
+        app.MapGet("/api/catalog", async (string? q, int? skip, LibraryDatabase db, CancellationToken ct) =>
         {
             var query = db.Definitions.AsNoTracking().Where(x => x.Version > 0 && !x.Withdrawn);
             var text = q?.Trim() ?? "";
             if (text.Length > 200) return Results.BadRequest(new { error = "Search is too long." });
-            var isbn = IsbnUtility.Canonical(text);
-            if (text.Length > 0) query = query.Where(x => x.Title.Contains(text) || x.Isbn13 == isbn && isbn != null);
-            var total = await query.CountAsync();
-            var rows = await query.OrderBy(x => x.Title).ThenBy(x => x.Id).Skip(Math.Max(0, skip ?? 0)).Take(100).ToArrayAsync();
+            var (total, page) = await CatalogSearch.PageAsync(query, text, skip, ct);
+            var rows = await page.ToArrayAsync(ct);
             return Results.Ok(new { total, editions = rows.Select(Edition) });
         });
         app.MapGet("/api/catalog/{id:guid}", async (Guid id, LibraryDatabase db) =>

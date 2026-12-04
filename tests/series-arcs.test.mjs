@@ -51,6 +51,21 @@ test('collection and wishlist combine main series, arc, format and text search',
   assert.equal(filterBooks(books,{...filters,search:'Section 31'},arcs).length,3);
   assert.equal(filterBooks(books,filters,arcs).length,4);
 });
+test('book searches ignore punctuation and spacing within each searchable field', () => {
+  const books = [
+    entry('Q-Space: Captain’s Prerogative', {authors:'René D. Lewis', isbn:'9780671758837'}),
+    entry('Star', {authors:'Fleet'}),
+  ];
+  const titles = search => filterBooks(books, {...filters, search}, arcs).map(row => row.book.title);
+  const target = [books[0].book.title];
+  for (const query of ['QSpace', 'Q Space', 'Q—Space', 'space, captains', "Captain's Prerogative",
+    'rene d lewis', '978-0-671-75883-7']) {
+    assert.deepEqual(titles(query), target, query);
+  }
+  assert.deepEqual(titles('  '), books.map(row => row.book.title));
+  assert.deepEqual(titles('—:!?'), []);
+  assert.deepEqual(titles('Star Fleet'), []);
+});
 test('explicitly selected arcs show unstarted gaps and intersect the main series and print format', () => {
   assert.equal(guide([],null,'section-31').items.length,6);
   assert.deepEqual(guide([],1,'section-31').items.map(i=>i.title),['Control','Rogue']);

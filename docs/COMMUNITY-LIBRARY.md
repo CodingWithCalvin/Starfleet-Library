@@ -35,7 +35,9 @@ Editions of the same story can share a work identifier. This groups formats toge
 
 ### Catalog title standard
 
-Use the published title a reader would recognize on the shelf. Apply this standard to every series. Check the edition’s title page or comic publication credits, then its cover and the publisher’s listing for that ISBN or issue. Retailer and ISBN lookup headings often include series labels for discovery. Copy the words that name the publication, including a genuine subtitle. Shared wording can belong to the title itself, as it does in *A Time to Die*, *A Time to Heal* and *A Time to Love*. Keep leading articles, punctuation, and intentional styling such as *Q&A* and *Q-in-Law*. Use normal capitalization for cover lettering printed in all capitals.
+Use the published title a reader would recognize on the shelf. Apply this standard to every series. Check the edition’s title page or comic publication credits, then its cover and the publisher’s listing for that ISBN or issue. Retailer and ISBN lookup headings often include series labels for discovery. Copy the words that name the publication, including a genuine subtitle. Shared wording can belong to the title itself, as it does in *A Time to Die*, *A Time to Heal* and *A Time to Love*. Keep leading articles and use normal capitalization for cover lettering printed in all capitals.
+
+Use a colon followed by one space between a title and its subtitle, even when the source uses a dash, comma or line break for that purpose. Enter *Star Trek VI: The Undiscovered Country* and *Star Trek: Picard: Countdown*. A numbered volume label takes a comma, as in *The Genesis Wave, Book One*. Keep punctuation that belongs to the words or sentence, as in *Q-in-Law*, *Q&A* and *I, The Constable*. Book search ignores punctuation. For example, `Q Space` and `QSpace` both find *Q-Space*, and `Star Trek VI - The Undiscovered Country` finds the title with a colon.
 
 | Publication | How to enter it |
 | --- | --- |

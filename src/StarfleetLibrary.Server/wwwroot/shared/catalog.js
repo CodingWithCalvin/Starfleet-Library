@@ -30,20 +30,24 @@ export function numberedReport(entries, series, format, first, last, physicalOnl
 export const catalogLabel = book => [book.kind === 1 ? 'COMIC' : '', seriesCodes[mainSeries(book)] ?? 'OTHER'].filter(Boolean).join(' · ');
 const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
 export const compareLabels = collator.compare;
-const normalize = value => String(value ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+const searchKey = value => String(value ?? '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export function bookSearch(query) {
+  const text = String(query ?? '').trim();
+  if (!text) return () => true;
+  const key = searchKey(text);
+  return value => key.length > 0 && searchKey(value).includes(key);
+}
 export {groupCovers, sameCoverGroup, sameCoverTitle} from './cover-groups.js';
 export function filterBooks(entries, filters, arcs = []) {
-  const query = normalize(filters.search).trim();
-  const isbn = query.replace(/[^0-9x]/g, '');
-  const isbnQuery = /^[0-9x\s-]+$/.test(query) && isbn.length > 0;
+  const matches = bookSearch(filters.search);
   const results = entries.filter(({book}) => book && book.ownership === filters.ownership &&
     (filters.series === '' || mainSeries(book) === Number(filters.series)) &&
     (!filters.arc || inArc(arcs, book, filters.arc)) &&
     (filters.format === '' || book.format === Number(filters.format)) &&
     (filters.kind === '' || (book.kind ?? 0) === Number(filters.kind)) &&
     (filters.reading === '' || book.readingStatus === Number(filters.reading)) &&
-    (!query || normalize([book.title, book.authors, book.isbn, book.bookNumber, seriesNames[mainSeries(book)], catalogLabel(book), arcLabel(arcs, book)].join(' ')).includes(query) ||
-      (isbnQuery && normalize(book.isbn).replace(/[^0-9x]/g, '').includes(isbn))));
+    (matches(book.title) || matches(book.authors) || matches(book.isbn) || matches(book.bookNumber) ||
+      matches(seriesNames[mainSeries(book)]) || matches(catalogLabel(book)) || matches(arcLabel(arcs, book))));
   return results.sort((a, b) => {
     let order = 0;
     if (filters.sort === 'newest') order = (Date.parse(b.book.addedAt) || 0) - (Date.parse(a.book.addedAt) || 0);
