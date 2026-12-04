@@ -8,13 +8,18 @@ test('an administrator publishes their submission, adds it, and approves a corre
   await reader.context().addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   const dialog = page.getByRole('dialog');
   const title = 'Zenith browser approval ' + browserName;
+  const note = 'This edition is listed under the publisher’s reference guides.';
   let copy;
   const uploadedPictures = [];
-  async function publish(reason) {
+  async function publish(note = '') {
     await dialog.getByRole('button', {name:'Approve as administrator', exact:true}).click();
     await dialog.getByRole('checkbox', {name:/officially licensed Star Trek/i}).check();
-    await dialog.getByRole('checkbox', {name:/edition, ISBN, format, artwork and metadata/i}).check();
-    await dialog.getByLabel('Reason', {exact:true}).fill(reason);
+    const metadataCheck = dialog.getByRole('checkbox', {name:/edition, ISBN, format, artwork and metadata/i});
+    await expect(metadataCheck).toHaveJSProperty('required', true);
+    await metadataCheck.check();
+    const approvalNote = dialog.getByLabel('Approval note (optional)');
+    await expect(approvalNote).toHaveJSProperty('required', false);
+    if (note) await approvalNote.fill(note);
     await dialog.getByRole('button', {name:'Publish revision', exact:true}).click();
     await expect(dialog).toContainText('Approved by administrator');
   }
@@ -26,8 +31,10 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await dialog.getByLabel('Authors', {exact:true}).fill('Trek Fixture Editor');
     await dialog.getByLabel('Publisher', {exact:true}).fill('Pocket Books');
     await dialog.getByLabel('Publisher / issue identifier').fill('LOCAL-APPROVAL-' + browserName);
-    await dialog.getByLabel('Publisher or license-holder page').fill('https://www.simonandschuster.com/books/fixture');
-    await dialog.getByLabel('How does the source establish eligibility?').fill('The local fixture identifies an official Star Trek edition.');
+    const publisherLink = dialog.getByLabel('Publisher or license-holder page');
+    await expect(publisherLink).toHaveJSProperty('required', true);
+    await publisherLink.fill('https://www.simonandschuster.com/books/fixture');
+    await expect(dialog.getByLabel('Source note (optional)')).toBeHidden();
     const [submission] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/proposals') && r.request().method() === 'POST'),
       dialog.getByRole('button', {name:'Submit for review'}).click()
@@ -61,7 +68,7 @@ test('an administrator publishes their submission, adds it, and approves a corre
     const ownReview = review.locator('.review-comment').filter({hasText:'Checked the edition.'});
     await expect.poll(() => ownReview.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
 
-    await publish('Checked the publisher and metadata for the submitted edition.');
+    await publish();
     const privateReviewer = dialog.locator('.review-comment').filter({hasText:'Checked the edition.'});
     await expect(privateReviewer).toBeVisible();
     await expect(privateReviewer.locator('img')).toHaveCount(0);
@@ -78,6 +85,8 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await row.getByRole('button', {name:'Propose correction'}).click();
     const corrected = title + ' revised';
     await dialog.getByLabel('Title', {exact:true}).fill(corrected);
+    await dialog.getByText('Source note (optional)', {exact:true}).click();
+    await dialog.getByRole('textbox', {name:'Source note (optional)'}).fill(note);
     await dialog.getByRole('button', {name:'Submit for review'}).click();
     await expect(dialog).toBeHidden();
     await row.getByRole('button', {name:'Review pending revision'}).click();
@@ -88,8 +97,10 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await page.locator('.cover-tile').click();
     await expect(dialog.getByRole('heading', {name:corrected, exact:true})).toBeVisible();
     await expect(dialog.getByRole('heading', {name:'Your copies'})).toBeVisible();
+    await expect(dialog.getByText(note, {exact:true})).toBeVisible();
     await dialog.getByRole('button', {name:'Revision history'}).click();
     await expect(dialog.getByText(/Approved by administrator/i)).toHaveCount(2);
+    await expect(dialog.getByText(note, {exact:true})).toBeVisible();
     const contributorPhotos = dialog.locator('.revision summary img');
     await expect(contributorPhotos).toHaveCount(2);
     await expect.poll(() => contributorPhotos.evaluateAll(images => images.every(i => i.naturalWidth > 0))).toBe(true);
