@@ -22,6 +22,8 @@ On the website, choose **Import collection** and download the Excel template. En
 
 Edition definitions cover officially licensed Star Trek publications, including novels, comics, guides and reference books. Any member can propose a definition or a correction with a publisher or license-holder reference. Three independent member approvals publish a revision. An administrator or owner can also verify and publish it directly, including their own submission. Approved metadata and artwork are shared across collections. Wishlists, ratings, reading progress and notes stay private. [Accounts and catalog review](docs/COMMUNITY-LIBRARY.md)
 
+When naming a book, use its published title and record the franchise, story arc and reading order in their own fields. The naming guide includes examples for novels, comics, omnibuses and reference works. [Catalog title standard](docs/COMMUNITY-LIBRARY.md#catalog-title-standard)
+
 ## Run or host your own copy
 
 Fork the repository and use .NET 10. The account website and API are in `src/StarfleetLibrary.Server`. For local development they use SQLite. Production uses Azure App Service, SQL, Blob Storage, Key Vault and Communication Services for account email. The deployment guide covers configuring your own subscription, domain, email sender and initial owner. [Azure deployment and local development](infra/azure/README.md)

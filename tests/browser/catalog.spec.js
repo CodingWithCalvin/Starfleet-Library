@@ -40,6 +40,7 @@ test('owner reviews underlying catalog data and adds approved copies without exp
   await expect(page.locator('.cover-tile')).toHaveCount(1);
   await page.getByRole('button',{name:'Review submissions',exact:true}).click();
   await page.locator(`[data-proposal="${fixture.proposalId}"]`).click();
+  await expect(page.getByRole('dialog').getByText('Catalog title standard', {exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Approve this revision'})).toBeVisible();
   await page.getByRole('button',{name:'Approve this revision'}).click();
   await expect(page.getByRole('alert')).toContainText('Verify the official Star Trek');
@@ -65,6 +66,7 @@ test('administrators can propose a correction from a filtered definition list or
   await row.getByRole('button',{name:'Propose correction'}).click();
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByLabel('Title',{exact:true})).toHaveValue(title);
+  await expect(dialog.getByLabel('Title',{exact:true})).toHaveAccessibleDescription(/distinctive title/i);
   await expect(dialog.getByLabel('ISBN',{exact:true})).toHaveValue(/\S/);
   await expect(dialog.getByRole('combobox',{name:'Format',exact:true})).toBeDisabled();
   await dialog.getByRole('button',{name:'Back to definition'}).click();
@@ -163,6 +165,8 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await page.getByRole('button',{name:'Prepare a definition'}).click();
   const dialog=page.getByRole('dialog');
   await expect(dialog.getByLabel('Title',{exact:true})).toHaveValue('Browser spreadsheet candidate');
+  await expect(dialog.getByLabel('Title',{exact:true})).not.toBeEditable();
+  await expect(dialog.getByLabel('Title',{exact:true})).toHaveAccessibleDescription(/after approval/i);
   await expect(dialog.getByRole('combobox',{name:'Format',exact:true})).toHaveValue('');
   await expect(dialog.getByRole('combobox',{name:'Publication type',exact:true})).toHaveValue('');
   await dialog.getByRole('combobox',{name:'Format',exact:true}).selectOption({label:'E-book'});
@@ -186,6 +190,30 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   const declined=page.getByRole('row').filter({hasText:'Browser off-topic candidate'});
   await expect(declined).toContainText('Declined');
   await expect(declined).toContainText('unrelated series');
+});
+
+test('ISBN lookup leaves a publisher title editable alongside the catalog naming guidance', async ({page, context, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  const isbn = '9780743499446';
+  const publisherTitle = 'Star Trek: The Next Generation: Time #2: A Time to Die';
+  await page.route('**/api/lookup/' + isbn, route => route.fulfill({json:{
+    isbn, title:publisherTitle, authors:'John Vornholt', publisher:'Pocket Books',
+    publicationYear:'2004', pageCount:0, series:1, bookNumber:''
+  }}));
+  await page.goto('/?view=catalog');
+  await page.getByRole('button', {name:'Submit a book', exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  const title = dialog.getByRole('textbox', {name:'Title', exact:true});
+  await dialog.getByLabel('ISBN', {exact:true}).fill(isbn);
+  await dialog.getByRole('button', {name:'Look up ISBN'}).click();
+  await expect(title).toHaveValue(publisherTitle);
+  await expect(title).toHaveAccessibleDescription(/distinctive title/i);
+  await dialog.getByText('Catalog title standard', {exact:true}).click();
+  await expect(dialog.getByText('A Time to Die', {exact:true})).toBeVisible();
+  await expect(dialog.getByText('The Genesis Wave, Book One', {exact:true})).toBeVisible();
+  await title.fill('A Time to Die');
+  await expect(dialog.getByLabel('ISBN', {exact:true})).toHaveValue(isbn);
 });
 
 test('new edition drafts can link formats to an approved work',async({page,context})=>{
