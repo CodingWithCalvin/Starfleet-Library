@@ -28,11 +28,11 @@ public static class SharingEndpoints
         routes.MapPut("/public", SetPublicSharing).RequireRateLimiting("write");
         routes.MapPut("/handle", SetPublicHandle).RequireRateLimiting("write");
         routes.MapGet("/relationships/{id:guid}/collection", (Guid id, HttpContext ctx, LibraryDatabase db, CancellationToken ct) =>
-            ReadCollection(FriendOwners(db, id, AccountAuthentication.UserId(ctx.User)), $"/api/sharing/relationships/{id}/collection", db, ct));
+            ReadCollection(FriendOwners(db, id, AccountAuthentication.UserId(ctx.User)), $"/api/sharing/relationships/{id}/collection", AccountAuthentication.UserId(ctx.User), db, ct));
         routes.MapGet("/relationships/{id:guid}/collection/avatar/{version:guid}", (Guid id, Guid version, HttpContext ctx, LibraryDatabase db, CancellationToken ct) =>
             ReadAvatar(FriendOwners(db, id, AccountAuthentication.UserId(ctx.User)), version, db, ct)).WithMetadata(new FirstPartyImage());
-        app.MapGet("/api/public/collections/{token}", (string token, LibraryDatabase db, CancellationToken ct) =>
-            ReadCollection(PublicOwners(db, null, token), $"/api/public/collections/{token}", db, ct));
+        app.MapGet("/api/public/collections/{token}", (string token, HttpContext ctx, LibraryDatabase db, CancellationToken ct) =>
+            ReadCollection(PublicOwners(db, null, token), $"/api/public/collections/{token}", AccountAuthentication.UserId(ctx.User), db, ct));
         app.MapGet("/api/public/collections/{token}/avatar/{version:guid}", (string token, Guid version, LibraryDatabase db, CancellationToken ct) =>
             ReadAvatar(PublicOwners(db, null, token), version, db, ct)).WithMetadata(new FirstPartyImage());
         app.MapGet("/api/public/collections/by-handle/{handle}", GetCollectionByHandle);
@@ -74,13 +74,14 @@ public static class SharingEndpoints
                                    join peer in db.Members on (f.FirstMemberId == member ? f.SecondMemberId : f.FirstMemberId) equals peer.Id
                                    where !peer.Suspended
                                    orderby peer.DisplayName, f.Id
-                                   select new { f.Id, peer.DisplayName, f.Accepted, Outgoing = f.FirstRequested == (f.FirstMemberId == member) }).ToArrayAsync(ct);
+                                   select new { f.Id, PeerId = peer.Id, peer.DisplayName, f.Accepted, Outgoing = f.FirstRequested == (f.FirstMemberId == member) }).ToArrayAsync(ct);
+        var avatars = await ProfileEndpoints.VisibleAvatarUrls(db, member, relationships.Select(f => f.PeerId), ct);
         return Results.Ok(new
         {
             friendCode = string.Join("-", Enumerable.Range(0, 5).Select(i => profile.FriendCode.Substring(i * 4, 4))),
             profile.PublicToken,
             profile.PublicHandle,
-            relationships = relationships.Select(f => new { f.Id, displayName = DisplayName(f.DisplayName),
+            relationships = relationships.Select(f => new { f.Id, displayName = DisplayName(f.DisplayName), avatarUrl = avatars.GetValueOrDefault(f.PeerId),
                 status = f.Accepted ? "friends" : f.Outgoing ? "outgoing" : "incoming" })
         });
     }
@@ -238,7 +239,7 @@ public static class SharingEndpoints
 
         // A handle can be claimed by another member. Bind the displayed collection and its follow-up actions to the same link.
         var owners = PublicOwners(db, null, token).Where(m => profiles.Any(p => p.MemberId == m.Id));
-        var collection = await ReadCollection(owners, "/api/public/collections/" + token, db, ct);
+        var collection = await ReadCollection(owners, "/api/public/collections/" + token, AccountAuthentication.UserId(ctx.User), db, ct);
         if (collection is IStatusCodeHttpResult { StatusCode: StatusCodes.Status200OK })
             ctx.Response.Headers.ContentLocation = "/api/public/collections/" + token;
         return collection;
@@ -302,7 +303,7 @@ public static class SharingEndpoints
                select new OwnedEdition { Edition = d, CopyCount = c.CopyCount };
     }
 
-    private static async Task<IResult> ReadCollection(IQueryable<Member> accessibleOwner, string collectionPath, LibraryDatabase db, CancellationToken ct)
+    private static async Task<IResult> ReadCollection(IQueryable<Member> accessibleOwner, string collectionPath, Guid viewer, LibraryDatabase db, CancellationToken ct)
     {
         var ownerId = await accessibleOwner.Select(member => (Guid?)member.Id).SingleOrDefaultAsync(ct);
         if (ownerId is null) return MissingCollection();
@@ -316,11 +317,12 @@ public static class SharingEndpoints
                            select new { m.DisplayName, Bio = p != null && p.ShareBio ? p.Bio : null,
                                Location = p != null && p.ShareLocation ? p.Location : null,
                                FavoriteSeries = p != null && p.ShareFavoriteSeries ? p.FavoriteSeries : null,
-                               AvatarVersion = p != null && p.ShareAvatar ? p.AvatarVersion : null }).SingleOrDefaultAsync(ct);
+                               AvatarVersion = p != null && (m.Id == viewer || p.ShareAvatar) ? p.AvatarVersion : null }).SingleOrDefaultAsync(ct);
         if (owner is null) return MissingCollection();
+        var avatarUrl = ownerId == viewer ? ProfileEndpoints.AvatarUrl(owner.AvatarVersion)
+            : owner.AvatarVersion is Guid version ? $"{collectionPath}/avatar/{version:N}" : null;
         return Results.Ok(new { displayName = DisplayName(owner.DisplayName),
-            profile = new { owner.Bio, owner.Location, owner.FavoriteSeries,
-                avatarUrl = owner.AvatarVersion is Guid version ? $"{collectionPath}/avatar/{version:N}" : null },
+            profile = new { owner.Bio, owner.Location, owner.FavoriteSeries, avatarUrl },
             editions = editions.Select(e =>
         {
             var m = JsonSerializer.Deserialize<EditionMetadata>(e.ApprovedMetadata!, CatalogService.Json)!;

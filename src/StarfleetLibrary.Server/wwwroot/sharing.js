@@ -1,3 +1,5 @@
+import {memberIdentity} from './member-avatar.js';
+
 const handlePattern = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 const handleHelp = 'Use 3–30 letters or digits, with single hyphens between groups. Letters are saved in lowercase.';
 
@@ -129,7 +131,6 @@ export async function showFriends({api, busy, escape, message, current}) {
 
   function personRow(person) {
     const id = escape(person.id);
-    const name = escape(person.displayName);
     let actions;
     if (person.status === 'friends') {
       const href = sharedCollectionUrl('friend', person.id);
@@ -140,7 +141,7 @@ export async function showFriends({api, busy, escape, message, current}) {
       actions = `<button data-remove="${id}">Cancel request</button>`;
     }
     const status = {incoming: 'Wants to be friends', outgoing: 'Request sent'};
-    return `<li><div><strong>${name}</strong>${status[person.status] ? '<small>' + status[person.status] + '</small>' : ''}</div><div class="sharing-actions">${actions}</div></li>`;
+    return `<li><div><strong>${memberIdentity(person)}</strong>${status[person.status] ? '<small>' + status[person.status] + '</small>' : ''}</div><div class="sharing-actions">${actions}</div></li>`;
   }
 
   const link = publicToken ? new URL(publicHandle ? sharedCollectionUrl('handle', publicHandle) : sharedCollectionUrl('public', publicToken), location.origin).href : null;

@@ -22,9 +22,36 @@ public static class ProfileEndpoints
         routes.MapPost("/gravatar", UseGravatar).RequireRateLimiting("write");
         routes.MapDelete("/avatar", (HttpContext context, LibraryDatabase db, CancellationToken ct) =>
             SaveAvatar(db, AccountAuthentication.UserId(context.User), "initials", null, ct)).RequireRateLimiting("write");
+        app.MapGet("/api/member-avatars/{version:guid}", async (Guid version, HttpContext context, LibraryDatabase db, CancellationToken ct) =>
+        {
+            var jpeg = await VisibleAvatars(db, AccountAuthentication.UserId(context.User))
+                .Where(p => p.AvatarVersion == version).Select(p => p.AvatarJpeg).SingleOrDefaultAsync(ct);
+            return jpeg is null ? Results.NotFound() : Results.Bytes(jpeg, "image/jpeg");
+        }).WithMetadata(new FirstPartyImage());
     }
 
     internal static string? AvatarUrl(Guid? version) => version.HasValue ? $"{Path}/avatar?v={version:N}" : null;
+
+    // A token-only collection grants access through that link; attribution elsewhere must not reveal its picture.
+    private static IQueryable<MemberProfile> VisibleAvatars(LibraryDatabase db, Guid viewer) =>
+        from p in db.MemberProfiles.AsNoTracking()
+        join m in db.Members on p.MemberId equals m.Id
+        where !m.Suspended && p.AvatarVersion != null && (p.MemberId == viewer ||
+            p.ShareAvatar && !string.IsNullOrWhiteSpace(m.DisplayName) && !m.DisplayName.Contains("@") &&
+            (db.SharingProfiles.Any(s => s.MemberId == p.MemberId && s.PublicToken != null && s.PublicHandle != null) ||
+                db.Friendships.Any(f => f.Accepted && (f.FirstMemberId == viewer && f.SecondMemberId == p.MemberId ||
+                    f.SecondMemberId == viewer && f.FirstMemberId == p.MemberId))))
+        select p;
+
+    internal static async Task<Dictionary<Guid, string>> VisibleAvatarUrls(LibraryDatabase db, Guid viewer,
+        IEnumerable<Guid> memberIds, CancellationToken ct)
+    {
+        var ids = memberIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        return await VisibleAvatars(db, viewer).Where(p => ids.Contains(p.MemberId))
+            .Select(p => new { p.MemberId, p.AvatarVersion }).ToDictionaryAsync(p => p.MemberId,
+                p => p.MemberId == viewer ? AvatarUrl(p.AvatarVersion)! : $"/api/member-avatars/{p.AvatarVersion:N}", ct);
+    }
 
     private static async Task<IResult> ReadProfile(LibraryDatabase db, Guid id, CancellationToken ct)
     {

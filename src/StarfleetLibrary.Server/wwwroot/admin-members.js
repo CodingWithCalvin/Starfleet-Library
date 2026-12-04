@@ -1,3 +1,5 @@
+import {memberIdentity} from './member-avatar.js';
+
 export function adminSections(view, reportCount) {
   const section = (name, label) => view === name
     ? `<span aria-current="page">${label}</span>`
@@ -42,7 +44,7 @@ export async function showMembers({api, member, sections, busy, escape, modal, c
     results.innerHTML = `<div class="table-wrap"><table aria-label="Members"><thead><tr>
       <th scope="col">Member</th><th scope="col">Role</th><th scope="col">Status</th>${member.isOwner ? '<th scope="col">Access</th>' : ''}
       </tr></thead><tbody>${items.map(m => `<tr>
-      <th scope="row">${escape(m.displayName)}${member.isOwner && m.email ? `<small>${escape(m.email)}</small>` : ''}</th>
+      <th scope="row">${memberIdentity(m)}${member.isOwner && m.email ? `<small>${escape(m.email)}</small>` : ''}</th>
       <td>${m.isOwner ? 'Owner' : m.isAdmin ? 'Administrator' : 'Member'}</td><td>${m.suspended ? 'Suspended' : 'Active'}</td>
       ${member.isOwner ? `<td>${m.isOwner || m.id === member.id ? '' : `<button type="button" class="manage-member" value="${escape(m.id)}" aria-label="Manage ${escape(m.displayName)}">Manage</button>`}</td>` : ''}
       </tr>`).join('')}</tbody></table></div>
@@ -64,7 +66,7 @@ export async function showMembers({api, member, sections, busy, escape, modal, c
       <label class="check"><input name="suspended" type="checkbox" ${m.suspended ? 'checked' : ''}>Suspend account</label>
       <label>Reason for access change<textarea name="reason" maxlength="2000" required></textarea></label>
       <button type="submit" class="primary">Save access</button>
-      </form>${m.isAdmin ? '' : '<div class="member-delete"><button id="ask-delete" type="button" class="danger">Delete member…</button></div>'}`);
+      </form>${m.isAdmin ? '' : '<div class="member-delete"><button id="ask-delete" type="button" class="danger">Delete member…</button></div>'}`, m);
     const form = document.querySelector('#member-access');
     form.onsubmit = event => {
       event.preventDefault();
@@ -89,7 +91,7 @@ export async function showMembers({api, member, sections, busy, escape, modal, c
       <label>Type <strong>${escape(identity)}</strong> to confirm<input name="confirmation" autocomplete="off" autocapitalize="none" spellcheck="false" required></label>
       <label>Reason for deletion<textarea name="reason" maxlength="2000" required></textarea></label>
       <div class="actions"><button type="button" id="keep-member">Cancel</button><button type="submit" class="danger" disabled>Delete member permanently</button></div>
-      </form>`);
+      </form>`, m);
     const form = document.querySelector('#member-delete');
     const submit = form.querySelector('[type=submit]');
     const cancel = form.querySelector('#keep-member');

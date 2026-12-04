@@ -40,6 +40,13 @@ internal static class CollectionProfileChecks
         var tokenPath = "/api/public/collections/" + publicToken;
         await Json(owner.PutAsJsonAsync(Sharing + "/handle", new { handle = "collection-profile-check" }));
         var handlePath = "/api/public/collections/by-handle/collection-profile-check";
+        var privateImage = (await Json(owner.GetAsync(Profile))).GetProperty("avatarUrl").GetString();
+        foreach (var path in new[] { tokenPath, handlePath })
+        {
+            var ownShelf = await Json(owner.GetAsync(path));
+            Check(ownShelf.GetProperty("profile").GetProperty("avatarUrl").GetString() == privateImage && privateImage is not null,
+                "The signed-in owner's picture was missing on their own shared link.");
+        }
 
         async Task<JsonElement> Shelf(HttpClient viewer, string path)
         {

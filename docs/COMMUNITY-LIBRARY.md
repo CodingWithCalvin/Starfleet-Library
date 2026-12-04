@@ -14,7 +14,9 @@ Choose **Create an account** and enter an email address. Open the verification e
 
 Open your name in the upper-right corner and choose **Profile** to edit your display name, bio, location and favorite Star Trek series. You can use initials, upload a profile picture, or import your Gravatar using your account email. Choosing Gravatar sends a hash of your email to Gravatar to retrieve the image.
 
-Your **Collection** shows your profile above your books. In **Profile**, choose which details appear when someone visits your shared collection. Your picture, bio, location and favorite series each have a separate checkbox, all off by default. Your display name also appears on your catalog contributions.
+Your **Collection** shows your profile above your books. You can see your saved picture when signed in, including when you open your own public collection link. To share it, open **Profile → Shared collection details**, select **Show profile picture**, and choose **Save profile**. Visitors to your shared collection will see it beside your name. Accepted friends also see it beside your name elsewhere in the library. If you enable a public collection with a friendly address, readers can see your shared picture beside your catalog contributions.
+
+Your picture, bio, location and favorite series have separate sharing controls, all off by default. When a picture is private or unavailable, readers see initials.
 
 The appearance setting in **Profile** lets you choose System, Light or Dark for this browser. **Sign Out** is in the menu under your name.
 
