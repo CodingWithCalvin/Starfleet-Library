@@ -33,6 +33,8 @@ The catalog covers officially licensed Star Trek publications, including novels,
 3. Submit the definition and follow it in **My submissions**. Three other members can approve the same revision, or an administrator can verify and publish it directly. Replacing a pending proposal starts a new review.
 4. After approval, members can add the edition to Collection or Wishlist. Approved corrections also appear in every collection using that edition. Each member keeps their own copies and reading records.
 
+Enter the ISBN printed on your edition. The lookup starts with Open Library. If it misses, the site checks Google Books when configured, the Penguin Random House distributor catalog, and the K10plus library catalog. You can search an ISBN from any publisher. The form names the source of a match and leaves the format for you to choose when the source cannot confirm it. If every source misses, you can still enter the book by hand and submit it for review.
+
 Editions of the same story can share a work identifier. This groups formats together in cover view while preserving each edition’s publication details.
 
 ### Catalog title standard
@@ -83,7 +85,7 @@ To share a cover, link to the book’s catalog page or a public collection. Cove
 
 Open Collection, Wishlist, Buying guide or Book catalog on your phone and tap **Scan barcode** beside search. Allow the camera and point it at the ISBN barcode. You can also enter a printed ISBN-10 or ISBN-13, including its hyphens and any final X. The website reads camera frames on the device and sends the decoded number to Starfleet Library for an online catalog lookup.
 
-Sign in to see how many copies of the scanned edition you own, whether it is on your wishlist, and any other editions of that work in your library. If the ISBN is missing from the catalog, **Check other editions** looks up its title and author through Open Library and suggests possible matches in your collection and wishlist. You can also search by title or submit the edition for community approval.
+Sign in to see how many copies of the scanned edition you own, whether it is on your wishlist, and any other editions of that work in your library. If the ISBN is missing from the catalog, **Check other editions** uses the same ISBN sources as the submission form to find its title and author, then suggests possible matches in your collection and wishlist. You can also search by title or submit the edition for community approval.
 
 If a paperback has a store UPC on the back, check inside its front cover for the ISBN. Comics can share a UPC across issues. Include the small barcode to the right in the camera frame and compare the issue and variant on the result.
 

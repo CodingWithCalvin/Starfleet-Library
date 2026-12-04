@@ -22,6 +22,7 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await page.goto('/?view=catalog');
     await page.getByRole('button', {name:'Submit a book', exact:true}).click();
     await dialog.getByLabel('Title', {exact:true}).fill(title);
+    await dialog.getByRole('combobox', {name:'Format', exact:true}).selectOption({label:'Paperback'});
     await dialog.getByLabel('Authors', {exact:true}).fill('Trek Fixture Editor');
     await dialog.getByLabel('Publisher', {exact:true}).fill('Pocket Books');
     await dialog.getByLabel('Publisher / issue identifier').fill('LOCAL-APPROVAL-' + browserName);

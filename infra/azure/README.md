@@ -19,6 +19,10 @@ az deployment group create --subscription $subscription --resource-group $group 
 
 The server uses its managed identity to access SQL, covers and the protected cookie key ring. It has data access, not schema-administration permissions. Provision migrations with a separate database administrator identity. SQL accepts Entra authentication only. The template allows Azure-origin connections through its SQL firewall; local administration needs a temporary rule restricted to the administrator's current IP, removed when finished.
 
+## ISBN sources
+
+To enable Google Books as an additional ISBN source, enable the Books API in your Google Cloud project, restrict an API key to that API, and supply it privately in the App Service setting `IsbnLookup__GoogleBooksApiKey`. Open Library, the Penguin Random House distributor catalog, and K10plus work without this setting. [Google Books API setup](https://developers.google.com/books/docs/v1/using#APIKey)
+
 ## Database and first owner
 
 Run `dotnet tool restore`, then use `dotnet ef migrations script --idempotent --project src/StarfleetLibrary.Server` to review schema changes. From an allowed IP, sign in to Azure CLI as the database administrator. Read the deployment outputs and set the administration tool's connection string and short-lived token in the current PowerShell process.

@@ -31,7 +31,8 @@ await using var factory = new WebApplicationFactory<CatalogService>().WithWebHos
     {
         services.AddSingleton<IAccountEmailSender>(mailbox);
         services.AddHttpClient("gravatar").ConfigurePrimaryHttpMessageHandler(() => new GravatarFixture());
-        services.AddHttpClient<ISBNLookup>().ConfigurePrimaryHttpMessageHandler(() => new ScannerIsbnHandler());
+        foreach (var name in new[] { "openLibraryIsbn", "publisherIsbn", "googleBooksIsbn" })
+            services.AddHttpClient(name).ConfigurePrimaryHttpMessageHandler(() => new ScannerIsbnHandler());
         services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(root, "keys")));
         if (browserTests)
             services.PostConfigure<CookieAuthenticationOptions>(AccountAuthentication.Cookie,

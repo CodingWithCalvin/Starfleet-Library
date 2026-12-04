@@ -82,6 +82,15 @@ internal static class ScannerChecks
         Check(otherShelf.GetProperty("related").GetArrayLength() == 0, "Other-edition lookup exposed another member's copies");
         var differentAuthor = await shopper.GetFromJsonAsync<JsonElement>(lookup + ScannerIsbnHandler.DifferentAuthor);
         Check(differentAuthor.GetProperty("related").GetArrayLength() == 0, "A shared title with a different author was matched");
+        const string catalogLookup = "/api/lookup/";
+        var metadata = await anotherMember.GetFromJsonAsync<JsonElement>(catalogLookup + ScannerIsbnHandler.MissingPrint);
+        Check(metadata.GetProperty("title").GetString() == digital.Title && metadata.GetProperty("metadataSource").GetString() == "Open Library" &&
+            metadata.GetProperty("suggestedFormat").ValueKind == JsonValueKind.Null && metadata.GetProperty("officialSourceUrl").ValueKind == JsonValueKind.Null,
+            "Catalog lookup lost title metadata or presented an unverified format or publisher source");
+        using var unsourced = await anotherMember.GetAsync(catalogLookup + "9781234567866");
+        Check(unsourced.StatusCode == HttpStatusCode.NotFound, "An unknown catalog ISBN should return 404");
+        using var providerError = await anotherMember.GetAsync(catalogLookup + ScannerIsbnHandler.Unavailable);
+        Check(providerError.StatusCode == HttpStatusCode.BadGateway, "Provider failure was reported as an unknown ISBN");
     }
 }
 
@@ -89,14 +98,20 @@ internal sealed class ScannerIsbnHandler : HttpMessageHandler
 {
     public const string MissingPrint = "9781234567897";
     public const string DifferentAuthor = "9781234567880";
+    public const string Unavailable = "9781234567873";
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var uri = request.RequestUri!;
+        if (uri.Host == "sru.k10plus.de")
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
+                """<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/"><numberOfRecords>0</numberOfRecords></searchRetrieveResponse>""") });
         if (uri.Host != "openlibrary.org" || uri.AbsolutePath != "/api/books")
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         var key = QueryHelpers.ParseQuery(uri.Query)["bibkeys"].ToString();
+        if (key == "ISBN:" + Unavailable)
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         var books = new Dictionary<string, object>();
         if (key is "ISBN:" + MissingPrint or "ISBN:" + DifferentAuthor)
         {
