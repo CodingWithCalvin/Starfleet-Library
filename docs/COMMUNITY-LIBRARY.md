@@ -22,6 +22,8 @@ The appearance setting in **Profile** lets you choose System, Light or Dark for 
 
 Each copy in your library references a catalog edition. Add an edition more than once to track duplicate copies, and add each format you own separately. Your ownership, reading progress, rating and notes belong to each copy. **Profile → Export my library** downloads your library data.
 
+Use **Layout** to choose Covers, Cards, or Table. This browser remembers a separate choice for Collection, Wishlist, Book catalog, and the shared collection viewer. Book catalog starts in Table and the other three start in Covers. Resetting filters keeps your layout.
+
 To permanently close your account, open the danger section at the bottom of **Profile**, enter your current password and type `DELETE`. Deletion signs you out on every device and removes your profile, collection, wishlist and sharing links. Book definitions you contributed remain in the shared catalog, with their history attributed to “Deleted member.” Other readers keep their copies.
 
 ## Catalog submissions and corrections

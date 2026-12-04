@@ -36,7 +36,7 @@ test('resizing preserves filter choices, compact disclosure state and keyboard f
   const compact = {width:850, height:960}, wide = {width:851, height:960};
   await page.setViewportSize(wide);
   await page.goto('/?view=catalog');
-  await expect(page.locator('.cover-tile').first()).toBeVisible();
+  await expect(page.getByRole('table')).toBeVisible();
   const format = page.locator('#format');
   const series = page.locator('#series');
   const toggle = page.locator('#filter-button');

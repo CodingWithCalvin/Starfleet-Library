@@ -29,7 +29,15 @@ descriptions.reports='Review problems reported on book definitions and submissio
 descriptions.import='Import your collection and wishlist from an Excel workbook.';
 descriptions.friends='Manage your friends and choose who can see your collection.';
 descriptions.shared='';
-const defaults = () => ({search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',layout:'covers',first:1,last:97,physical:true});
+const defaults = () => ({search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',first:1,last:97,physical:true});
+const pageLayouts = {catalog:'table', collection:'covers', wishlist:'covers', shared:'covers'};
+const layoutValues = ['cards','covers','table'];
+for (const view of Object.keys(pageLayouts)) {
+  try {
+    const saved = localStorage.getItem('starfleet.layout.' + view);
+    if (layoutValues.includes(saved)) pageLayouts[view] = saved;
+  } catch {}
+}
 const state = {account:null, editions:[], copies:[], ownEditions:[], withdrawn:[], proposals:[], arcs:[], novels:[], view:'catalog', filters:{}, generation:0};
 const passwordLink = readPasswordLink();
 const passwords = passwordDialogs({api, modal, busy, finishSignIn, rememberDestination, refreshAccount});
@@ -126,11 +134,12 @@ function setupFilterDisclosure() {
 }
 
 function snapshotFilters() {
-  const f=filters(); for(const name of ['search','series','arc','format','kind','reading','sort','layout']) f[name]=$('#'+name).value;
+  const f=filters(); for(const name of ['search','series','arc','format','kind','reading','sort']) f[name]=$('#'+name).value;
   f.first=Number($('#first').value);f.last=Number($('#last').value);f.physical=$('#physical').checked;
 }
 function restoreFilters() {
-  const f=filters();for(const name of ['search','series','arc','format','kind','reading','sort','layout','first','last']) $('#'+name).value=f[name];
+  const f=filters();for(const name of ['search','series','arc','format','kind','reading','sort','first','last']) $('#'+name).value=f[name];
+  $('#layout').value=pageLayouts[state.view] ?? 'covers';
   $('#physical').checked=f.physical;
 }
 async function loadCollection() {
@@ -334,9 +343,9 @@ function render() {
     return;
   }
   if(!rows.length){$('#content').innerHTML=`<div class="empty"><h2>${source.length?'No matching books':'Your next discovery starts here'}</h2><p>${source.length?'Try another search or clear your filters.':state.view==='catalog'?'The community catalog is waiting for its first approved editions.':'Browse the book catalog to add an approved edition.'}</p>${state.view==='catalog'?'':'<button data-go="catalog">Browse book catalog</button>'}</div>`;return;}
-  if(f.layout==='table') {
+  if(pageLayouts[state.view]==='table') {
     $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button></td><td>${escape(r.book.authors)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td>${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
-  } else if(f.layout==='cards') {
+  } else if(pageLayouts[state.view]==='cards') {
     $('#content').innerHTML=`<div class="card-grid">${rows.map(r=>`<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${cover(r.book,'thumb')}<span><small>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}${shared&&r.count>1?' · '+r.count+' copies':''}</small></span></button>`).join('')}</div>`;
   } else {
     const groups=new Map();for(const row of rows){const key=row.edition.workId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
@@ -814,7 +823,14 @@ async function start() {
   setupFilterDisclosure();
   $('#submit-book').onclick=()=>metadataForm();$('#print').onclick=()=>window.print();
   $('#search').oninput=()=>{snapshotFilters();if(state.account?.member||['catalog','shared'].includes(state.view))render();};
-  for(const id of ['series','arc','format','kind','reading','sort','layout','first','last','physical'])$('#'+id).onchange=()=>{
+  $('#layout').onchange = event => {
+    const layout = event.currentTarget.value;
+    if (!Object.hasOwn(pageLayouts,state.view) || !layoutValues.includes(layout)) return;
+    pageLayouts[state.view] = layout;
+    try { localStorage.setItem('starfleet.layout.' + state.view, layout); } catch {}
+    if(state.account?.member||['catalog','shared'].includes(state.view)) render();
+  };
+  for(const id of ['series','arc','format','kind','reading','sort','first','last','physical'])$('#'+id).onchange=()=>{
     if(state.view==='guide') updateGuideFilters(id);
     snapshotFilters();
     if(state.account?.member||['catalog','shared'].includes(state.view)) render();

@@ -5,6 +5,7 @@ test('public catalog exposes approved definitions and preserves filters after de
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto('/?view=catalog');
   await expect(page.getByRole('heading',{name:'Book catalog',exact:true})).toBeVisible();
+  await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('covers');
   await page.getByRole('searchbox').fill('Genesis');
   await expect(page.locator('.cover-tile').first()).toBeVisible();
   await page.locator('.cover-tile').first().click();
@@ -16,6 +17,37 @@ test('public catalog exposes approved definitions and preserves filters after de
   await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('table');
   await expect(page.locator('tbody tr')).toHaveCount(2);
   expect(errors).toEqual([]);
+});
+
+test('collection, wishlist and catalog remember independent layouts on later visits', async ({page, context, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await page.goto('/?view=collection');
+  const layout = page.getByRole('combobox', {name:'Layout', exact:true});
+  await expect(page.locator('.cover-tile').first()).toBeVisible();
+  await layout.selectOption('table');
+  await expect(page.getByRole('table')).toBeVisible();
+  await page.getByRole('button', {name:'Wishlist', exact:true}).click();
+  await expect(layout).toHaveValue('covers');
+  await layout.selectOption('cards');
+  await page.getByRole('button', {name:'Book catalog', exact:true}).click();
+  await expect(layout).toHaveValue('table');
+  await layout.selectOption('covers');
+  const search = page.getByRole('searchbox');
+  await search.fill('Genesis');
+  await page.getByRole('button', {name:'Reset filters', exact:true}).click();
+  await expect(search).toHaveValue('');
+  await expect(layout).toHaveValue('covers');
+  await page.reload();
+  await expect(page.locator('.cover-tile').first()).toBeVisible();
+
+  const nextVisit = await context.newPage();
+  await nextVisit.goto('/?view=catalog');
+  await expect(nextVisit.locator('.cover-tile').first()).toBeVisible();
+  await nextVisit.getByRole('button', {name:'Wishlist', exact:true}).click();
+  await expect(nextVisit.locator('.book-card').first()).toBeVisible();
+  await nextVisit.getByRole('button', {name:'Collection', exact:true}).click();
+  await expect(nextVisit.getByRole('table')).toBeVisible();
 });
 
 test('alternate title separators find the same book on both shelves, in the catalog and in the buying guide', async ({page, context, baseURL}) => {
@@ -47,7 +79,7 @@ test('owner reviews underlying catalog data and adds approved copies without exp
   await expect(page.getByRole('heading',{name:'Audit history'})).toBeVisible();
   await page.getByRole('button',{name:'Close and return to the list'}).click();
   await page.getByRole('button',{name:'Book catalog',exact:true}).click();
-  await page.locator('.cover-tile').first().click();
+  await page.locator('tbody [data-edition]').first().click();
   await page.getByRole('button',{name:'Add owned copy',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Your copies',exact:true})).toBeVisible();
   await page.locator('[data-edit-copy]').click();
@@ -129,7 +161,7 @@ test('administrators can propose a correction from a filtered definition list or
 test('phone layout keeps filters collapsed and changes theme immediately',async({page})=>{
   await page.setViewportSize({width:390,height:844});
   await page.goto('/?view=catalog');
-  await expect(page.locator('.cover-tile').first()).toBeVisible();
+  await expect(page.getByRole('table')).toBeVisible();
   await expect(page.locator('#filters')).toBeHidden();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   await page.getByRole('banner').getByRole('button',{name:'Preferences'}).click();
