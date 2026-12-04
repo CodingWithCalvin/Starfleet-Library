@@ -14,8 +14,14 @@ public static class CatalogEndpoints
         app.MapGet("/api/lookup/{isbn}", async (string isbn, ISBNLookup lookup, HttpContext context) =>
         {
             if (!IsbnUtility.IsValid(isbn)) return Results.BadRequest(new { error = "Enter a valid ISBN-10 or ISBN-13." });
-            try { return Results.Ok(await lookup.FindAsync(isbn, context.RequestAborted)); }
-            catch (InvalidOperationException error) { return Results.NotFound(new { error = error.Message }); }
+            try
+            {
+                var result = await lookup.FindEditionAsync(isbn, context.RequestAborted);
+                var book = result.Book;
+                return Results.Ok(new { book.Title, book.Authors, book.Isbn, book.Publisher, book.PublicationYear, book.PageCount,
+                    book.Series, book.BookNumber, book.CoverUrl, result.SuggestedFormat, result.OfficialSourceUrl, result.MetadataSource });
+            }
+            catch (IsbnNotFoundException error) { return Results.NotFound(new { error = error.Message }); }
         }).RequireAuthorization().RequireRateLimiting("write");
         app.MapGet("/api/catalog", async (string? q, int? skip, LibraryDatabase db, CancellationToken ct) =>
         {

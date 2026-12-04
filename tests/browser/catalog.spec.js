@@ -93,6 +93,18 @@ test('administrators can propose a correction from a filtered definition list or
   await expect(dialog.getByLabel('Title',{exact:true})).toHaveAccessibleDescription(/distinctive title/i);
   await expect(dialog.getByLabel('ISBN',{exact:true})).toHaveValue(/\S/);
   await expect(dialog.getByRole('combobox',{name:'Format',exact:true})).toBeDisabled();
+  const format=dialog.getByRole('combobox',{name:'Format',exact:true});
+  const storedFormat=await format.inputValue();
+  const source=dialog.getByLabel('Publisher or license-holder page');
+  const storedSource=await source.inputValue();
+  await page.route('**/api/lookup/*',route=>route.fulfill({json:{
+    isbn,title,suggestedFormat:storedFormat==='1'?2:1, metadataSource:'Penguin Random House',
+    officialSourceUrl:'https://www.penguinrandomhouse.com/books/test/'
+  }}));
+  await dialog.getByRole('button',{name:'Look up ISBN'}).click();
+  await expect(dialog.getByRole('status')).toContainText('Penguin Random House');
+  await expect(format).toHaveValue(storedFormat);
+  await expect(source).toHaveValue(storedSource);
   await dialog.getByRole('button',{name:'Back to definition'}).click();
   await expect(dialog.getByRole('heading',{name:'Audit history'})).toBeVisible();
   await dialog.getByRole('button',{name:'Propose correction'}).click();
@@ -226,7 +238,8 @@ test('ISBN lookup leaves a publisher title editable alongside the catalog naming
   const publisherTitle = 'Star Trek: The Next Generation: Time #2: A Time to Die';
   await page.route('**/api/lookup/' + isbn, route => route.fulfill({json:{
     isbn, title:publisherTitle, authors:'John Vornholt', publisher:'Pocket Books',
-    publicationYear:'2004', pageCount:0, series:1, bookNumber:''
+    publicationYear:'2004', pageCount:0, series:1, bookNumber:'', format:0, suggestedFormat:null,
+    metadataSource:'Open Library'
   }}));
   await page.goto('/?view=catalog');
   await page.getByRole('button', {name:'Submit a book', exact:true}).click();
@@ -235,12 +248,65 @@ test('ISBN lookup leaves a publisher title editable alongside the catalog naming
   await dialog.getByLabel('ISBN', {exact:true}).fill(isbn);
   await dialog.getByRole('button', {name:'Look up ISBN'}).click();
   await expect(title).toHaveValue(publisherTitle);
+  await expect(dialog.getByRole('status')).toHaveText('Edition metadata from Open Library.');
+  await expect(dialog.getByRole('combobox', {name:'Format', exact:true})).toHaveValue('');
   await expect(title).toHaveAccessibleDescription(/distinctive title/i);
   await dialog.getByText('Catalog title standard', {exact:true}).click();
   await expect(dialog.getByText('A Time to Die', {exact:true})).toBeVisible();
   await expect(dialog.getByText('The Genesis Wave, Book One', {exact:true})).toBeVisible();
   await title.fill('A Time to Die');
   await expect(dialog.getByLabel('ISBN', {exact:true})).toHaveValue(isbn);
+});
+
+test('publisher fallback fills a new edition and preserves manual edits across ISBN lookups', async ({page, context, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  const isbn = '9798217305872';
+  const otherIsbn = '9780743499446';
+  const publisherPage = 'https://www.penguinrandomhouse.com/books/test-edition/';
+  let attempts = 0;
+  await page.route('**/api/lookup/' + isbn, route => ++attempts === 1
+    ? route.fulfill({status:503, json:{error:'Lookup providers are unavailable.'}})
+    : route.fulfill({json:{isbn, title:'Star Trek Timelines', publisher:'DK',
+      suggestedFormat:1, officialSourceUrl:publisherPage, metadataSource:'Penguin Random House'}}));
+  await page.route('**/api/lookup/' + otherIsbn, route => route.fulfill({json:{
+    isbn:otherIsbn, title:'A Time to Die', publisher:'Pocket Books', metadataSource:'Google Books'
+  }}));
+  await page.goto('/?view=catalog');
+  await page.getByRole('button', {name:'Submit a book', exact:true}).click();
+  const form = page.getByRole('dialog');
+  const lookup = form.getByRole('button', {name:'Look up ISBN'});
+  const input = form.getByLabel('ISBN', {exact:true});
+  const format = form.getByRole('combobox', {name:'Format', exact:true});
+  const source = form.getByLabel('Publisher or license-holder page');
+  const edit = form.getByLabel('Edition description');
+  await input.fill(isbn);
+  await edit.fill('First printing');
+  await lookup.click();
+  await expect(form.getByRole('alert')).toContainText('unavailable');
+  await lookup.click();
+  await expect(form.getByRole('status')).toHaveText('Edition metadata from Penguin Random House.');
+  await expect(form.getByRole('alert')).toBeHidden();
+  await expect(form.getByLabel('Title', {exact:true})).toHaveValue('Star Trek Timelines');
+  await expect(form.getByLabel('Publisher', {exact:true})).toHaveValue('DK');
+  await expect(format.locator('option:checked')).toHaveText('Hardcover');
+  await expect(source).toHaveValue(publisherPage);
+  await expect(edit).toHaveValue('First printing');
+  await expect(form.getByLabel('How does the source establish eligibility?')).toHaveValue('');
+
+  await input.fill(otherIsbn);
+  await lookup.click();
+  await expect(form.getByRole('status')).toHaveText('Edition metadata from Google Books.');
+  await expect(format).toHaveValue('');
+  await expect(source).toHaveValue('');
+  await format.selectOption({label:'E-book'});
+  const manualSource='https://example.org/licensed-edition';
+  await source.fill(manualSource);
+  await input.fill(isbn);
+  await lookup.click();
+  await expect(form.getByRole('status')).toContainText('Penguin Random House');
+  await expect(format.locator('option:checked')).toHaveText('E-book');
+  await expect(source).toHaveValue(manualSource);
 });
 
 test('new edition drafts can link formats to an approved work',async({page,context})=>{

@@ -449,11 +449,67 @@ const catalogTitleStandard = `<details class="catalog-title-standard">
   </ul>
 </details>`;
 
+function connectIsbnLookup(form) {
+  const fields = form.elements;
+  const lookup = form.querySelector('#lookup');
+  const status = form.querySelector('#lookup-status');
+  const edited = new Set();
+  const beforeLookup = new Map();
+
+  function clearSuggestions() {
+    for (const [name, previous] of beforeLookup) {
+      if (!edited.has(name)) fields[name].value = previous;
+    }
+    beforeLookup.clear();
+    status.textContent = '';
+  }
+  form.addEventListener('input', ({target}) => {
+    if (target === fields.isbn) {
+      clearSuggestions();
+    } else if (target.name) {
+      edited.add(target.name);
+    }
+  });
+
+  lookup.onclick = () => busy(lookup, async () => {
+    const isbn = fields.isbn.value;
+    const error = $('#dialog-error');
+    error.hidden = true;
+    error.textContent = '';
+    const current = () => form.isConnected && $('#dialog').open && fields.isbn.value === isbn;
+    let result;
+    try {
+      result = await api('/api/lookup/' + encodeURIComponent(isbn));
+    } catch (failure) {
+      if (current()) throw failure;
+      return;
+    }
+    if (!current()) return;
+
+    clearSuggestions();
+    const suggestions = {
+      title: result.title, authors: result.authors, publisher: result.publisher,
+      publicationYear: result.publicationYear, pageCount: result.pageCount || null,
+      series: result.series, bookNumber: result.bookNumber,
+      format: result.suggestedFormat, officialSourceUrl: result.officialSourceUrl
+    };
+    for (const [name, value] of Object.entries(suggestions)) {
+      const field = fields[name];
+      if (value == null || value === '' || edited.has(name) || field.disabled || field.readOnly) continue;
+      if ((name === 'format' || name === 'officialSourceUrl') && field.value) continue;
+      beforeLookup.set(name, field.value);
+      field.value = value;
+    }
+    if (!fields.isbn.readOnly) fields.isbn.value = result.isbn;
+    status.textContent = result.metadataSource ? 'Edition metadata from ' + result.metadataSource + '.' : '';
+  });
+}
+
 function metadataForm(existing=null,proposal=null,related=null,validationRow=null) {
   if(!state.account.member){passwords.login('', 'Sign in to submit an edition for community review.');return;}
   const original=proposal?.metadata||existing?.metadata;
-  const m=original?{...original}:{title:'',authors:'',isbn:'',publisherIdentifier:'',publisher:'',publicationYear:'',edition:'',format:0,kind:0,publicationType:0,series:7,bookNumber:'',storyArcId:'',storyArcPart:null,pageCount:0,coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''};
-  if(related){Object.assign(m,related.metadata,{isbn:'',publisherIdentifier:'',edition:'',coverAssetId:null});}
+  const m=original?{...original}:{title:'',authors:'',isbn:'',publisherIdentifier:'',publisher:'',publicationYear:'',edition:'',format:'',kind:0,publicationType:0,series:7,bookNumber:'',storyArcId:'',storyArcPart:null,pageCount:0,coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''};
+  if(related){Object.assign(m,related.metadata,{isbn:'',publisherIdentifier:'',edition:'',format:'',coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''});}
   if(validationRow){
     for(const key of ['title','authors','isbn','publisher','publicationYear','edition','series','bookNumber','storyArcId','storyArcPart','pageCount']){
       if(validationRow[key]!=null)m[key]=validationRow[key];
@@ -466,7 +522,7 @@ function metadataForm(existing=null,proposal=null,related=null,validationRow=nul
   const titleHint = validationRow && !validationRow.isbn
     ? 'This spreadsheet row uses the title and author to identify the edition. You can propose a title correction after approval.'
     : 'Use the book’s distinctive title. Enter the series and story arc in their own fields.';
-  modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>START WITH THE ISBN</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button></div><p class="muted">Lookup fills a draft. Check the format against the edition you own.</p></fieldset><div class="form-grid">
+  modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>START WITH THE ISBN</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button></div><p class="muted">Lookup fills a draft. Check the format against the edition you own. <span id="lookup-status" role="status"></span></p></fieldset><div class="form-grid">
     <div class="full catalog-title-field">
       <label>Title<input name="title" aria-describedby="catalog-title-hint" required maxlength="500"></label>
       <small id="catalog-title-hint">${titleHint}</small>
@@ -482,11 +538,13 @@ function metadataForm(existing=null,proposal=null,related=null,validationRow=nul
     form.insertBefore(relation,form.querySelector('fieldset:nth-of-type(2)'));form.elements.workId.value=related?.workId||'';
     $('#find-work').onclick=e=>busy(e.target,async()=>{const data=await api('/api/catalog?q='+encodeURIComponent($('#work-query').value));const works=new Map(data.editions.filter(e=>e.metadata.kind===(Number(form.elements.publicationType.value)===1?1:0)).map(e=>[e.workId,e]));const selected=form.elements.workId.value;form.elements.workId.innerHTML=choiceOptions([...works.values()].map(e=>[e.workId,`${e.metadata.title} — ${e.metadata.authors}`]), 'Create a separate work');form.elements.workId.value=works.has(selected)?selected:'';$('#work-status').textContent=works.size?'Choose the same story, even when this edition has another format or ISBN.':'No matching approved works. Try a shorter title.';});
   }
+  if (!locked) {
+    form.elements.format.prepend(new Option('Choose the format',''));
+    form.elements.format.required = true;
+  }
   if(validationRow){
-    for(const [name,label] of [['format','Choose the format'],['publicationType','Choose the publication type']]){
-      form.elements[name].prepend(new Option(label,''));
-      form.elements[name].required=true;
-    }
+    form.elements.publicationType.prepend(new Option('Choose the publication type',''));
+    form.elements.publicationType.required=true;
     if(validationRow.isbn)form.elements.isbn.readOnly=true;
     else {form.elements.title.readOnly=true;form.elements.authors.readOnly=true;}
     if(validationRow.format!=null)form.elements.format.disabled=true;
@@ -494,9 +552,9 @@ function metadataForm(existing=null,proposal=null,related=null,validationRow=nul
     if(validationRow.kind===0)form.elements.publicationType.querySelector('option[value="1"]').disabled=true;
   }
   const fill=()=>{for(const [key,value]of Object.entries(m))if(form.elements[key])form.elements[key].value=value??'';$('#cover-preview').innerHTML=m.coverAssetId?cover(m,'upload-preview'):'';};fill();
-  $('#lookup').onclick=()=>busy($('#lookup'),async()=>{const result=await api('/api/lookup/'+encodeURIComponent(form.elements.isbn.value));for(const key of ['title','authors','publisher','publicationYear','pageCount','series','bookNumber'])m[key]=result[key];if(validationRow&&!validationRow.isbn){m.title=validationRow.title;m.authors=validationRow.authors;}if(!locked)m.isbn=result.isbn;for(const key of ['format','publicationType','publisherIdentifier','edition','storyArcId','storyArcPart','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;fill();});
+  connectIsbnLookup(form);
   $('#cover-file').onchange=()=>busy($('#isbn-cover'),async()=>{const file=$('#cover-file').files[0];if(!file)return;const asset=await api('/api/covers','POST',file);m.coverAssetId=asset.id;$('#cover-preview').innerHTML=cover({...m,title:form.elements.title.value},'upload-preview');});
-  $('#isbn-cover').onclick=()=>busy($('#isbn-cover'),async()=>{const asset=await api('/api/covers/isbn/'+encodeURIComponent(form.elements.isbn.value),'POST');m.coverAssetId=asset.id;$('#cover-preview').innerHTML=cover(m,'upload-preview');});
+  $('#isbn-cover').onclick=()=>busy($('#isbn-cover'),async()=>{const asset=await api('/api/covers/isbn/'+encodeURIComponent(form.elements.isbn.value),'POST');m.coverAssetId=asset.id;$('#cover-preview').innerHTML=cover({...m,title:form.elements.title.value},'upload-preview');});
   $('#remove-cover').onclick=()=>{m.coverAssetId=null;$('#cover-preview').innerHTML='';};
   form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{
     for(const key of ['title','authors','isbn','publisherIdentifier','publisher','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;

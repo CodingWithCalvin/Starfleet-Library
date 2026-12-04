@@ -5,6 +5,8 @@ using StarfleetLibrary.Core;
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("ISBN lookup fills verified numbers and keeps optional failures harmless", LookupChecks.Run),
+    ("ISBN fallbacks return metadata from the exact edition across publishers", IsbnSourceChecks.Run),
+    ("Library catalog ISBN matches preserve edition boundaries", K10PlusLookupChecks.Run),
     ("ISBN checksums and formatting", () => Run(IsbnChecksums)),
     ("Malformed ISBNs never validate", () => Run(InvalidIsbns)),
     ("Equivalent ISBN-10 and ISBN-13 keys", () => Run(IsbnCanonicalization)),

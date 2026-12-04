@@ -62,7 +62,7 @@ internal static class BookScanner
             return Results.BadRequest(new { error = "Enter a valid ISBN-10 or ISBN-13." });
         Book book;
         try { book = await lookup.FindAsync(isbn, ct); }
-        catch (InvalidOperationException error) { return Results.NotFound(new { error = error.Message }); }
+        catch (IsbnNotFoundException error) { return Results.NotFound(new { error = error.Message }); }
 
         var member = AccountAuthentication.UserId(user);
         var definitions = await MemberEditions(db, member).ToArrayAsync(ct);

@@ -47,9 +47,10 @@ test('definition choices and matching works are alphabetical without changing th
   await page.goto('/?view=catalog');
   await page.getByRole('button', {name:'Submit a book', exact:true}).click();
   const form = page.locator('#definition-form');
-  for (const name of ['format','publicationType','series']) await expectOrdered(form.locator('select[name="' + name + '"]'));
+  await expectOrdered(form.locator('[name="format"]'), 'Choose the format');
+  for (const name of ['publicationType','series']) await expectOrdered(form.locator('select[name="' + name + '"]'));
   await expectOrdered(form.locator('[name="storyArcId"]'), 'Infer from references');
-  await expect(form.locator('[name="format"] option:checked')).toHaveText('Paperback');
+  await expect(form.locator('[name="format"]')).toHaveValue('');
   await expect(form.locator('[name="series"] option:checked')).toHaveText('Other / Crossover');
   await expect(form.locator('[name="publicationType"] option:checked')).toHaveText('Novel');
   const works = form.locator('[name="workId"]');

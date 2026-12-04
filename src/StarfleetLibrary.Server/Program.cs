@@ -21,7 +21,17 @@ builder.Services.AddScoped<CatalogService>();
 builder.Services.AddScoped<SpreadsheetImports>();
 builder.Services.AddSingleton<CoverStorage>();
 builder.Services.AddSingleton<PublicCollectionPreviews>();
-builder.Services.AddHttpClient<StarfleetLibrary.Core.ISBNLookup>();
+builder.Services.AddHttpClient("openLibraryIsbn");
+builder.Services.AddHttpClient("publisherIsbn")
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddHttpClient("googleBooksIsbn").RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.AddTransient(services =>
+{
+    var clients = services.GetRequiredService<IHttpClientFactory>();
+    return new StarfleetLibrary.Core.ISBNLookup(clients.CreateClient("openLibraryIsbn"), clients.CreateClient("publisherIsbn"),
+        clients.CreateClient("googleBooksIsbn"), builder.Configuration["IsbnLookup:GoogleBooksApiKey"]);
+});
 builder.Services.AddHttpClient("coverLookup", client => client.Timeout = TimeSpan.FromSeconds(20))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient("gravatar").RemoveAllLoggers()
