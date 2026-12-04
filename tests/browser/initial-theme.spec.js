@@ -29,7 +29,7 @@ for (const [saved, system] of [['dark', 'light'], ['light', 'dark']]) {
   test(`a saved ${saved} appearance is painted on reload with a ${system} system`, async ({page}) => {
     await page.emulateMedia({colorScheme: system});
     await page.goto('/?view=catalog');
-    await expect(page.locator('.cover-tile').first()).toBeVisible();
+    await expect(page.getByRole('table')).toBeVisible();
     await page.getByRole('banner').getByRole('button', {name:'Preferences'}).click();
     const appearance = page.getByLabel('Appearance');
     await appearance.selectOption(saved);
@@ -42,7 +42,7 @@ for (const [saved, system] of [['dark', 'light'], ['light', 'dark']]) {
 test('a first visit paints the system theme before the app loads', async ({page}) => {
   await page.emulateMedia({colorScheme: 'dark'});
   await expectThemeBeforeApp(page, () => page.goto('/', {waitUntil: 'commit'}), 'dark');
-  await expect(page.locator('.cover-tile').first()).toBeVisible();
+  await expect(page.getByRole('table')).toBeVisible();
   await page.getByRole('banner').getByRole('button', {name:'Preferences'}).click();
   await expect(page.getByLabel('Appearance')).toHaveValue('system');
   await page.emulateMedia({colorScheme: 'light'});

@@ -62,6 +62,9 @@ test('friends share owned books by consent and a member can revoke a public coll
     await layout.selectOption('table');
     await expect(visitor.getByRole('columnheader', {name:'Copies'})).toBeVisible();
     await expect(visitor.getByRole('row').filter({hasText:'The Genesis Wave'}).getByRole('cell', {name:'2', exact:true})).toBeVisible();
+    await visitor.reload();
+    await expect(layout).toHaveValue('table');
+    await expect(visitor.getByRole('columnheader', {name:'Copies'})).toBeVisible();
     await layout.selectOption('covers');
     await page.getByRole('button', {name:'Turn off public sharing'}).click();
     await expect(publicLink).toHaveCount(0);

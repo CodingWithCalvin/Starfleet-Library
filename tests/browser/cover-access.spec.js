@@ -4,6 +4,7 @@ import {once} from 'node:events';
 
 test('catalog covers render on the library and cannot be embedded on another origin', async ({page, browser}) => {
   await page.goto('/?view=catalog');
+  await page.getByRole('combobox', {name:'Layout', exact:true}).selectOption('covers');
   const cover = page.locator('.cover-tile img').first();
   await cover.scrollIntoViewIfNeeded();
   await expect.poll(() => cover.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
