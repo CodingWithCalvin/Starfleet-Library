@@ -26,12 +26,32 @@ To permanently close your account, open the danger section at the bottom of **Pr
 
 The catalog covers officially licensed Star Trek publications, including novels, comics, reference books, technical manuals and guides. Everyone can browse approved definitions, covers and revision history. Members can submit new editions and corrections.
 
-1. Choose **Submit a book**, or open an approved edition and choose **Propose correction**. An ISBN lookup can fill in draft metadata. Check the title, authors, format and cover against the edition.
+1. Choose **Submit a book**, or open an approved edition and choose **Propose correction**. An ISBN lookup can fill in draft metadata. Check the title, authors, format and cover against the edition. [Catalog title standard](#catalog-title-standard)
 2. Provide a publisher or license-holder reference showing the publication is eligible. Use the publisher or issue identifier for publications without an ISBN.
 3. Submit the definition and follow it in **My submissions**. Three other members can approve the same revision, or an administrator can verify and publish it directly. Replacing a pending proposal starts a new review.
 4. After approval, members can add the edition to Collection or Wishlist. Approved corrections also appear in every collection using that edition. Each member keeps their own copies and reading records.
 
 Editions of the same story can share a work identifier. This groups formats together in cover view while preserving each edition’s publication details.
+
+### Catalog title standard
+
+Use the published title a reader would recognize on the shelf. Apply this standard to every series. Check the edition’s title page or comic publication credits, then its cover and the publisher’s listing for that ISBN or issue. Retailer and ISBN lookup headings often include series labels for discovery. Copy the words that name the publication, including a genuine subtitle. Shared wording can belong to the title itself, as it does in *A Time to Die*, *A Time to Heal* and *A Time to Love*. Keep leading articles and use normal capitalization for cover lettering printed in all capitals.
+
+Use a colon followed by one space between a title and its subtitle, even when the source uses a dash, comma or line break for that purpose. Enter *Star Trek VI: The Undiscovered Country* and *Star Trek: Picard: Countdown*. A numbered volume label takes a comma, as in *The Genesis Wave, Book One*. Keep punctuation that belongs to the words or sentence, as in *Q-in-Law*, *Q&A* and *I, The Constable*. Book search ignores punctuation. For example, `Q Space` and `QSpace` both find *Q-Space*, and `Star Trek VI - The Undiscovered Country` finds the title with a colon.
+
+| Publication | How to enter it |
+| --- | --- |
+| A novel in a franchise or story arc | Use *A Time to Die* as **Title**, *The Next Generation* as **Series**, *A Time to...* as **Story / arc collection**, and `2` as **Part number**. **Series number** is for a separately numbered publishing run, such as the numbered Voyager novels. |
+| A volume with no separate title | Keep the identifying volume in *The Genesis Wave, Book One*. Where a volume has its own title, such as *Infection* in *Double Helix*, enter that title and record the arc and part separately. |
+| A comic issue or collected volume | Keep a published designation such as *Star Trek #1*. Use the publisher, publication year and issue identifier to distinguish different runs. A trade collecting several issues gets its own published title and work. |
+| An anthology or omnibus | Use the collective title and any published subtitle. For the *Millennium* omnibus, choose the *Millennium* arc and part `0` to identify the complete set. Keep the standalone *The Fall of Terok Nor* as its own work. |
+| A guide, manual or reference book | Keep franchise wording when it names the work, as in *Star Trek: The Next Generation Technical Manual*. |
+
+Use the same spelling for paperback, ebook and other editions that share a published title. Record format, printing, abridgment or revision in **Format** and **Edition description** as applicable. A translation or retitled edition keeps its own published title. Use **Work / story** to link editions of the same work.
+
+**Title** sort follows the saved title, including its initial article. Reading order belongs in the arc and part fields. If the arc is missing from the selector, leave **Infer from references** selected and keep any published volume designation needed to identify the book.
+
+If sources disagree, check the edition and explain your choice in the submission. For existing records, compare other formats and propose a correction against each affected edition. Approval updates the title wherever that edition appears.
 
 ## Administration
 

@@ -146,6 +146,10 @@ body[data-view=profile] .result-bar{display:none}
 .delete-account{border-color:var(--danger)}
 .delete-account h2{color:var(--danger)}
 .delete-account p{max-width:60ch}
+.catalog-title-field{display:grid;gap:5px}
+.catalog-title-standard summary{color:var(--accent);margin:0}
+.catalog-title-standard ul{padding-inline-start:1.5em;margin:8px 0 0}
+.catalog-title-standard li+li{margin-top:6px}
 .delete-account .danger,#confirm-account-deletion .danger{background:#ac232c;border-color:#ac232c;color:white}
 .delete-account .danger:hover,#confirm-account-deletion .danger:hover{background:#8b1720;border-color:#8b1720}
 @media(max-width:500px){

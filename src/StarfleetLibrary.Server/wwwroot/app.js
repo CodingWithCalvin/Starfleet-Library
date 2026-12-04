@@ -1,4 +1,4 @@
-import {compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
+import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
 import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
@@ -357,10 +357,10 @@ function renderGuide() {
   const series = f.series === '' ? null : Number(f.series);
   const format = f.format === '' ? null : Number(f.format);
   const report = buyingGuide(entries(), state.novels, state.arcs, series, format, f.first, f.last, f.physical, true, f.arc);
-  const search = f.search.trim().toLowerCase();
+  const matches = bookSearch(f.search);
   const rows = report.items.filter(item =>
     (f.kind === '' || item.kind === Number(f.kind)) &&
-    [item.title, item.isbn, ...item.reasons, ...item.formats].join(' ').toLowerCase().includes(search));
+    (matches(item.title) || matches(item.isbn) || item.reasons.some(matches) || item.formats.some(matches)));
 
   $('#first').disabled = $('#last').disabled = series === null;
   const run = series === null ? 'numbered series you’ve started' : `${seriesCodes[series]} #${f.first}–${f.last}`;
@@ -437,6 +437,16 @@ async function addCopy(id,ownership) {
   await api('/api/collection','POST',{id:crypto.randomUUID(),editionId:id,revision:0,ownership,readingStatus:0,currentPage:0,rating:0,notes:'',addedAt:new Date().toISOString(),deleted:false});
   await loadCollection();showEdition(id);render();message(ownership===1?'Added to your wishlist.':'Added an owned copy.');
 }
+const catalogTitleStandard = `<details class="catalog-title-standard">
+  <summary>Catalog title standard</summary>
+  <ul>
+    <li>Follow the title page or cover for wording. Use a colon and one space before a subtitle, as in <cite>Star Trek VI: The Undiscovered Country</cite>. Use a comma before a numbered volume label. Keep punctuation within the title, as in <cite>Q-in-Law</cite>. Book search ignores punctuation.</li>
+    <li>Enter <cite>A Time to Die</cite> as the title. Choose <strong>The Next Generation</strong> for Series, <strong>A Time to...</strong> for Story / arc collection, and <strong>2</strong> for Part number. Use Series number for the numbered publishing line.</li>
+    <li>Keep identifiers readers need to tell publications apart, such as <cite>The Genesis Wave, Book One</cite>, a comic issue number, or the title of an omnibus. Keep “Star Trek” when it belongs to the publication’s own title.</li>
+    <li>Put binding and release details in Format and Edition description.</li>
+  </ul>
+</details>`;
+
 function metadataForm(existing=null,proposal=null,related=null,validationRow=null) {
   if(!state.account.member){passwords.login('', 'Sign in to submit an edition for community review.');return;}
   const original=proposal?.metadata||existing?.metadata;
@@ -451,7 +461,16 @@ function metadataForm(existing=null,proposal=null,related=null,validationRow=nul
   }
   const locked=!!existing||!!proposal;
   const adminCorrection=existing && adminViews.includes(state.view);
-  modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>START WITH THE ISBN</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button></div><p class="muted">Lookup fills a draft. Check the format against the edition you own.</p></fieldset><div class="form-grid"><label class="full">Title<input name="title" required maxlength="500"></label><label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId">${choiceOptions([['none','No story arc'], ...state.arcs.map(a => [a.id, a.name])], 'Infer from references')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label><label>Publisher<input name="publisher" required maxlength="300"></label><label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
+  const titleHint = validationRow && !validationRow.isbn
+    ? 'This spreadsheet row uses the title and author to identify the edition. You can propose a title correction after approval.'
+    : 'Use the book’s distinctive title. Enter the series and story arc in their own fields.';
+  modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>START WITH THE ISBN</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button></div><p class="muted">Lookup fills a draft. Check the format against the edition you own.</p></fieldset><div class="form-grid">
+    <div class="full catalog-title-field">
+      <label>Title<input name="title" aria-describedby="catalog-title-hint" required maxlength="500"></label>
+      <small id="catalog-title-hint">${titleHint}</small>
+      ${catalogTitleStandard}
+    </div>
+    <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId">${choiceOptions([['none','No story arc'], ...state.arcs.map(a => [a.id, a.name])], 'Infer from references')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label><label>Publisher<input name="publisher" required maxlength="300"></label><label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section"><legend>COVER ARTWORK</legend><div id="cover-preview"></div><div class="actions"><label>Upload cover<input id="cover-file" type="file" accept="image/jpeg,image/png,image/webp"></label><button type="button" id="isbn-cover">Find cover by ISBN</button><button type="button" id="remove-cover">Remove cover</button></div><small>JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small></fieldset>
     <fieldset class="form-section"><legend>OFFICIAL STAR TREK LICENSE EVIDENCE</legend><div class="form-grid"><label class="full">Publisher or license-holder page<input name="officialSourceUrl" type="url" required placeholder="https://…" maxlength="2000"></label><label class="full">How does the source establish eligibility?<textarea name="eligibilityNotes" required maxlength="4000" placeholder="Identify the publication and the official Star Trek licensing evidence on the linked page."></textarea></label></div></fieldset>
     <p class="notice">A revision can be published after three other members approve it or an administrator verifies and approves it directly.</p><div class="actions"><button class="primary" type="submit">Submit for review</button>${adminCorrection?`<button type="button" data-admin-definition="${existing.id}">Back to definition</button>`:''}</div></form>`);
@@ -503,6 +522,7 @@ async function showProposal(id) {
   modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${escape(m.authors)}</p><p>${formats[m.format]} · ${escape(m.publisher)} ${escape(m.publicationYear)}<br>${escape(m.isbn||m.publisherIdentifier)}</p><p>${escape(seriesNames[m.series])} ${escape(m.bookNumber?'#'+m.bookNumber:'')}</p><p>${p.state===1 ? approvalLabel(p.approvalSource) : states[p.state]+' · '+p.reviews.filter(r=>r.approve).length+' / 3 community approvals'}</p></div></div><h3 class="form-section">License evidence</h3><p><a href="${escape(m.officialSourceUrl)}" target="_blank" rel="noopener noreferrer">Open publisher / license reference ↗</a></p><p>${escape(m.eligibilityNotes)}</p>
     ${(p.relatedEditions||[]).length?'<h3>Other editions grouped with this book</h3><p class="muted">Confirm these are editions of the same story, not different volumes.</p><ul>'+p.relatedEditions.map(e=>`<li>${escape(e.metadata.title)} · ${formats[e.metadata.format]} · ${escape(e.metadata.isbn||e.metadata.publisherIdentifier)}</li>`).join('')+'</ul>':''}
     ${changed.length?'<h3>Proposed changes</h3>'+changed.map(k=>`<div class="change"><strong>${escape(k)}</strong><del>${escape(current[k]??'—')}</del><ins>${escape(m[k]??'—')}</ins></div>`).join(''):''}
+    ${p.state===0 ? catalogTitleStandard : ''}
     <details class="form-section"><summary>All submitted metadata</summary><dl>${Object.entries(m).filter(([k])=>!['validationError','coverAssetId','officialSourceUrl','eligibilityNotes'].includes(k)).map(([k,v])=>`<dt>${escape(k)}</dt><dd>${escape(v??'—')}</dd>`).join('')}</dl></details>
     ${p.state===0&&p.submitterId!==state.account.member.id?`<form id="review-form">${reviewChecks()}<label class="form-section">Review notes<textarea id="review-comment" maxlength="2000"></textarea></label><div class="actions"><button class="primary" type="submit">Approve this revision</button><button id="request-correction" type="button">Request a correction</button></div></form>`:''}
     ${p.state===0&&p.submitterId===state.account.member.id?'<p class="notice">Revising your submission restarts community voting. Other members can cast independent votes.</p><button id="replace-proposal">Revise submission</button>':''}

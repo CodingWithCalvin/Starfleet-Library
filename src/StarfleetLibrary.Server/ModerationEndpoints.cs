@@ -62,15 +62,15 @@ public static class ModerationEndpoints
             report.ClosedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); report.Resolution = request.Reason.Trim();
             Audit(db, context, id, "report.resolved", request.Reason); await db.SaveChangesAsync(); return Results.NoContent();
         });
-        admin.MapGet("/definitions", async (LibraryDatabase db, string? q, int? skip) =>
+        admin.MapGet("/definitions", async (LibraryDatabase db, string? q, int? skip, CancellationToken ct) =>
         {
             var query = db.Definitions.AsNoTracking(); var search = q?.Trim() ?? "";
             if (search.Length > 200) return Results.BadRequest();
-            if (search.Length > 0) query = query.Where(x => x.Title.Contains(search) || x.Isbn13 == search);
-            return Results.Ok(new { total = await query.CountAsync(), items = await query.OrderBy(x => x.Title).ThenBy(x => x.Id).Skip(Math.Max(0, skip ?? 0)).Take(100)
+            var (total, page) = await CatalogSearch.PageAsync(query, search, skip, ct);
+            return Results.Ok(new { total, items = await page
                 .Select(x => new { x.Id, x.WorkId, x.Title, x.Isbn13, x.Version, x.Withdrawn,
                     pendingProposalId = db.Proposals.Where(p => !x.Withdrawn && p.EditionId == x.Id && p.BaseVersion == x.Version && p.State == ReviewState.Pending)
-                        .OrderByDescending(p => p.SubmittedAt).ThenBy(p => p.Id).Select(p => (Guid?)p.Id).FirstOrDefault() }).ToArrayAsync() });
+                        .OrderByDescending(p => p.SubmittedAt).ThenBy(p => p.Id).Select(p => (Guid?)p.Id).FirstOrDefault() }).ToArrayAsync(ct) });
         });
         admin.MapGet("/definitions/{id:guid}", async (Guid id, LibraryDatabase db) =>
         {
