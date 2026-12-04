@@ -56,7 +56,7 @@ public static class CatalogEndpoints
                 votes.Count(v => v.ProposalId == x.Id && v.Approve), CatalogService.RequiredApprovals,
                 DateTimeOffset.FromUnixTimeMilliseconds(x.SubmittedAt), sources.GetValueOrDefault(x.Id))));
         }).RequireAuthorization();
-        app.MapGet("/api/proposals/{id:guid}", async (Guid id, LibraryDatabase db, CancellationToken ct) =>
+        app.MapGet("/api/proposals/{id:guid}", async (Guid id, HttpContext context, LibraryDatabase db, CancellationToken ct) =>
         {
             var proposal = await db.Proposals.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
             if (proposal is null) return Results.NotFound();
@@ -64,14 +64,17 @@ public static class CatalogEndpoints
             var reviews = await (from review in db.Reviews.AsNoTracking()
                 join member in db.Members.IgnoreQueryFilters() on review.MemberId equals member.Id
                 where review.ProposalId == id && !member.Suspended
-                select new { review.MemberId, member.DisplayName, review.Approve, review.Comment, review.ReviewedAt }).ToArrayAsync();
+                select new { review.MemberId, member.DisplayName, review.Approve, review.Comment, review.ReviewedAt }).ToArrayAsync(ct);
+            var avatars = await ProfileEndpoints.VisibleAvatarUrls(db, AccountAuthentication.UserId(context.User), reviews.Select(r => r.MemberId), ct);
             var related = await db.Definitions.AsNoTracking().Where(x => x.WorkId == definition.WorkId && x.Id != definition.Id && x.Version > 0 && !x.Withdrawn).Take(50).ToArrayAsync();
             var sources = await CatalogService.ApprovalSourcesAsync(db, proposal.State == ReviewState.Approved ? [id] : [], ct);
             return Results.Ok(new { proposal.Id, proposal.SubmitterId, proposal.EditionId, proposal.BaseVersion, proposal.State, definition.WorkId,
                 definition.Withdrawn, approvalSource = sources.GetValueOrDefault(id),
                 relatedEditions = related.Select(Edition),
                 metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, CatalogService.Json),
-                current = definition.ApprovedMetadata is null ? null : Edition(definition), reviews,
+                current = definition.ApprovedMetadata is null ? null : Edition(definition),
+                reviews = reviews.Select(r => new { r.MemberId, displayName = SharingEndpoints.DisplayName(r.DisplayName),
+                    avatarUrl = avatars.GetValueOrDefault(r.MemberId), r.Approve, r.Comment, r.ReviewedAt }),
                 decisions = await db.Audit.Where(x => x.SubjectId == id && x.Action == "proposal.rejected").Select(x => new { x.Reason, x.CreatedAt }).ToArrayAsync() });
         }).RequireAuthorization();
         app.MapPost("/api/proposals", async (Submission request, HttpContext context, CatalogService catalog) =>

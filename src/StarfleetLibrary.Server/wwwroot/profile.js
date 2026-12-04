@@ -1,22 +1,7 @@
 import {compareLabels, seriesNames} from '/shared/catalog.js';
+import {displayAvatar} from './member-avatar.js';
 
 const appearance = document.getElementById('appearance-settings');
-
-function displayAvatar(container, member) {
-  const words = member.displayName.trim().split(/\s+/u);
-  const initials = [words[0], ...(words.length > 1 ? words.slice(-1) : [])]
-    .map(word => Array.from(word)[0]).join('').toLocaleUpperCase();
-  container.textContent = initials;
-  if (!member.avatarUrl) return;
-  const url = new URL(member.avatarUrl, location.origin);
-  if (url.origin !== location.origin) return;
-  const image = new Image();
-  image.alt = '';
-  image.referrerPolicy = 'origin';
-  image.addEventListener('error', () => image.remove(), {once:true});
-  image.src = url.href;
-  container.append(image);
-}
 
 export function clearCollectionProfile() {
   const heading = document.getElementById('page-heading');
@@ -117,7 +102,8 @@ export function accountMenu(signIn) {
     button.setAttribute('aria-haspopup','menu');
     button.setAttribute('aria-expanded','false');
     button.setAttribute('aria-controls',menu.id);
-    button.innerHTML = '<span class="avatar" aria-hidden="true"></span><span class="member-name"></span><span class="menu-chevron" aria-hidden="true"></span>';
+    if (!button.querySelector('.avatar'))
+      button.innerHTML = '<span class="avatar" aria-hidden="true"></span><span class="member-name"></span><span class="menu-chevron" aria-hidden="true"></span>';
     displayAvatar(button.querySelector('.avatar'), member);
     button.querySelector('.member-name').textContent = member.displayName;
   }};
@@ -140,9 +126,9 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
         <datalist id="trek-series"></datalist>
         <fieldset class="collection-visibility full" aria-describedby="visibility-help">
           <legend>Shared collection details</legend>
-          <p id="visibility-help">Choose what friends and public visitors can see when they have access to your collection. You can see all your details on your own collection.</p>
+          <p id="visibility-help">Choose which details to show on your shared collection. Sharing your picture also shows it beside your name to friends, and to other readers if you have a public collection with a public handle. You can always see your own picture.</p>
           <div>
-            <label><input type="checkbox" value="avatar">Show profile picture</label>
+            <label><input type="checkbox" id="share-profile-picture" value="avatar">Show profile picture</label>
             <label><input type="checkbox" value="bio">Show bio</label>
             <label><input type="checkbox" value="location">Show location</label>
             <label><input type="checkbox" value="favoriteSeries">Show favorite series</label>
@@ -152,6 +138,7 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
       </form>
     </section>
     <section class="profile-card"><h2>Profile picture</h2>
+      <p class="muted"><span id="picture-visibility-status"></span> <a href="#share-profile-picture" id="picture-visibility-link">Change picture visibility</a></p>
       <form id="profile-avatar"><div class="avatar-options">
         <span class="avatar profile-avatar" aria-hidden="true"></span>
         <fieldset><legend>Picture source</legend>
@@ -188,7 +175,18 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
   for (const name of ['displayName','bio','location','favoriteSeries']) details.elements[name].value = profile[name] ?? '';
   const visibilityInputs = [...details.querySelectorAll('.collection-visibility input')];
   for (const input of visibilityInputs) input.checked = profile.collectionVisibility?.[input.value] === true;
-  displayAvatar(picture, profile);
+  function updatePicture() {
+    displayAvatar(picture, profile);
+    const shared = profile.collectionVisibility?.avatar === true;
+    content.querySelector('#picture-visibility-status').textContent = shared
+      ? 'Your picture is shared with people who can see your collection.'
+      : 'Only you can see your picture.';
+  }
+  content.querySelector('#picture-visibility-link').onclick = event => {
+    event.preventDefault();
+    content.querySelector('#share-profile-picture').focus();
+  };
+  updatePicture();
   // A picture-sharing change and a picture upload can both replace the avatar URL.
   const saveButtons = [details, avatar].map(form => form.querySelector('[type="submit"]'));
   async function save(action) {
@@ -200,7 +198,7 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
   function changed(values, text) {
     Object.assign(profile, values);
     saved(profile);
-    if (current()) { displayAvatar(picture, profile); message(text); }
+    if (current()) { updatePicture(); message(text); }
   }
   details.onsubmit = event => {
     event.preventDefault();

@@ -109,6 +109,8 @@ internal static class MemberChecks
         db.ChangeTracker.Clear();
 
         using var formerSession = await signIn(reader);
+        using var friend = await signIn(collector);
+        var sharedAvatar = await CheckAvatarAttribution(formerSession, friend, sessions[1], admin, visitor, reader, edition.Id, correction.Id, token);
         await Expect(formerSession.GetAsync("/api/collection"), HttpStatusCode.OK);
         await Expect(visitor.GetAsync("/api/public/collections/" + token), HttpStatusCode.OK);
         await Expect(Delete(visitor, reader.Id, Email), HttpStatusCode.Unauthorized);
@@ -125,6 +127,7 @@ internal static class MemberChecks
         await Expect(Delete(owner, reader.Id, Email), HttpStatusCode.NotFound);
         await Expect(Delete(owner, otherVoter.Id, otherVoter.DisplayName), HttpStatusCode.NoContent);
         await Expect(formerSession.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
+        await Expect(CoverChecks.ImageAt(visitor, sharedAvatar), HttpStatusCode.NotFound);
         await Expect(visitor.GetAsync("/api/public/collections/" + token), HttpStatusCode.NotFound);
         await Expect(visitor.GetAsync("/api/public/collections/by-handle/retiring-reader"), HttpStatusCode.NotFound);
         var matches = await owner.GetFromJsonAsync<JsonElement>(Directory + "?q=Retiring");
@@ -161,6 +164,46 @@ internal static class MemberChecks
         Check(await db.Reports.AnyAsync(r => r.Id == report.Id && r.ReporterId != reader.Id)
             && await db.Audit.AnyAsync(a => a.Action == "member.deleted" && a.SubjectId == reader.Id && a.ActorId == members[5].Id),
             "Deletion lost the moderation report or its owner audit record.");
+    }
+
+    private static async Task<string> CheckAvatarAttribution(HttpClient reader, HttpClient friend, HttpClient pending,
+        HttpClient admin, HttpClient visitor, Member author, Guid editionId, Guid correctionId, string token)
+    {
+        const string profile = "/api/account/profile";
+        async Task<string?> DirectoryPhoto() => (await admin.GetFromJsonAsync<JsonElement>(Directory + "?q=Retiring"))
+            .GetProperty("items").EnumerateArray().Single(m => m.GetProperty("id").GetGuid() == author.Id).GetProperty("avatarUrl").GetString();
+        async Task<string?> FriendPhoto(HttpClient viewer) => (await viewer.GetFromJsonAsync<JsonElement>("/api/sharing"))
+            .GetProperty("relationships").EnumerateArray().Single(m => m.GetProperty("displayName").GetString() == author.DisplayName)
+            .GetProperty("avatarUrl").GetString();
+        async Task<string?> HistoryPhoto(HttpClient viewer) => (await viewer.GetFromJsonAsync<JsonElement>($"/api/catalog/{editionId}/history"))
+            .EnumerateArray().Single(r => r.GetProperty("version").GetInt32() == 1).GetProperty("avatarUrl").GetString();
+
+        await Expect(reader.PutAsync(profile + "/avatar", new ByteArrayContent(ProfileChecks.Image())), HttpStatusCode.OK);
+        Check((await HistoryPhoto(reader))?.StartsWith(profile + "/avatar?", StringComparison.Ordinal) == true &&
+            await DirectoryPhoto() is null && await FriendPhoto(friend) is null && await HistoryPhoto(visitor) is null,
+            "Private attribution must show the picture only to its owner.");
+        await Expect(reader.PutAsJsonAsync(profile, new { author.DisplayName,
+            collectionVisibility = new { bio = false, location = false, favoriteSeries = false, avatar = true } }), HttpStatusCode.OK);
+        var shared = await HistoryPhoto(visitor) ?? throw new InvalidOperationException("Public contributor picture is missing.");
+        Check(!shared.Contains(author.Id.ToString(), StringComparison.OrdinalIgnoreCase) && !shared.Contains(token) &&
+            await DirectoryPhoto() == shared && await FriendPhoto(pending) == shared, "Authorized identities did not share a safe avatar URL.");
+        var reviews = (await friend.GetFromJsonAsync<JsonElement>($"/api/proposals/{correctionId}")).GetProperty("reviews");
+        Check(reviews.EnumerateArray().Single(r => r.GetProperty("memberId").GetGuid() == author.Id).GetProperty("avatarUrl").GetString() == shared,
+            "A review from a friend did not carry their picture.");
+        using (var image = await CoverChecks.ImageAt(visitor, shared))
+        {
+            image.EnsureSuccessStatusCode();
+            CoverChecks.CheckImageHeaders(image);
+            Check(image.Content.Headers.ContentType?.MediaType == "image/jpeg", "Public identity picture did not return JPEG.");
+        }
+        await Expect(reader.PutAsJsonAsync("/api/sharing/handle", new { handle = (string?)null }), HttpStatusCode.OK);
+        Check(await HistoryPhoto(visitor) is null && await DirectoryPhoto() is null && await FriendPhoto(pending) is null &&
+            await FriendPhoto(friend) == shared, "A token-only shelf exposed its member's avatar outside its permitted audience.");
+        await Expect(CoverChecks.ImageAt(visitor, shared), HttpStatusCode.NotFound);
+        await Expect(CoverChecks.ImageAt(friend, shared), HttpStatusCode.OK);
+        await Expect(reader.PutAsJsonAsync("/api/sharing/handle", new { handle = "retiring-reader" }), HttpStatusCode.OK);
+        await Expect(CoverChecks.ImageAt(visitor, shared), HttpStatusCode.OK);
+        return shared;
     }
 
     public static async Task CheckSelfDeletion(LibraryDatabase db, Func<Member, Task<HttpClient>> signIn,

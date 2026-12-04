@@ -5,9 +5,9 @@ import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriend
 import {bookScanner} from './book-scanner.js';
 import {adminSections, showMembers} from './admin-members.js?v=reports';
 import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js';
+import {escape, memberIdentity} from './member-avatar.js';
 
 const $ = selector => document.querySelector(selector);
-const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function choiceOptions(entries, prompt) {
   const choices = [...entries].sort((a, b) => compareLabels(a[1], b[1]));
   if (prompt !== undefined) choices.unshift(['', prompt]);
@@ -76,8 +76,10 @@ async function api(path, method, data, signal) {
   return (await apiResponse(path, method, data, signal)).data;
 }
 function message(text) {$('#notice').textContent=text;$('#notice').hidden=!text;}
-function modal(title, html) {
-  $('#dialog-title').textContent=title;$('#dialog-content').innerHTML=html;$('#dialog-error').hidden=true;
+function modal(title, html, member) {
+  if (member) $('#dialog-title').innerHTML=memberIdentity(member, title);
+  else $('#dialog-title').textContent=title;
+  $('#dialog-content').innerHTML=html;$('#dialog-error').hidden=true;
   if (!$('#dialog').open) $('#dialog').showModal();
 }
 function closeModal() {$('#dialog').close();}
@@ -529,7 +531,7 @@ async function showProposal(id) {
     ${state.account.member?.isAdmin&&p.state===0?`<section class="form-section"><h3>Administrator decision</h3><div class="actions">${!p.withdrawn && p.baseVersion===(p.current?.version??0) ? '<button id="admin-approve" class="primary">Approve as administrator</button>' : ''}<button class="danger" data-reject="${p.id}">Reject submission</button></div></section>`:''}
     ${p.state===1 && p.current && !p.withdrawn ? `<div class="actions"><button class="primary" data-add="0" data-id="${p.editionId}">Add to collection</button><button data-history="${p.editionId}">Revision history</button></div>` : ''}
     <div class="actions"><button data-report="${p.id}" data-is-proposal="true">Report a problem</button></div>
-    ${(p.decisions||[]).map(d=>`<p class="notice">Administrator decision: ${escape(d.reason)}</p>`).join('')}<h3 class="form-section">Reviews</h3>${p.reviews.length?p.reviews.map(r=>`<div class="review-comment"><strong>${escape(r.displayName)}</strong> · ${r.approve?'Approved':'Correction requested'}<p>${escape(r.comment)}</p></div>`).join(''):'<p class="muted">No community reviews.</p>'}`);
+    ${(p.decisions||[]).map(d=>`<p class="notice">Administrator decision: ${escape(d.reason)}</p>`).join('')}<h3 class="form-section">Reviews</h3>${p.reviews.length?p.reviews.map(r=>`<div class="review-comment"><strong>${memberIdentity(r)}</strong> · ${r.approve?'Approved':'Correction requested'}<p>${escape(r.comment)}</p></div>`).join(''):'<p class="muted">No community reviews.</p>'}`);
   if($('#review-form')) {
     const save=async approve=>{await api('/api/proposals/'+id+'/review','POST',{approve,confirmsLicense:$('#license-check').checked,confirmsMetadata:$('#metadata-check').checked,comment:$('#review-comment').value});await showProposal(id);if(['submissions','reviews'].includes(state.view))await navigate(state.view,false);};
     $('#review-form').onsubmit=e=>{e.preventDefault();busy(e.submitter,()=>save(true));};
@@ -657,7 +659,7 @@ function metadataDetails(m) {
 }
 async function showHistory(id) {
   const rows=await api('/api/catalog/'+id+'/history');
-  modal('Definition revision history',rows.map((row,i)=>`<details class="revision" ${i===0?'open':''}><summary>Revision ${row.version} · ${escape(row.contributor)}</summary><p class="muted">${approvalLabel(row.approvalSource)} · Submitted ${new Date(row.submittedAt).toLocaleDateString()}</p>${metadataDetails(row.metadata)}<p>${escape(row.metadata.eligibilityNotes)}</p><a href="${escape(row.metadata.officialSourceUrl)}" target="_blank" rel="noopener noreferrer">License reference ↗</a></details>`).join(''));
+  modal('Definition revision history',rows.map((row,i)=>`<details class="revision" ${i===0?'open':''}><summary>Revision ${row.version} · ${memberIdentity({displayName:row.contributor, avatarUrl:row.avatarUrl})}</summary><p class="muted">${approvalLabel(row.approvalSource)} · Submitted ${new Date(row.submittedAt).toLocaleDateString()}</p>${metadataDetails(row.metadata)}<p>${escape(row.metadata.eligibilityNotes)}</p><a href="${escape(row.metadata.officialSourceUrl)}" target="_blank" rel="noopener noreferrer">License reference ↗</a></details>`).join(''));
 }
 function decisionForm(title,description,save,{verifyEdition=false,onCancel}={}) {
   modal(title,`<p>${escape(description)}</p><form id="decision-form">${verifyEdition?reviewChecks(true):''}

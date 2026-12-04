@@ -11,15 +11,17 @@ public static class ModerationEndpoints
 {
     public static void Map(WebApplication app)
     {
-        app.MapGet("/api/catalog/{id:guid}/history", async (Guid id, LibraryDatabase db, CancellationToken ct) =>
+        app.MapGet("/api/catalog/{id:guid}/history", async (Guid id, HttpContext context, LibraryDatabase db, CancellationToken ct) =>
         {
             if (!await db.Definitions.AnyAsync(x => x.Id == id && x.Version > 0 && !x.Withdrawn)) return Results.NotFound();
             var rows = await (from p in db.Proposals.AsNoTracking() join member in db.Members.IgnoreQueryFilters() on p.SubmitterId equals member.Id
                 where p.EditionId == id && p.State == ReviewState.Approved orderby p.BaseVersion descending
-                select new { p.Id, p.BaseVersion, p.Metadata, p.SubmittedAt, member.DisplayName }).ToArrayAsync(ct);
+                select new { p.Id, p.BaseVersion, p.Metadata, p.SubmittedAt, p.SubmitterId, member.DisplayName }).ToArrayAsync(ct);
+            var avatars = await ProfileEndpoints.VisibleAvatarUrls(db, AccountAuthentication.UserId(context.User), rows.Select(p => p.SubmitterId), ct);
             var sources = await CatalogService.ApprovalSourcesAsync(db, rows.Select(p => p.Id).ToArray(), ct);
             return Results.Ok(rows.Select(p => new { p.Id, version = p.BaseVersion + 1, metadata = JsonSerializer.Deserialize<EditionMetadata>(p.Metadata, CatalogService.Json),
-                submittedAt = DateTimeOffset.FromUnixTimeMilliseconds(p.SubmittedAt), contributor = p.DisplayName,
+                submittedAt = DateTimeOffset.FromUnixTimeMilliseconds(p.SubmittedAt), contributor = SharingEndpoints.DisplayName(p.DisplayName),
+                avatarUrl = avatars.GetValueOrDefault(p.SubmitterId),
                 approvalSource = sources[p.Id], initialImport = sources[p.Id] == "initialImport" }));
         });
         app.MapPost("/api/reports", async (ReportRequest request, HttpContext context, LibraryDatabase db) =>
@@ -131,11 +133,11 @@ public static class ModerationEndpoints
         });
         if (search.Length > 0)
             query = query.Where(member => member.DisplayName.ToLower().Contains(search) || member.Email != null && member.Email.Contains(search));
-        return Results.Ok(new
-        {
-            total = await query.CountAsync(ct),
-            items = await query.OrderBy(member => member.DisplayName).ThenBy(member => member.Id).Skip(skip ?? 0).Take(50).ToArrayAsync(ct)
-        });
+        var total = await query.CountAsync(ct);
+        var page = await query.OrderBy(member => member.DisplayName).ThenBy(member => member.Id).Skip(skip ?? 0).Take(50).ToArrayAsync(ct);
+        var avatars = await ProfileEndpoints.VisibleAvatarUrls(db, AccountAuthentication.UserId(context.User), page.Select(m => m.Id), ct);
+        return Results.Ok(new { total, items = page.Select(m => new { m.Id, m.DisplayName, m.IsAdmin, m.IsOwner, m.Suspended, m.Email,
+            avatarUrl = avatars.GetValueOrDefault(m.Id) }) });
     }
 
     private static async Task<IResult> DeleteMember(Guid id, [FromBody] DeleteMemberRequest request, HttpContext context, LibraryDatabase db, CancellationToken ct)

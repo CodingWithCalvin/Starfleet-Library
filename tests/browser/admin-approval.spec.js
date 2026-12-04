@@ -9,6 +9,7 @@ test('an administrator publishes their submission, adds it, and approves a corre
   const dialog = page.getByRole('dialog');
   const title = 'Zenith browser approval ' + browserName;
   let copy;
+  const uploadedPictures = [];
   async function publish(reason) {
     await dialog.getByRole('button', {name:'Approve as administrator', exact:true}).click();
     await dialog.getByRole('checkbox', {name:/officially licensed Star Trek/i}).check();
@@ -42,7 +43,27 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await expect(reader.getByRole('dialog').getByRole('button', {name:'Approve this revision', exact:true})).toBeVisible();
     await expect(reader.getByRole('button', {name:'Approve as administrator', exact:true})).toHaveCount(0);
 
+    const image = readFileSync(new URL('../../src/StarfleetLibrary.Server/wwwroot/email/starfleet-library.png', import.meta.url));
+    for (const session of [reader, page]) {
+      const {csrf} = await (await session.request.get('/api/account')).json();
+      const upload = await session.request.put('/api/account/profile/avatar', {headers:{'X-CSRF-Token':csrf}, data:image});
+      expect(upload.ok()).toBe(true);
+      uploadedPictures.push({session, csrf});
+    }
+    const review = reader.getByRole('dialog');
+    await review.getByRole('checkbox', {name:/officially licensed Star Trek/i}).check();
+    await review.getByRole('checkbox', {name:/edition, ISBN, format, artwork and metadata/i}).check();
+    await review.getByLabel('Review notes').fill('Checked the edition.');
+    await review.getByRole('button', {name:'Approve this revision'}).click();
+    await expect(review).toBeHidden();
+    await reader.locator(`[data-proposal="${proposal.id}"]`).click();
+    const ownReview = review.locator('.review-comment').filter({hasText:'Checked the edition.'});
+    await expect.poll(() => ownReview.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+
     await publish('Checked the publisher and metadata for the submitted edition.');
+    const privateReviewer = dialog.locator('.review-comment').filter({hasText:'Checked the edition.'});
+    await expect(privateReviewer).toBeVisible();
+    await expect(privateReviewer.locator('img')).toHaveCount(0);
     const [added] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/collection') && r.request().method() === 'POST'),
       dialog.getByRole('button', {name:'Add to collection', exact:true}).click()
@@ -68,7 +89,14 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await expect(dialog.getByRole('heading', {name:'Your copies'})).toBeVisible();
     await dialog.getByRole('button', {name:'Revision history'}).click();
     await expect(dialog.getByText(/Approved by administrator/i)).toHaveCount(2);
+    const contributorPhotos = dialog.locator('.revision summary img');
+    await expect(contributorPhotos).toHaveCount(2);
+    await expect.poll(() => contributorPhotos.evaluateAll(images => images.every(i => i.naturalWidth > 0))).toBe(true);
   } finally {
+    for (const {session, csrf} of uploadedPictures) {
+      const cleanup = await session.request.delete('/api/account/profile/avatar', {headers:{'X-CSRF-Token':csrf}});
+      expect(cleanup.ok()).toBe(true);
+    }
     if (copy) {
       const {csrf} = await (await page.request.get('/api/account')).json();
       const cleanup = await page.request.post('/api/collection', {headers:{'X-CSRF-Token':csrf}, data:{...copy, deleted:true}});
