@@ -17,6 +17,11 @@ test('the owner chooses the profile details that accompany their collection', as
   const series = 'Deep Space Nine';
   const visibility = page.getByRole('group', {name:'Shared collection details'});
   const option = name => visibility.getByRole('checkbox', {name, exact:true});
+  async function expectPicture(container) {
+    const image = container.locator('img');
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  }
   async function save() {
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/account/profile') && r.request().method() === 'PUT'),
@@ -43,7 +48,7 @@ test('the owner chooses the profile details that accompany their collection', as
     await page.goto('/?view=collection');
     await expect(myHeading.getByRole('heading', {name:'Collection', exact:true})).toBeVisible();
     for (const text of [displayName, bio, location, series]) await expect(myHeading).toContainText(text);
-    await expect.poll(() => myHeading.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    await expectPicture(myHeading);
     await expect(page.locator('.cover-tile')).toHaveCount(1);
 
     await page.goto('/?view=friends');
@@ -59,7 +64,7 @@ test('the owner chooses the profile details that accompany their collection', as
 
     await page.goto(publicUrl);
     await expect(myHeading.getByRole('heading', {name:sharedTitle})).toBeVisible();
-    await expect.poll(() => myHeading.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    await expectPicture(myHeading);
     for (const text of [bio, location, series]) await expect(myHeading).not.toContainText(text);
 
     await page.goto('/?view=profile');
@@ -75,7 +80,7 @@ test('the owner chooses the profile details that accompany their collection', as
     await expect(publicHeading).toContainText(bio);
     await expect(publicHeading).toContainText(series);
     await expect(publicHeading).not.toContainText(location);
-    await expect.poll(() => publicHeading.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    await expectPicture(publicHeading);
     expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await visitor.getByRole('button', {name:'Book catalog', exact:true}).click();
     await expect(publicHeading.getByRole('heading', {name:'Book catalog'})).toBeVisible();
@@ -92,19 +97,21 @@ test('the owner chooses the profile details that accompany their collection', as
     await page.getByRole('button', {name:'Save handle'}).click();
     await expect(link).toHaveValue(new RegExp('/u/' + handle + '$'));
     await member.reload();
-    await expect.poll(() => directoryName.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    await expectPicture(directoryName);
+    await member.getByRole('button', {name:'Manage ' + displayName, exact:true}).click();
+    await expectPicture(member.getByRole('dialog').getByRole('heading', {name:'Manage ' + displayName, exact:true}));
     await member.goto('/?view=friends');
     await member.getByLabel('Friend code', {exact:true}).fill(friendCode);
     await member.getByRole('button', {name:'Send friend request'}).click();
     const peer = member.getByRole('listitem').filter({hasText:displayName});
     await expect(peer.getByRole('button', {name:'Cancel request'})).toBeVisible();
-    await expect.poll(() => peer.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    await expectPicture(peer);
     await page.goto('/?view=friends');
     await page.getByRole('button', {name:'Accept', exact:true}).click();
     await expect(page.getByRole('button', {name:'Remove friend'})).toBeVisible();
     await member.reload();
     await expect(peer.getByRole('link', {name:'View collection'})).toBeVisible();
-    await expect.poll(() => peer.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    await expectPicture(peer);
 
     await page.goto('/?view=profile');
     await option('Show bio').uncheck();
@@ -134,7 +141,7 @@ test('the owner chooses the profile details that accompany their collection', as
     await page.goto('/?view=collection');
     await expect(myHeading.getByRole('heading', {name:'Collection', exact:true})).toBeVisible();
     await expect(page.locator('.cover-tile')).toHaveCount(1);
-    await expect.poll(() => myHeading.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    await expectPicture(myHeading);
     await page.route('**/api/account/profile/avatar?*', route => route.fulfill({status:404}));
     const [failed] = await Promise.all([
       page.waitForResponse(response => response.url().includes('/api/account/profile/avatar?') && response.status() === 404),
