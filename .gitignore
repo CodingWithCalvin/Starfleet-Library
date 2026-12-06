@@ -3,6 +3,9 @@
 .vs/
 .idea/
 *.user
+xcuserdata/
+DerivedData/
+*.xcresult/
 *.suo
 .DS_Store
 artifacts/

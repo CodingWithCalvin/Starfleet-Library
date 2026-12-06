@@ -1,0 +1,255 @@
+import SwiftUI
+
+struct SharedLibraryScreen: View {
+    let path: String
+    var body: some View { LibraryScreen(kind: .shared, path: path) }
+}
+
+struct LibraryScreen: View {
+    let kind: LibraryKind
+    let path: String?
+    @EnvironmentObject private var session: LibrarySession
+    @AppStorage private var layout: String
+    @State private var snapshot = ShelfSnapshot.empty
+    @State private var query = ""
+    @State private var filter = ShelfFilter()
+    @State private var showFilters = false
+    @State private var loaded = false
+    @State private var error = ""
+    @State private var loadID = UUID()
+
+    init(kind: LibraryKind, path: String? = nil) {
+        self.kind = kind
+        self.path = path
+        _layout = AppStorage(wrappedValue: kind == .catalog ? "Table" : "Covers", "starfleet.layout.\(kind.rawValue)")
+    }
+
+    private var available: Bool { session.isSignedIn || kind == .catalog || (kind == .shared && !(path?.hasPrefix("/api/sharing/") ?? false)) }
+    private var title: String { kind == .shared && !snapshot.displayName.isEmpty ? "\(snapshot.displayName)’s collection" : kind.title }
+    private var refreshKey: String { "\(kind.rawValue)|\(path ?? "")|\(session.member["id"].text)|\(session.generation)" }
+
+    var body: some View {
+        Group {
+            if !available { AccountScreen() }
+            else {
+                libraryContent
+                    .navigationTitle(title)
+                    .searchable(text: $query, prompt: "Title, author or ISBN")
+                    .toolbar { libraryToolbar }
+                    .sheet(isPresented: $showFilters) { filterSheet }
+            }
+        }
+        .task(id: refreshKey) { await load() }
+    }
+
+    @ViewBuilder private var libraryContent: some View {
+        if !error.isEmpty {
+            ShelfLoadError(message: error) { Task { await load() } }
+        } else if !loaded {
+            ProgressView("Loading books…")
+        } else {
+            let rows = filter.apply(snapshot.rows, query: query)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if !snapshot.displayName.isEmpty {
+                        ShelfIdentity(profile: snapshot.profile, name: snapshot.displayName)
+                    }
+                    if let token = snapshot.friendToken { PublicFriendAction(token: token) }
+                    let count = rows.reduce(0) { $0 + $1.count }
+                    Text(kind == .catalog ? "\(count) editions" : "\(count) \(count == 1 ? "copy" : "copies")").font(.subheadline).foregroundStyle(.secondary)
+                    if rows.isEmpty {
+                        if !query.isEmpty || filter != ShelfFilter() {
+                            ContentUnavailableView.search(text: query)
+                            Button("Clear search and filters") { query = ""; filter = ShelfFilter() }
+                        } else {
+                            ContentUnavailableView("No books yet", systemImage: "books.vertical")
+                            if kind == .collection || kind == .wishlist {
+                                NavigationLink("Browse book catalog") { LibraryScreen(kind: .catalog) }
+                            }
+                        }
+                    } else if layout == "Covers" { coverGrid(rows) }
+                    else if layout == "Cards" { cardList(rows) }
+                    else { table(rows) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+            .refreshable { await load() }
+        }
+    }
+
+    @ToolbarContentBuilder private var libraryToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { showFilters = true } label: {
+                Label("Filters", systemImage: filter == ShelfFilter() ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            }
+            Menu {
+                Picker("Layout", selection: $layout) {
+                    ForEach(["Cards", "Covers", "Table"], id: \.self) { Text($0).tag($0) }
+                }
+                if kind != .shared {
+                    NavigationLink { ScanScreen() } label: { Label("Scan barcode", systemImage: "barcode.viewfinder") }
+                    if session.isSignedIn {
+                        NavigationLink { DefinitionEditor() } label: { Label("Submit a book", systemImage: "plus") }
+                    }
+                }
+                if kind == .wishlist {
+                    Button { ShelfPrint.present(title: "Starfleet Library · Wishlist", text: printableWishlist) } label: { Label("Print wishlist", systemImage: "printer") }
+                    ShareLink(item: printableWishlist, subject: Text("Starfleet Library wishlist")) { Label("Share wishlist", systemImage: "square.and.arrow.up") }
+                }
+                if kind == .collection {
+                    NavigationLink { FriendsScreen() } label: { Label("Share collection", systemImage: "person.2") }
+                }
+            } label: { Label("Library options", systemImage: "ellipsis.circle") }
+        }
+    }
+
+    private var printableWishlist: String {
+        filter.apply(snapshot.rows, query: query).map { r in
+            ["☐ " + r.title, r.authors, r.seriesLabel, r.formatLabel, r.metadata["isbn"].text].filter { !$0.isEmpty }.joined(separator: " · ")
+        }.joined(separator: "\n")
+    }
+
+    private var filterSheet: some View {
+        NavigationStack {
+            Form {
+                ShelfFilterFields(filter: $filter, includeReading: kind == .collection || kind == .wishlist)
+                Button("Reset filters") { filter = ShelfFilter() }
+            }
+            .navigationTitle("Filter books").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showFilters = false } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func destination(_ row: ShelfRow, group: [ShelfRow] = []) -> some View {
+        EditionScreen(edition: row.edition, group: group, shared: kind == .shared, knownWithdrawn: snapshot.withdrawn.contains(row.edition["id"].text), selectedCopy: row.copy)
+    }
+
+    private func coverGrid(_ rows: [ShelfRow]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 126), spacing: 10)], spacing: 12) {
+            ForEach(ShelfGroup.group(rows)) { group in
+                let row = group.representative
+                NavigationLink {
+                    destination(row, group: group.rows)
+                } label: {
+                    CoverImage(assetID: row.metadata["coverAssetId"].text, title: row.title)
+                        .overlay(alignment: .bottomLeading) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                ForEach(group.formatBadges, id: \.self) { badge in
+                                    Text(badge).font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background(.black.opacity(0.8), in: Capsule()).foregroundStyle(.white)
+                                }
+                            }.padding(5)
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(([row.title] + group.formatBadges).joined(separator: ", "))
+            }
+        }
+    }
+
+    private func cardList(_ rows: [ShelfRow]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 10) {
+            ForEach(rows) { row in
+                NavigationLink { destination(row) } label: {
+                    HStack(spacing: 12) {
+                        CoverImage(assetID: row.metadata["coverAssetId"].text, title: row.title).frame(width: 52)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.typeLabel).font(.caption.bold()).foregroundStyle(.secondary)
+                            Text(row.title).font(.headline)
+                            Text(row.authors).font(.subheadline)
+                            Text(row.formatLabel + (row.count > 1 ? " ×\(row.count)" : "")).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                    }
+                    .padding(10).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func table(_ rows: [ShelfRow]) -> some View {
+        ScrollView(.horizontal) {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                tableRow(["Title", "Author", "Series / #", "Format", "ISBN", "Copies"]).font(.subheadline.bold())
+                ForEach(rows) { row in
+                    Divider()
+                    NavigationLink { destination(row) } label: {
+                        tableRow([row.title, row.authors, row.typeLabel, row.formatLabel, row.metadata["isbn"].text, String(row.count)])
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func tableRow(_ values: [String]) -> some View {
+        let widths: [CGFloat] = [184, 138, 95, 85, 125, 55]
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            ForEach(values.indices, id: \.self) { index in
+                Text(values[index]).font(index == 0 ? .subheadline.weight(.semibold) : .subheadline)
+                    .frame(width: widths[index], alignment: .leading)
+            }
+        }.padding(.vertical, 9).contentShape(Rectangle())
+    }
+
+    @MainActor private func load() async {
+        let request = UUID()
+        loadID = request
+        guard available else { snapshot = .empty; loaded = false; error = ""; return }
+        error = ""
+        do {
+            var rows: [ShelfRow]
+            var profile: JSON = .null
+            var name = ""
+            var token: String?
+            var withdrawn = Set<String>()
+            switch kind {
+            case .shared:
+                guard let path else { throw URLError(.badURL) }
+                let response = try await session.getLocated(path)
+                let shelf = response.value
+                name = shelf["displayName"].text
+                profile = shelf["profile"]
+                if path.hasPrefix("/api/public/collections/") {
+                    let canonical = path.contains("/by-handle/") ? (response.contentLocation ?? "") : path
+                    if let url = URL(string: canonical), url.host == nil || url.host == LibraryAPI.production.host {
+                        let segments = url.path.split(separator: "/")
+                        if segments.count == 4, segments.prefix(3).map(String.init) == ["api","public","collections"],
+                           let value = segments.last, value.count == 32, value.allSatisfy(\.isHexDigit) { token = String(value) }
+                    }
+                }
+                rows = await Task.detached(priority: .userInitiated) { shelf["editions"].items.map { ShelfRow(edition: $0) } }.value
+            case .catalog:
+                var editions = [JSON]()
+                while true {
+                    try Task.checkCancellation()
+                    let page = try await session.get("/api/catalog", query: ["skip": String(editions.count)])
+                    let next = page["editions"].items
+                    editions.append(contentsOf: next)
+                    if next.isEmpty || editions.count >= page["total"].int { break }
+                }
+                let all = editions
+                rows = await Task.detached(priority: .userInitiated) { all.map { ShelfRow(edition: $0) } }.value
+            case .collection, .wishlist:
+                let shelf = try await session.get("/api/collection")
+                let ownership = kind == .wishlist ? 1 : 0
+                rows = await Task.detached(priority: .userInitiated) { ShelfRow.copies(shelf, ownership: ownership) }.value
+                withdrawn = Set(shelf["withdrawn"].items.map(\.text))
+                if kind == .collection {
+                    profile = (try? await session.get("/api/account/profile")) ?? session.member
+                    name = profile["displayName"].text
+                }
+            }
+            guard !Task.isCancelled && loadID == request else { return }
+            snapshot = ShelfSnapshot(rows: rows, profile: profile, displayName: name, friendToken: token, withdrawn: withdrawn)
+            loaded = true
+        } catch {
+            if !Task.isCancelled && loadID == request {
+                self.error = error.localizedDescription
+                snapshot = .empty
+            }
+        }
+    }
+}

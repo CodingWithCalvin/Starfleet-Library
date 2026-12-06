@@ -1,0 +1,136 @@
+import Foundation
+
+enum LibraryKind: String {
+    case collection, wishlist, catalog, shared
+    var title: String {
+        switch self {
+        case .collection: return "Collection"
+        case .wishlist: return "Wishlist"
+        case .catalog: return "Book catalog"
+        case .shared: return "Shared collection"
+        }
+    }
+}
+
+struct ShelfRow: Identifiable {
+    let edition: JSON
+    let copy: JSON
+    let series: Int
+    let membership: ArcMembership
+    let arcLabel: String
+    let searchTerms: [String]
+    let count: Int
+    var metadata: JSON { edition["metadata"] }
+    var id: String { copy.isNull ? edition["id"].text : copy["id"].text }
+    var work: String { edition["workId"].text.isEmpty ? edition["id"].text : edition["workId"].text }
+    var title: String { metadata["title"].text }
+    var authors: String { metadata["authors"].text }
+    var format: Int { metadata["format"].int }
+    var formatLabel: String { ShelfText.label(CurationLabels.formats, format) }
+    var seriesLabel: String {
+        let number = metadata["bookNumber"].text
+        return ShelfText.label(ShelfText.seriesCodes, series) + (number.isEmpty ? "" : " #\(number)")
+    }
+    var typeLabel: String { metadata["kind"].int == 1 ? "COMIC · \(seriesLabel)" : seriesLabel }
+
+    init(edition: JSON, copy: JSON = .null, reference: ShelfReference = .shared) {
+        self.edition = edition
+        self.copy = copy
+        let m = edition["metadata"]
+        let mainSeries = ShelfText.series(m)
+        series = mainSeries
+        let membership = reference.memberships(m, series: mainSeries)
+        self.membership = membership
+        count = max(1, edition["count"].int)
+        arcLabel = reference.arcs.compactMap { arc -> String? in
+            guard membership.arcs.contains(arc.id) else { return nil }
+            if membership.omnibus.contains(arc.id) { return arc.name + " · Omnibus" }
+            let parts = arc.parts.filter { membership.parts.contains(PartID(arc: arc.id, number: $0.number)) }
+            guard parts.count == 1, let p = parts.first else { return arc.name }
+            return arc.name + " · " + (p.label ?? "Part \(p.number)")
+        }.joined(separator: " · ")
+        let fields = ["title","authors","isbn","publisherIdentifier","bookNumber"].map { m[$0].text }
+        let labels = [ShelfText.label(CurationLabels.series, mainSeries), ShelfText.label(ShelfText.seriesCodes, mainSeries), m["kind"].int == 1 ? "COMIC" : "", arcLabel]
+        searchTerms = (fields + labels).map(ShelfText.searchable)
+    }
+
+    static func copies(_ data: JSON, ownership: Int? = nil) -> [ShelfRow] {
+        let editions = Dictionary(data["editions"].items.map { ($0["id"].text, $0) }, uniquingKeysWith: { $1 })
+        return data["copies"].items.compactMap { c in
+            guard !c["deleted"].flag, ownership == nil || ownership == c["ownership"].int,
+                  let e = editions[c["editionId"].text] else { return nil }
+            return ShelfRow(edition: e, copy: c)
+        }
+    }
+}
+
+enum ShelfSort: String, CaseIterable {
+    case author = "Author", newest = "Newest", series = "Series / number", title = "Title"
+}
+
+struct ShelfFilter: Equatable {
+    var series = -1
+    var arc = ""
+    var format = -1
+    var kind = -1
+    var reading = -1
+    var sort: ShelfSort = .title
+
+    func apply(_ rows: [ShelfRow], query: String) -> [ShelfRow] {
+        let key = ShelfText.searchable(query)
+        return rows.filter { r in
+            (series < 0 || series == r.series) && (arc.isEmpty || r.membership.arcs.contains(arc))
+            && (format < 0 || format == r.format) && (kind < 0 || kind == r.metadata["kind"].int)
+            && (reading < 0 || r.copy["readingStatus"].int == reading)
+            && (query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!key.isEmpty && r.searchTerms.contains { $0.contains(key) }))
+        }.sorted { a, b in
+            switch sort {
+            case .author:
+                let c = a.authors.localizedStandardCompare(b.authors)
+                if c != .orderedSame { return c == .orderedAscending }
+            case .newest:
+                let c = a.copy["addedAt"].text.compare(b.copy["addedAt"].text)
+                if c != .orderedSame { return c == .orderedDescending }
+            case .series:
+                let c = ShelfText.label(CurationLabels.series, a.series).localizedStandardCompare(ShelfText.label(CurationLabels.series, b.series))
+                if c != .orderedSame { return c == .orderedAscending }
+                let n = a.metadata["bookNumber"].text.localizedStandardCompare(b.metadata["bookNumber"].text)
+                if n != .orderedSame { return n == .orderedAscending }
+            case .title: break
+            }
+            let title = a.title.localizedStandardCompare(b.title)
+            if title != .orderedSame { return title == .orderedAscending }
+            return a.format == b.format ? a.id < b.id : a.format < b.format
+        }
+    }
+}
+
+struct ShelfGroup: Identifiable {
+    let id: String
+    let rows: [ShelfRow]
+    var representative: ShelfRow { rows.first { !$0.metadata["coverAssetId"].text.isEmpty } ?? rows[0] }
+    var formatBadges: [String] {
+        let counts = Dictionary(grouping: rows, by: \.format).mapValues { $0.reduce(0) { $0 + $1.count } }
+        return counts.keys.sorted().map { n in
+            let count = counts[n] ?? 1
+            return ShelfText.label(CurationLabels.formats, n) + (count > 1 ? " ×\(count)" : "")
+        }
+    }
+    static func group(_ rows: [ShelfRow]) -> [Self] {
+        var order = [String](), works = [String: [ShelfRow]]()
+        for row in rows {
+            if works[row.work] == nil { order.append(row.work) }
+            works[row.work, default: []].append(row)
+        }
+        return order.compactMap { key in works[key].map { Self(id: key, rows: $0) } }
+    }
+}
+
+struct ShelfSnapshot {
+    let rows: [ShelfRow]
+    let profile: JSON
+    let displayName: String
+    let friendToken: String?
+    let withdrawn: Set<String>
+    static let empty = ShelfSnapshot(rows: [], profile: .null, displayName: "", friendToken: nil, withdrawn: [])
+}

@@ -1,0 +1,247 @@
+import SwiftUI
+
+struct EditionScreen: View {
+    let edition: JSON
+    var group: [ShelfRow] = []
+    var shared = false
+    var knownWithdrawn = false
+    var selectedCopy: JSON = .null
+
+    @EnvironmentObject private var session: LibrarySession
+    @State private var copies = [JSON]()
+    @State private var withdrawn = false
+    @State private var error = ""
+    @State private var loadError = ""
+    @State private var message = ""
+    @State private var busy = false
+    @State private var addIDs = [Int: String]()
+    init(edition: JSON, group: [ShelfRow] = [], shared: Bool = false, knownWithdrawn: Bool = false, selectedCopy: JSON = .null) {
+        self.edition = edition
+        self.group = group
+        self.shared = shared
+        self.knownWithdrawn = knownWithdrawn
+        self.selectedCopy = selectedCopy
+    }
+
+    private var id: String { edition["id"].text }
+    private var m: JSON { edition["metadata"] }
+    private var signed: Bool { session.isSignedIn && !shared }
+    private var unique: [JSON] {
+        var seen = Set<String>()
+        return group.map(\.edition).filter { seen.insert($0["id"].text).inserted }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                HStack(alignment: .top, spacing: 16) {
+                    CoverImage(assetID: m["coverAssetId"].text, title: m["title"].text).frame(width: 94)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(m["title"].text).font(.title2.bold())
+                        if !m["authors"].text.isEmpty { Text(m["authors"].text).foregroundStyle(.secondary) }
+                        Text(ShelfText.label(CurationLabels.formats, m["format"].int)).font(.caption.bold())
+                    }
+                    Spacer(minLength: 0)
+                }
+                let row = ShelfRow(edition: edition)
+                fact("Series", ShelfText.label(CurationLabels.series, row.series))
+                fact("Series number", m["bookNumber"].text)
+                fact("Story / arc", row.arcLabel)
+                if !m["publicationType"].isNull { fact("Publication type", ShelfText.label(CurationLabels.types, m["publicationType"].int)) }
+                else if m["kind"].int == 1 { fact("Type", "Comic") }
+                fact("ISBN", m["isbn"].text)
+                fact("Publisher identifier", m["publisherIdentifier"].text)
+                fact("Publisher", m["publisher"].text)
+                fact("Publication year", m["publicationYear"].text)
+                fact("Edition", m["edition"].text)
+                if m["pageCount"].int > 0 { fact("Pages", String(m["pageCount"].int)) }
+                if let url = URL(string: m["officialSourceUrl"].text), url.scheme == "https" { Link("Publisher or license-holder page", destination: url) }
+            }
+            if knownWithdrawn || withdrawn {
+                Section { Label("This definition has been withdrawn. Existing copies are still in your library.", systemImage: "info.circle") }
+            }
+            if shared {
+                Section("Editions in this collection") {
+                    ForEach(unique.isEmpty ? [edition] : unique, id: \.self) { e in
+                        let book = e["metadata"]
+                        VStack(alignment: .leading) {
+                            Text("\(ShelfText.label(CurationLabels.formats, book["format"].int)) ×\(max(1, e["count"].int))")
+                            Text([book["publisher"].text, book["publicationYear"].text, book["isbn"].text].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption)
+                        }
+                    }
+                }
+            } else {
+                if unique.count > 1 {
+                    Section("Other editions") {
+                        ForEach(unique.filter { $0["id"].text != id }, id: \.self) { e in
+                            NavigationLink { EditionScreen(edition: e) } label: {
+                                Text([ShelfText.label(CurationLabels.formats, e["metadata"]["format"].int), e["metadata"]["isbn"].text].filter { !$0.isEmpty }.joined(separator: " · "))
+                            }
+                        }
+                    }
+                }
+                if signed { memberActions }
+                else { NavigationLink("Sign in to add this book") { AccountScreen() } }
+            }
+        }
+        .navigationTitle("Book details").navigationBarTitleDisplayMode(.inline)
+        .task(id: "\(id)|\(session.member["id"].text)|\(session.generation)") { await loadCopies() }
+    }
+
+    @ViewBuilder private var memberActions: some View {
+        if !knownWithdrawn && !withdrawn {
+            Section("My library") {
+                Button { Task { await add(0) } } label: { Label("Add owned copy", systemImage: "plus.circle") }
+                Button { Task { await add(1) } } label: { Label("Add to wishlist", systemImage: "bookmark") }
+                if busy { ProgressView() }
+                if !message.isEmpty { Text(message).font(.footnote).foregroundStyle(.secondary) }
+                if !error.isEmpty { CurationNotice(message: error) }
+            }.disabled(busy)
+        }
+        if !loadError.isEmpty {
+            Section {
+                CurationNotice(message: loadError)
+                Button("Reload your copies") { Task { await loadCopies() } }
+            }
+        }
+        if !copies.isEmpty {
+            Section("Your copies") {
+                ForEach(copies, id: \.self) { copy in
+                    NavigationLink { ShelfCopyEditor(copy: copy, title: m["title"].text) } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            let state = copy["ownership"].int == 1 ? "Wishlist" : ShelfText.label(ShelfText.reading, copy["readingStatus"].int)
+                            Text(state)
+                            if !copy["notes"].text.isEmpty { Text(copy["notes"].text).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                        }
+                    }
+                }
+            }
+        }
+        Section("Community catalog") {
+            if !knownWithdrawn && !withdrawn {
+                NavigationLink("Propose a correction") { DefinitionEditor(edition: edition) }
+                NavigationLink("Submit another format") { DefinitionEditor(related: edition) }
+            }
+            NavigationLink("Definition history") { HistoryScreen(editionID: id) }
+            NavigationLink("Report a problem") { ReportScreen(subjectID: id, isProposal: false) }
+        }
+    }
+
+    @ViewBuilder private func fact(_ label: String, _ value: String) -> some View {
+        if !value.isEmpty { LabeledContent(label) { Text(value).textSelection(.enabled) } }
+    }
+
+    @MainActor private func add(_ ownership: Int) async {
+        guard !busy else { return }
+        busy = true; error = ""; message = ""
+        defer { busy = false }
+        let copyID = addIDs[ownership] ?? UUID().uuidString
+        addIDs[ownership] = copyID
+        let copy: JSON = .object(["id": .string(copyID), "editionId": .string(id), "revision": .number(0),
+            "ownership": .number(Double(ownership)), "readingStatus": .number(0), "currentPage": .number(0),
+            "rating": .number(0), "notes": .string(""), "addedAt": .string(Date().ISO8601Format()), "deleted": .bool(false)])
+        do {
+            _ = try await session.post("/api/collection", copy)
+            addIDs[ownership] = nil
+            message = ownership == 0 ? "Added an owned copy." : "Added to your wishlist."
+            session.changed()
+        } catch { self.error = error.localizedDescription }
+    }
+
+    @MainActor private func loadCopies() async {
+        guard signed else { copies = []; return }
+        do {
+            let data = try await session.get("/api/collection")
+            try Task.checkCancellation()
+            withdrawn = data["withdrawn"].items.contains(.string(id))
+            let mine = data["copies"].items.filter { !$0["deleted"].flag && $0["editionId"].text == id }
+            copies = mine.sorted {
+                if $0["id"] == selectedCopy["id"] { return $1["id"] != selectedCopy["id"] }
+                if $1["id"] == selectedCopy["id"] { return false }
+                return $0["addedAt"].text < $1["addedAt"].text
+            }
+            loadError = ""
+        } catch { if !Task.isCancelled { loadError = error.localizedDescription } }
+    }
+}
+
+struct ShelfCopyEditor: View {
+    let copy: JSON
+    let title: String
+    @EnvironmentObject private var session: LibrarySession
+    @Environment(\.dismiss) private var dismiss
+    @State private var ownership: Int
+    @State private var reading: Int
+    @State private var page: String
+    @State private var rating: Int
+    @State private var notes: String
+    @State private var confirmDelete = false
+    @State private var busy = false
+    @State private var error = ""
+    @State private var errorField = ""
+
+    init(copy: JSON, title: String) {
+        self.copy = copy; self.title = title
+        _ownership = State(initialValue: copy["ownership"].int)
+        _reading = State(initialValue: copy["readingStatus"].int)
+        _page = State(initialValue: String(copy["currentPage"].int))
+        _rating = State(initialValue: copy["rating"].int)
+        _notes = State(initialValue: copy["notes"].text)
+    }
+    var body: some View {
+        Form {
+            Section(title) {
+                ShelfPicker(title: "Shelf", choices: ["Owned","Wishlist"], selection: $ownership, any: false)
+                ShelfPicker(title: "Reading status", choices: ShelfText.reading, selection: $reading, any: false)
+                TextField("Current page", text: $page).keyboardType(.numberPad)
+                if errorField == "currentPage" { CurationNotice(message: error) }
+                Picker("Rating", selection: $rating) {
+                    Text("Unrated").tag(0)
+                    ForEach(1...5, id: \.self) { Text("\($0) \($0 == 1 ? "star" : "stars")").tag($0) }
+                }
+                TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...10)
+                if errorField == "notes" { CurationNotice(message: error) }
+            }
+            Section {
+                Button("Save changes") { Task { await save(deleting: false) } }
+                if errorField != "currentPage" && errorField != "notes" { CurationNotice(message: error) }
+            }
+            Section {
+                Button("Remove this copy", role: .destructive) { confirmDelete = true }
+            }
+        }
+        .disabled(busy)
+        .navigationTitle("Edit copy")
+        .onChange(of: page) { _, _ in if errorField == "currentPage" { error = "" } }
+        .onChange(of: notes) { _, _ in if errorField == "notes" { error = "" } }
+        .alert("Remove this copy?", isPresented: $confirmDelete) {
+            Button("Remove copy", role: .destructive) { Task { await save(deleting: true) } }
+            Button("Cancel", role: .cancel) { }
+        } message: { Text("Only this copy and its personal notes will be removed from your library.") }
+    }
+    @MainActor private func save(deleting: Bool) async {
+        guard !busy else { return }
+        error = ""; errorField = ""
+        var fields = copy.fields
+        if deleting { fields["deleted"] = .bool(true) }
+        else {
+            guard let current = Int(page), current >= 0 else { errorField = "currentPage"; error = "Enter a nonnegative page number."; return }
+            guard notes.utf16.count <= 20000 else { errorField = "notes"; error = "Use 20,000 characters or fewer."; return }
+            fields["ownership"] = .number(Double(ownership))
+            fields["readingStatus"] = .number(Double(reading))
+            fields["currentPage"] = .number(Double(current))
+            fields["rating"] = .number(Double(rating))
+            fields["notes"] = .string(notes)
+            fields["finishedAt"] = reading == 2 ? (copy["finishedAt"].isNull ? .string(Date().ISO8601Format()) : copy["finishedAt"]) : .null
+        }
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await session.post("/api/collection", .object(fields))
+            session.changed(); dismiss()
+        } catch {
+            errorField = (error as? APIError)?.field ?? ""
+            self.error = error.localizedDescription
+        }
+    }
+}

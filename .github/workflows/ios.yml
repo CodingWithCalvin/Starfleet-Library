@@ -1,0 +1,44 @@
+name: Native iPhone
+on:
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml', 'src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'tests/StarfleetLibrary.Server.Tests/**']
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml', 'src/StarfleetLibrary.Server/**', 'src/StarfleetLibrary.Core/**', 'tests/StarfleetLibrary.Server.Tests/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build native device app
+        run: |
+          xcodebuild -version
+          xcodebuild build -project ios/StarfleetLibrary.xcodeproj -scheme StarfleetLibrary \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath work/ios/device CODE_SIGNING_ALLOWED=NO
+      - name: Test native library on an iPhone simulator
+        run: bash ios/test-simulator.sh
+      - name: Package and verify sideload IPA
+        run: |
+          cd work/ios
+          mkdir -p Payload
+          ditto device/Build/Products/Release-iphoneos/StarfleetLibrary.app Payload/StarfleetLibrary.app
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' Payload/StarfleetLibrary.app/Info.plist)" = com.starfleetlibrary.ios
+          lipo -verify_arch arm64 Payload/StarfleetLibrary.app/StarfleetLibrary
+          ditto -c -k --keepParent Payload StarfleetLibrary-Swift-iPhone.ipa
+          unzip -tq StarfleetLibrary-Swift-iPhone.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StarfleetLibrary-Swift-iPhone
+          path: work/ios/StarfleetLibrary-Swift-iPhone.ipa
+          if-no-files-found: error

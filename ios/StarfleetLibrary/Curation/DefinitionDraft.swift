@@ -1,0 +1,103 @@
+import Foundation
+
+struct DefinitionDraft {
+    static let textKeys = ["title", "authors", "isbn", "publisherIdentifier", "publisher", "publicationYear", "edition", "bookNumber", "storyArcId", "officialSourceUrl", "eligibilityNotes"]
+    static let numericKeys = ["format", "publicationType", "series", "pageCount", "storyArcPart"]
+    var values: [String: String] = [:]
+    private var manual = Set<String>()
+    private var originalSuggestions: [String: String] = [:]
+    var workID = ""
+    let existing: JSON?
+    let proposal: JSON?
+    let row: JSON?
+    var locked: Bool { existing != nil || proposal != nil }
+
+    init(edition: JSON?, proposal: JSON?, related: JSON?, row: JSON?) {
+        existing = edition
+        self.proposal = proposal
+        self.row = row
+        values = ["publicationType":"0", "series":"7", "pageCount":"0"]
+        let source = proposal?["metadata"] ?? edition?["metadata"] ?? related?["metadata"]
+        if let source {
+            for (key, value) in source.fields { values[key] = CurationLabels.value(value) }
+        }
+        if let related {
+            for key in ["isbn", "publisherIdentifier", "edition", "format", "coverAssetId", "officialSourceUrl", "eligibilityNotes"] {
+                values[key] = ""
+            }
+            workID = related["workId"].text
+        }
+        if let row {
+            for key in Self.textKeys + Self.numericKeys where !row[key].isNull {
+                values[key] = CurationLabels.value(row[key])
+            }
+            values["publicationType"] = row["kind"].isNull || row["kind"].int != 1 ? "" : "1"
+        }
+    }
+
+    subscript(_ key: String) -> String { values[key] ?? "" }
+    func readOnly(_ key: String) -> Bool {
+        if locked && ["format", "isbn"].contains(key) { return true }
+        guard let row else { return false }
+        switch key {
+        case "format": return !row["format"].isNull
+        case "publicationType": return !row["kind"].isNull && row["kind"].int == 1
+        case "isbn": return !row["isbn"].text.isEmpty
+        case "title", "authors": return row["isbn"].text.isEmpty
+        default: return false
+        }
+    }
+
+    mutating func clearSuggestions() {
+        for (key, value) in originalSuggestions where !manual.contains(key) { values[key] = value }
+        originalSuggestions.removeAll()
+    }
+
+    mutating func edit(_ key: String, _ value: String) {
+        guard !readOnly(key) else { return }
+        if key == "isbn" { clearSuggestions() } else { manual.insert(key) }
+        values[key] = value
+    }
+
+    mutating func applyLookup(_ candidate: JSON) {
+        clearSuggestions()
+        for key in ["title", "authors", "publisher", "publicationYear", "pageCount", "series", "bookNumber", "format", "officialSourceUrl"] {
+            guard !manual.contains(key), !readOnly(key) else { continue }
+            if (key == "format" || key == "officialSourceUrl") && !self[key].isEmpty { continue }
+            let value = CurationLabels.value(candidate[key == "format" ? "suggestedFormat" : key])
+            guard !value.isEmpty, key != "pageCount" || value != "0" else { continue }
+            originalSuggestions[key] = self[key]
+            values[key] = value
+        }
+        if !readOnly("isbn") { values["isbn"] = candidate["isbn"].text }
+    }
+
+    var issue: (String, String)? {
+        for (key, message) in [("title", "Enter a title."), ("format", "Choose the format of your copy."), ("publicationType", "Choose a publication type."), ("publisher", "Enter the publisher.")] where self[key].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return (key, message)
+        }
+        if self["isbn"].isEmpty && self["publisherIdentifier"].isEmpty { return ("isbn", "Enter an ISBN or a publisher / issue identifier.") }
+        for key in ["pageCount", "storyArcPart"] where !self[key].isEmpty {
+            if Int32(self[key]).map({ $0 >= 0 }) != true { return (key, "Enter a nonnegative whole number.") }
+        }
+        return nil
+    }
+
+    var submission: JSON {
+        var fields: [String: JSON] = [:]
+        for key in Self.textKeys { fields[key] = .string(self[key]) }
+        for key in Self.numericKeys {
+            if let number = Int(self[key]) { fields[key] = .number(Double(number)) }
+            else { fields[key] = key == "pageCount" ? .number(0) : .null }
+        }
+        fields["kind"] = .number(self["publicationType"] == "1" ? 1 : 0)
+        fields["coverAssetId"] = self["coverAssetId"].isEmpty ? .null : .string(self["coverAssetId"])
+        return .object([
+            "metadata": .object(fields),
+            "editionId": existing?["id"] ?? proposal?["editionId"] ?? .null,
+            "baseVersion": existing?["version"] ?? proposal?["baseVersion"] ?? .number(0),
+            "supersedes": proposal?["id"] ?? .null,
+            "workId": workID.isEmpty ? .null : .string(workID)
+        ])
+    }
+}

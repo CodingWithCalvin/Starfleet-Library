@@ -1,0 +1,404 @@
+import SwiftUI
+import PhotosUI
+import ImageIO
+import UniformTypeIdentifiers
+
+struct DefinitionEditor: View {
+    @EnvironmentObject private var session: LibrarySession
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: DefinitionDraft
+    let scannedCode: String?
+    @State private var showingScanner = false
+    @State private var filePicker = false
+    @State private var photo: PhotosPickerItem?
+    @State private var titleQuery: String
+    @State private var authorQuery: String
+    @State private var workQuery: String
+    @State private var searchResults: [JSON] = []
+    @State private var works: [JSON]
+    private static let arcs = ShelfReference.shared.arcs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    @State private var errorField = ""
+    @State private var errorText = ""
+    @State private var status = ""
+    @State private var titleStatus = ""
+    @State private var workStatus = ""
+    @State private var busy = false
+    @State private var loading = ""
+    @State private var lookupRevision = 0
+    @State private var scrollRequest = 0
+    @State private var knownEditions: [JSON] = []
+    @State private var scannedOnEntry = false
+
+    init(edition: JSON? = nil, scannedCode: String? = nil, related: JSON? = nil, proposal: JSON? = nil, validationRow: JSON? = nil) {
+        self.scannedCode = scannedCode
+        let initial = DefinitionDraft(edition: edition, proposal: proposal, related: related, row: validationRow)
+        _draft = State(initialValue: initial)
+        _workQuery = State(initialValue: initial["title"])
+        _titleQuery = State(initialValue: initial["title"])
+        _authorQuery = State(initialValue: initial["authors"])
+        _works = State(initialValue: related.map { [$0] } ?? [])
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            Form {
+                findSection
+                metadataSection
+                if !draft.locked { relatedSection }
+                coverSection
+                Section("Publication source") {
+                    field("officialSourceUrl", keyboard: .URL)
+                    field("eligibilityNotes", multiline: true)
+                }
+                Section {
+                    Button("Submit for review") { Task { await submit() } }.disabled(busy)
+                    if loading == "submit" { ProgressView() }
+                    errorLine("submit")
+                } footer: {
+                    Text("Three other members or an administrator can approve this definition.")
+                }.id("submit")
+            }
+            .onChange(of: scrollRequest) { _, _ in
+                withAnimation { proxy.scrollTo(errorField, anchor: .center) }
+            }
+        }
+        .navigationTitle(draft.locked ? "Revise definition" : "Submit a book")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingScanner) {
+            LookupScanner { raw in
+                showingScanner = false
+                Task { await acceptScan(raw) }
+            }
+        }
+        .sheet(isPresented: Binding(get: { !knownEditions.isEmpty }, set: { if !$0 { knownEditions = [] } })) {
+            NavigationStack {
+                Group {
+                    if knownEditions.count == 1, let edition = knownEditions.first {
+                        EditionScreen(edition: edition)
+                    } else {
+                        List(knownEditions, id: \.self) { edition in
+                            NavigationLink {
+                                EditionScreen(edition: edition)
+                            } label: {
+                                VStack(alignment: .leading) {
+                                    Text(edition["metadata"]["title"].text)
+                                    Text(edition["metadata"]["publisherIdentifier"].text).font(.caption)
+                                }
+                            }
+                        }.navigationTitle("Matching editions")
+                    }
+                }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { knownEditions = [] } } }
+            }
+        }
+        .fileImporter(isPresented: $filePicker, allowedContentTypes: [.jpeg, .png, .webP]) { result in
+            switch result {
+            case .success(let url):
+                Task { await run("coverAssetId") {
+                    let data = try await Task.detached(priority: .userInitiated) {
+                        let scoped = url.startAccessingSecurityScopedResource()
+                        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                        guard size <= 5 * 1024 * 1024 else { throw CoverIssue.tooLarge }
+                        return try Data(contentsOf: url)
+                    }.value
+                    try await uploadCover(data)
+                } }
+            case .failure(let error): setError("coverAssetId", error.localizedDescription)
+            }
+        }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            Task { await run("coverAssetId") {
+                defer { photo = nil }
+                guard let data = try await item.loadTransferable(type: Data.self) else { throw CoverIssue.unreadable }
+                try await uploadCover(data)
+            } }
+        }
+        .task {
+            if !scannedOnEntry, let scannedCode {
+                scannedOnEntry = true
+                await acceptScan(scannedCode)
+            }
+        }
+    }
+
+    private var findSection: some View {
+        Section("Find an edition") {
+            field("isbn", keyboard: .asciiCapable)
+            Button("Look up ISBN") { Task { await lookupISBN() } }.disabled(busy)
+            if !draft.readOnly("isbn") {
+                Button("Scan barcode", systemImage: "barcode.viewfinder") { showingScanner = true }.disabled(busy)
+            }
+            if loading == "isbn" { ProgressView("Looking up ISBN") }
+            if !status.isEmpty { Text(status).font(.footnote).foregroundStyle(.secondary) }
+            if !draft.locked && !draft.readOnly("isbn") {
+                DisclosureGroup("Search by title") {
+                    TextField("Book title to search", text: $titleQuery)
+                        .onChange(of: titleQuery) { _, _ in resetLookup() }.id("title-query")
+                    errorLine("title-query")
+                    TextField("Author (optional)", text: $authorQuery)
+                        .onChange(of: authorQuery) { _, _ in resetLookup() }.id("author-query")
+                    errorLine("author-query")
+                    Button("Find editions") { Task { await lookupTitle() } }.disabled(busy)
+                    if loading == "title-query" { ProgressView("Searching editions") }
+                    if !titleStatus.isEmpty { Text(titleStatus).font(.footnote).foregroundStyle(.secondary) }
+                    ForEach(Array(searchResults.enumerated()), id: \.offset) { _, result in
+                        Button { Task { await choose(result) } } label: {
+                            VStack(alignment: .leading) {
+                                Text(result["title"].text)
+                                Text([result["authors"].text, CurationLabels.choice(CurationLabels.formats, result["suggestedFormat"]), result["publisher"].text, result["isbn"].text].filter { !$0.isEmpty }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.disabled(busy)
+                    }
+                }
+            }
+        }
+    }
+
+    private var metadataSection: some View {
+        Section("Edition details") {
+            field("title", multiline: true)
+            DisclosureGroup("Catalog title convention") {
+                Text("Use the title page or cover wording. Use a colon before a subtitle and a comma before a numbered volume. Put the series, story arc, and binding in their own fields. Keep issue and omnibus identifiers.")
+                    .font(.footnote)
+            }
+            field("authors", multiline: true)
+            picker("format", CurationLabels.formats)
+            picker("publicationType", CurationLabels.types)
+            picker("series", CurationLabels.series)
+            field("bookNumber")
+            VStack(alignment: .leading) {
+                Picker("Story / arc collection", selection: binding("storyArcId")) {
+                    Text("Infer from references").tag("")
+                    Text("No story arc").tag("none")
+                    if !draft["storyArcId"].isEmpty && draft["storyArcId"] != "none" && !Self.arcs.contains(where: { $0.id == draft["storyArcId"] }) {
+                        Text(draft["storyArcId"]).tag(draft["storyArcId"])
+                    }
+                    ForEach(Self.arcs, id: \.id) { arc in Text(arc.name).tag(arc.id) }
+                }
+                errorLine("storyArcId")
+            }.id("storyArcId")
+            field("storyArcPart", label: "Part number (0 for omnibus)", keyboard: .numberPad)
+            field("publisher")
+            field("publicationYear", keyboard: .numberPad)
+            field("edition")
+            field("pageCount", keyboard: .numberPad)
+            field("publisherIdentifier", keyboard: .asciiCapable)
+        }
+    }
+
+    private var relatedSection: some View {
+        Section("Other editions of this work") {
+            TextField("Find the book’s title", text: $workQuery)
+            Button("Find matching books") { Task { await run("workId") {
+                let query = workQuery
+                let result = try await session.get("/api/catalog", query: ["q": query])
+                guard query == workQuery else { return }
+                var seen = Set<String>()
+                let kind = draft["publicationType"] == "1" ? 1 : 0
+                works = result["editions"].items.filter { $0["metadata"]["kind"].int == kind && seen.insert($0["workId"].text).inserted }
+                if !works.contains(where: { $0["workId"].text == draft.workID }) { draft.workID = "" }
+                workStatus = works.isEmpty ? "No matching works." : "Choose the same story across formats."
+            } } }.disabled(busy)
+            Picker("Work / story", selection: $draft.workID) {
+                Text("Create a separate work").tag("")
+                ForEach(works.sorted { $0["metadata"]["title"].text.localizedStandardCompare($1["metadata"]["title"].text) == .orderedAscending }, id: \.self) { edition in
+                    Text([edition["metadata"]["title"].text, edition["metadata"]["authors"].text].filter { !$0.isEmpty }.joined(separator: " — ")).tag(edition["workId"].text)
+                }
+            }
+            if !workStatus.isEmpty { Text(workStatus).font(.footnote) }
+            errorLine("workId")
+        }.id("workId")
+    }
+
+    private var coverSection: some View {
+        Section("Cover artwork") {
+            if !draft["coverAssetId"].isEmpty {
+                CoverImage(assetID: draft["coverAssetId"], title: draft["title"]).frame(width: 100, height: 150)
+            }
+            PhotosPicker("Choose from Photos", selection: $photo, matching: .images).disabled(busy)
+            Button("Choose image file") { filePicker = true }.disabled(busy)
+            Button("Find cover by ISBN") { Task {
+                let isbn = draft["isbn"].trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !isbn.isEmpty else { setError("isbn", "Enter an ISBN to find a cover."); return }
+                guard let path = isbnPath(isbn) else { setError("isbn", "Enter a valid ISBN."); return }
+                await run("coverAssetId") {
+                    let asset = try await session.post("/api/covers/isbn/" + path)
+                    if isbn == draft["isbn"].trimmingCharacters(in: .whitespacesAndNewlines) { draft.edit("coverAssetId", asset["id"].text) }
+                }
+            } }.disabled(busy)
+            if !draft["coverAssetId"].isEmpty { Button("Remove cover", role: .destructive) { draft.edit("coverAssetId", "") }.disabled(busy) }
+            if loading == "coverAssetId" { ProgressView() }
+            errorLine("coverAssetId")
+        }.id("coverAssetId")
+    }
+
+    private func field(_ key: String, label: String? = nil, keyboard: UIKeyboardType = .default, multiline: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label ?? CurationLabels.labels[key] ?? key).font(.caption).foregroundStyle(.secondary)
+            TextField(label ?? CurationLabels.labels[key] ?? key, text: binding(key), axis: multiline ? .vertical : .horizontal)
+                .keyboardType(keyboard)
+                .textInputAutocapitalization(["isbn", "officialSourceUrl", "publisherIdentifier"].contains(key) ? .never : .sentences)
+                .disabled(draft.readOnly(key))
+            errorLine(key)
+        }.id(key)
+    }
+
+    private func picker(_ key: String, _ names: [String]) -> some View {
+        VStack(alignment: .leading) {
+            Picker(CurationLabels.labels[key] ?? key, selection: binding(key)) {
+                if draft[key].isEmpty { Text("Choose…").tag("") }
+                ForEach(names.indices.sorted { names[$0] < names[$1] }, id: \.self) { index in
+                    if !(key == "publicationType" && index == 1 && draft.row.map { !$0["kind"].isNull && $0["kind"].int == 0 } == true) {
+                        Text(names[index]).tag(String(index))
+                    }
+                }
+            }.disabled(draft.readOnly(key))
+            errorLine(key)
+        }.id(key)
+    }
+
+    private func binding(_ key: String) -> Binding<String> {
+        Binding(get: { draft[key] }, set: { value in
+            if key == "isbn" { resetLookup() }
+            if errorField == key { errorText = "" }
+            draft.edit(key, value)
+        })
+    }
+
+    @ViewBuilder private func errorLine(_ key: String) -> some View {
+        if errorField == key { CurationNotice(message: errorText) }
+    }
+
+    private func setError(_ key: String, _ error: String) {
+        errorField = key
+        errorText = error
+        scrollRequest += 1
+    }
+
+    private func resetLookup() {
+        lookupRevision += 1
+        searchResults = []
+        status = ""
+        titleStatus = ""
+        if ["isbn", "title-query", "author-query"].contains(errorField) { errorText = "" }
+    }
+
+    private func run(_ field: String, operation: () async throws -> Void) async {
+        guard !busy else { return }
+        busy = true
+        loading = field
+        errorText = ""
+        let revision = lookupRevision
+        defer { busy = false; loading = "" }
+        do { try await operation() }
+        catch is CancellationError {}
+        catch {
+            if ["isbn","title-query"].contains(field) && revision != lookupRevision { return }
+            let serverField = (error as? APIError)?.field
+            setError(serverField ?? field, error.localizedDescription)
+        }
+    }
+
+    private func isbnPath(_ isbn: String) -> String? {
+        let normalized = isbn.filter { !$0.isWhitespace && $0 != "-" }.uppercased()
+        guard [10, 13].contains(normalized.count), normalized.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "X") }) else { return nil }
+        return normalized
+    }
+
+    private func lookupISBN() async {
+        guard let isbn = isbnPath(draft["isbn"]) else { setError("isbn", "Enter an ISBN-10 or ISBN-13 to look up."); return }
+        await run("isbn") {
+            let revision = lookupRevision
+            let result = try await session.get("/api/lookup/" + isbn)
+            guard revision == lookupRevision else { return }
+            draft.applyLookup(result)
+            status = result["metadataSource"].text.isEmpty ? "Edition details found." : "Edition metadata from " + result["metadataSource"].text + "."
+        }
+    }
+
+    private func lookupTitle() async {
+        let title = titleQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { setError("title-query", "Enter a title to find editions."); return }
+        await run("title-query") {
+            let revision = lookupRevision
+            let result = try await session.get("/api/lookup/title", query: ["title": title, "author": authorQuery])
+            guard revision == lookupRevision else { return }
+            searchResults = result["editions"].items
+            titleStatus = [searchResults.isEmpty ? "No matching editions." : "\(searchResults.count) matching editions.", result["notice"].text].filter { !$0.isEmpty }.joined(separator: " ")
+        }
+    }
+
+    private func choose(_ result: JSON) async {
+        await run("title-query") {
+            let revision = lookupRevision
+            let isbn = result["isbn"].text
+            if !isbn.isEmpty {
+                let response = try await session.get("/api/scan", query: ["code": isbn])
+                guard revision == lookupRevision else { return }
+                if !response["matches"].items.isEmpty {
+                    knownEditions = response["matches"].items.map { $0["edition"] }
+                    return
+                }
+            }
+            draft.applyLookup(result)
+            searchResults = []
+            titleStatus = result["metadataSource"].text.isEmpty ? "Edition selected." : "Edition metadata from " + result["metadataSource"].text + "."
+        }
+    }
+
+    private func acceptScan(_ raw: String) async {
+        guard !draft.readOnly("isbn") else { return }
+        let scanned = ScanCode(raw: raw)
+        var foundISBN = false
+        await run("isbn") {
+            let result = try await session.get("/api/scan", query: scanned.query)
+            if !result["matches"].items.isEmpty {
+                knownEditions = result["matches"].items.map { $0["edition"] }
+                return
+            }
+            if result["kind"].text == "isbn" {
+                draft.edit("isbn", result["code"].text)
+                foundISBN = true
+            } else {
+                draft.edit("publisherIdentifier", [result["code"].text, scanned.supplement].compactMap { $0 }.joined(separator: " "))
+                status = "Scanned \(scanned.display) into the publisher / issue identifier."
+            }
+        }
+        if foundISBN { await lookupISBN() }
+    }
+
+    private func uploadCover(_ data: Data) async throws {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let rawType = CGImageSourceGetType(source), let type = UTType(rawType as String) else { throw CoverIssue.unreadable }
+        var bytes = data
+        var mime = type.preferredMIMEType
+        if ![UTType.png, .jpeg, .webP].contains(type) {
+            let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2000] as CFDictionary
+            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options), let converted = UIImage(cgImage: image).jpegData(compressionQuality: 0.85) else { throw CoverIssue.unreadable }
+            bytes = converted
+            mime = "image/jpeg"
+        }
+        guard bytes.count <= 5 * 1024 * 1024 else { throw CoverIssue.tooLarge }
+        let asset = try await session.upload("/api/covers", data: bytes, contentType: mime ?? "image/jpeg")
+        draft.edit("coverAssetId", asset["id"].text)
+    }
+
+    private func submit() async {
+        if let (key, problem) = draft.issue { setError(key, problem); return }
+        await run("submit") {
+            let path = draft.row.map { "/api/spreadsheet-imports/validation/" + $0["id"].text + "/submit" } ?? "/api/proposals"
+            _ = try await session.post(path, draft.submission)
+            session.changed()
+            dismiss()
+        }
+    }
+
+    private enum CoverIssue: LocalizedError {
+        case unreadable, tooLarge
+        var errorDescription: String? {
+            self == .tooLarge ? "Choose a cover smaller than 5 MB." : "This image could not be read."
+        }
+    }
+}
