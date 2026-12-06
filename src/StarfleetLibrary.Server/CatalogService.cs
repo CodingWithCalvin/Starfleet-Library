@@ -6,8 +6,10 @@ using StarfleetLibrary.Server.Data;
 
 namespace StarfleetLibrary.Server;
 
-public sealed class CatalogException(string message, int status = 400) : Exception(message)
+public sealed class CatalogException(string message, int status = 400, string? field = null) : Exception(message)
 {
+    public CatalogException(ValidationIssue issue) : this(issue.Message, field: issue.Field) { }
+    public string? Field { get; } = field;
     public int Status { get; } = status;
 }
 
@@ -32,11 +34,11 @@ public sealed class CatalogService(LibraryDatabase db)
         long baseVersion, Guid? workId, Guid? supersedes, CancellationToken ct)
     {
         await MemberAsync(memberId, ct);
-        if (metadata.ValidationError is { } error) throw new CatalogException(error);
+        if (metadata.Validate() is { } error) throw new CatalogException(error);
         var isbn = IsbnUtility.Canonical(metadata.Isbn);
         EditionMetadata? previous = null;
         if (metadata.CoverAssetId is { } asset && !await CoverStorage.CanUseAsync(db, asset, memberId, ct))
-            throw new CatalogException("Upload a cover or choose an existing catalog cover before submitting.");
+            throw new CatalogException("Upload a cover or choose an existing catalog cover before submitting.", field: "coverAssetId");
         Definition definition;
         if (editionId is { } existing)
         {
@@ -54,17 +56,17 @@ public sealed class CatalogService(LibraryDatabase db)
         {
             if (baseVersion != 0 || supersedes is not null) throw new CatalogException("A new definition cannot replace an existing revision.");
             if (isbn is not null && await db.Definitions.AnyAsync(x => x.Isbn13 == isbn, ct))
-                throw new CatalogException("This ISBN already has a definition or pending submission. Review that edition instead.", 409);
+                throw new CatalogException("This ISBN already has a definition or pending submission. Review that edition instead.", 409, field: "isbn");
             var title = metadata.Title.Trim();
             var work = workId is { } linked
-                ? await db.Works.FindAsync([linked], ct) ?? throw new CatalogException("Work not found.", 404)
+                ? await db.Works.FindAsync([linked], ct) ?? throw new CatalogException("Work not found.", 404, field: "workId")
                 : new Work { Title = title };
             if (workId is not null)
             {
                 var reference = await db.Definitions.FirstOrDefaultAsync(x => x.WorkId == work.Id && x.Version > 0 && !x.Withdrawn, ct)
-                    ?? throw new CatalogException("Choose a work with an approved, available edition.");
+                    ?? throw new CatalogException("Choose a work with an approved, available edition.", field: "workId");
                 if (JsonSerializer.Deserialize<EditionMetadata>(reference.ApprovedMetadata!, Json)!.Kind != metadata.Kind)
-                    throw new CatalogException("Books and comics must belong to separate works.");
+                    throw new CatalogException("Books and comics must belong to separate works.", field: "workId");
             }
             if (workId is null) db.Works.Add(work);
             definition = new Definition { WorkId = work.Id, Isbn13 = isbn, Title = title };
@@ -89,10 +91,10 @@ public sealed class CatalogService(LibraryDatabase db)
         bool confirmsMetadata, string? comment, CancellationToken ct = default)
     {
         await MemberAsync(memberId, ct);
-        if (comment is { Length: > 2000 }) throw new CatalogException("Keep the review comment within 2,000 characters.");
+        if (comment is { Length: > 2000 }) throw new CatalogException("Keep the review comment within 2,000 characters.", field: "comment");
         if (!approve && string.IsNullOrWhiteSpace(comment))
-            throw new CatalogException("Explain the requested correction (up to 2,000 characters).");
-        if (approve && (!confirmsLicense || !confirmsMetadata)) throw new CatalogException("Verify the official Star Trek license evidence and edition metadata before approving.");
+            throw new CatalogException("Explain the requested correction (up to 2,000 characters).", field: "comment");
+        if (approve && (!confirmsLicense || !confirmsMetadata)) throw new CatalogException("Verify the official Star Trek license evidence and edition metadata before approving.", field: !confirmsLicense ? "confirmsLicense" : "confirmsMetadata");
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var proposal = await db.Proposals.FindAsync([proposalId], ct) ?? throw new CatalogException("Submission not found.", 404);
         if (proposal.SubmitterId == memberId) throw new CatalogException("You cannot approve your own submission.", 403);
@@ -114,8 +116,8 @@ public sealed class CatalogService(LibraryDatabase db)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         await AdminAsync(memberId, ct);
-        if (!confirmsLicense || !confirmsMetadata) throw new CatalogException("Verify the official Star Trek license evidence and edition metadata before approving.");
-        if (reason is { Length: > 2000 }) throw new CatalogException("Keep the approval note within 2,000 characters.");
+        if (!confirmsLicense || !confirmsMetadata) throw new CatalogException("Verify the official Star Trek license evidence and edition metadata before approving.", field: !confirmsLicense ? "confirmsLicense" : "confirmsMetadata");
+        if (reason is { Length: > 2000 }) throw new CatalogException("Keep the approval note within 2,000 characters.", field: "reason");
         var proposal = await db.Proposals.FindAsync([proposalId], ct) ?? throw new CatalogException("Submission not found.", 404);
         var definition = await PendingDefinitionAsync(proposal, ct);
         Audit(memberId, proposalId, AdminApprovalEvent, reason?.Trim() ?? "");
@@ -137,7 +139,7 @@ public sealed class CatalogService(LibraryDatabase db)
     public async Task<CollectionCopy> SaveCopyAsync(Guid memberId, CollectionCopy copy, CancellationToken ct = default)
     {
         await MemberAsync(memberId, ct);
-        if (copy.ValidationError is { } error) throw new CatalogException(error);
+        if (copy.Validate() is { } error) throw new CatalogException(error);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var saved = await db.Copies.FindAsync([memberId, copy.Id], ct);
         if ((saved?.Revision ?? 0) != copy.Revision) throw new CatalogException("This copy changed. Reload it before saving.", 409);
@@ -180,7 +182,7 @@ public sealed class CatalogService(LibraryDatabase db)
     public async Task ApproveBootstrapAsync(Guid memberId, Guid proposalId, string reason, CancellationToken ct = default)
     {
         await AdminAsync(memberId, ct);
-        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new CatalogException("Record why the initial definition and its license evidence were approved.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new CatalogException("Record why the initial definition and its license evidence were approved.", field: "reason");
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var proposal = await db.Proposals.FindAsync([proposalId], ct) ?? throw new CatalogException("Submission not found.", 404);
         var definition = await db.Definitions.SingleAsync(x => x.Id == proposal.EditionId, ct);

@@ -14,7 +14,7 @@ public static class CatalogEndpoints
         app.MapGet("/api/lookup/title", CatalogTitleLookup.Search).RequireAuthorization().RequireRateLimiting("write");
         app.MapGet("/api/lookup/{isbn}", async (string isbn, ISBNLookup lookup, HttpContext context) =>
         {
-            if (!IsbnUtility.IsValid(isbn)) return Results.BadRequest(new { error = "Enter a valid ISBN-10 or ISBN-13." });
+            if (!IsbnUtility.IsValid(isbn)) return Results.BadRequest(new { field = "isbn", error = "Enter a valid ISBN-10 or ISBN-13." });
             try
             {
                 var result = await lookup.FindEditionAsync(isbn, context.RequestAborted);

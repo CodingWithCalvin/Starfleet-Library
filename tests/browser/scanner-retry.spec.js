@@ -14,13 +14,17 @@ test('manual entry distinguishes an invalid ISBN, a connection failure, and an u
   await input.fill('9781234567890');
   await check.click();
   await expect(dialog.getByRole('alert')).toHaveText(/check the digits|invalid ISBN|valid ISBN/i);
+  await expect(input).toHaveAccessibleDescription(/check the digits|invalid ISBN|valid ISBN/i);
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
   await expect(dialog.getByRole('heading', {name:'Scan barcode'})).toBeVisible();
 
   const validIsbn = '9781234567897';
   await input.fill(validIsbn);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
   await page.route('**/api/scan?**', route => route.abort('failed'), {times:1});
   await check.click();
   await expect(dialog.getByRole('alert')).toContainText('Check your connection');
+  await expect(input).not.toHaveAttribute('aria-invalid', 'true');
   await expect(input).toHaveValue(validIsbn);
   await check.click();
   await expect(dialog.getByRole('heading', {name:'No approved edition found'})).toBeVisible();

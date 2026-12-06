@@ -1,5 +1,6 @@
 import {compareLabels, seriesNames} from '/shared/catalog.js';
 import {displayAvatar} from './member-avatar.js';
+import {clearFormError} from './form-errors.js';
 
 const appearance = document.getElementById('appearance-settings');
 
@@ -189,10 +190,10 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
   updatePicture();
   // A picture-sharing change and a picture upload can both replace the avatar URL.
   const saveButtons = [details, avatar].map(form => form.querySelector('[type="submit"]'));
-  async function save(action) {
+  async function save(button, action, anchor = button) {
     if (saveButtons.some(button => button.disabled)) return;
     for (const button of saveButtons) button.disabled = true;
-    try { await busy(null, action); }
+    try { await busy(button, action, anchor); }
     finally { for (const button of saveButtons) button.disabled = false; }
   }
   function changed(values, text) {
@@ -204,13 +205,15 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
     event.preventDefault();
     const values = Object.fromEntries(new FormData(details));
     values.collectionVisibility = Object.fromEntries(visibilityInputs.map(input => [input.value, input.checked]));
-    save(async () => {
+    save(event.submitter, async () => {
       const updated = await api('/api/account/profile','PUT',values);
       changed(updated, 'Profile saved.');
     });
   };
   function selectSource() {
     const source = avatar.elements.source.value;
+    clearFormError(avatar.querySelector('[type="submit"]'));
+    clearFormError(avatar.elements.image);
     content.querySelector('#avatar-upload').hidden = source !== 'upload';
     content.querySelector('#avatar-gravatar').hidden = source !== 'gravatar';
     avatar.elements.image.required = source === 'upload';
@@ -223,13 +226,14 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
     event.preventDefault();
     const source = avatar.elements.source.value;
     const file = avatar.elements.image.files[0];
-    save(async () => {
-      if (source === 'upload' && file.size > 5 * 1024 * 1024) throw new Error('Choose an image no larger than 5 MB.');
+    save(event.submitter, async () => {
+      if (source === 'upload' && file.size > 5 * 1024 * 1024)
+        throw Object.assign(new Error('Choose an image no larger than 5 MB.'), {field:'image'});
       const result = source === 'gravatar' ? await api('/api/account/profile/gravatar','POST') :
         await api('/api/account/profile/avatar', source === 'upload' ? 'PUT' : 'DELETE', source === 'upload' ? file : undefined);
       changed({avatarSource:result.avatarSource, avatarUrl:result.avatarUrl}, 'Profile picture updated.');
       if (current()) avatar.elements.image.value = '';
-    });
+    }, source === 'upload' ? avatar.elements.image : event.submitter);
   };
   document.getElementById('delete-account').onclick = () => {
     modal('Delete account', `<form class="auth-form" id="confirm-account-deletion">

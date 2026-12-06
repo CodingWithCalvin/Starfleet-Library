@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using StarfleetLibrary.Core;
 using StarfleetLibrary.Server;
 using StarfleetLibrary.Server.Data;
 
@@ -88,7 +89,7 @@ app.Use(async (context, next) =>
     else if (context.Request.Path == "/" || Path.GetExtension(context.Request.Path.Value) is ".html" or ".js" or ".css")
         context.Response.Headers.CacheControl = "no-cache";
     try { await next(); }
-    catch (CatalogException error) { context.Response.StatusCode = error.Status; await context.Response.WriteAsJsonAsync(new { error = error.Message }); }
+    catch (CatalogException error) { context.Response.StatusCode = error.Status; await context.Response.WriteAsJsonAsync(new ValidationIssue(error.Message, error.Field)); }
     catch (DbUpdateConcurrencyException) { context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { error = "This record changed. Reload it before trying again." }); }
     catch (DbUpdateException error) { app.Logger.LogWarning(error, "A database write could not be committed"); context.Response.StatusCode = 409; await context.Response.WriteAsJsonAsync(new { error = "A conflicting record was saved. Reload before trying again." }); }
     catch (AntiforgeryValidationException) { context.Response.StatusCode = 403; await context.Response.WriteAsJsonAsync(new { error = "Refresh this page and try again." }); }

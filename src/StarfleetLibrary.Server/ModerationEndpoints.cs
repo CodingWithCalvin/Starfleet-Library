@@ -151,10 +151,10 @@ public static class ModerationEndpoints
 
         Reason(request.Reason);
         if (string.IsNullOrWhiteSpace(request.Confirmation))
-            return Results.BadRequest(new { error = "Enter the account identifier to confirm deletion." });
+            return Results.BadRequest(new { field = "confirmation", error = "Enter the account identifier to confirm deletion." });
         var email = await db.PasswordAccounts.Where(x => x.MemberId == id).Select(x => x.Email).SingleOrDefaultAsync(ct);
         var confirmed = email is null ? member.DisplayName == request.Confirmation.Trim() : email == PasswordAccount.NormalizeEmail(request.Confirmation);
-        if (!confirmed) return Results.Conflict(new { error = "The confirmation does not match the selected account." });
+        if (!confirmed) return Results.Conflict(new { field = "confirmation", error = "The confirmation does not match the selected account." });
 
         await AccountRemoval.DeleteAsync(db, member, email, ct);
         Audit(db, context, id, "member.deleted", request.Reason);
@@ -163,7 +163,7 @@ public static class ModerationEndpoints
         return Results.NoContent();
     }
     private static async Task<bool> Owner(HttpContext context, LibraryDatabase db) => await db.Members.AnyAsync(x => x.Id == AccountAuthentication.UserId(context.User) && x.IsOwner && !x.Suspended);
-    private static void Reason(string? reason) { if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new CatalogException("Record a reason (up to 2,000 characters)."); }
+    private static void Reason(string? reason) { if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new CatalogException("Record a reason (up to 2,000 characters).", field: "reason"); }
     private static void Audit(LibraryDatabase db, HttpContext context, Guid subject, string action, string reason) => db.Audit.Add(new() { ActorId = AccountAuthentication.UserId(context.User), SubjectId = subject, Action = action, Reason = reason.Trim() });
     public sealed record ReportRequest(Guid SubjectId, bool IsProposal, string Reason);
     public sealed record Decision(string Reason);

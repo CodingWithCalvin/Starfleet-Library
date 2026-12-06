@@ -2,6 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace StarfleetLibrary.Core;
 
+public sealed record ValidationIssue([property: JsonPropertyName("error")] string Message,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Field = null);
+
 // Append new values so published catalog records retain their series IDs.
 public enum TrekSeries { OriginalSeries, NextGeneration, DeepSpaceNine, Voyager, Enterprise, Discovery, Picard, Other, StrangeNewWorlds, Titan, NewFrontier, Vanguard, Seekers, CorpsOfEngineers, TemporalInvestigations, LowerDecks, Prodigy, AnimatedSeries }
 public enum BookKind { Book, Comic }
@@ -47,30 +50,34 @@ public sealed record Book
         PageCount > 0 ? Math.Clamp((double)CurrentPage / PageCount, 0, 1) : 0;
 
     [JsonIgnore]
-    public string? ValidationError
+    public string? ValidationError => Validate()?.Message;
+
+    public ValidationIssue? Validate()
     {
-        get
-        {
-            if (Id == Guid.Empty) return "The book identifier cannot be empty.";
-            if (Title is null || Authors is null || BookNumber is null || Isbn is null || Publisher is null ||
-                PublicationYear is null || Edition is null || Notes is null)
-                return "Text fields cannot be null.";
-            if (string.IsNullOrWhiteSpace(Title)) return "Enter a book title.";
-            if (StoryArcId is null || StoryArcId.Length > 100 || StoryArcId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')) return "Choose a valid story arc.";
-            if (StoryArcPart is < 0 or > 1000 || StoryArcPart is not null && (StoryArcId.Length == 0 || StoryArcId == "none")) return "Choose a story arc before setting its part.";
-            if (StoryArcPart is > 0 && StoryArcs.Reference.FirstOrDefault(a => a.Id == StoryArcId) is { } arc && !arc.Parts.Any(p => p.Number == StoryArcPart)) return "Choose a part from this story arc.";
-            if (!Enum.IsDefined(Series) || !Enum.IsDefined(Format) || !Enum.IsDefined(Kind) || !Enum.IsDefined(Ownership) || !Enum.IsDefined(ReadingStatus))
-                return "Choose a recognized series, format, ownership, and reading status.";
-            if (PageCount < 0 || CurrentPage < 0) return "Page numbers cannot be negative.";
-            if (DefinitionId is null && PageCount > 0 && CurrentPage > PageCount) return "Current page cannot exceed the total pages.";
-            if (Rating is < 0 or > 5) return "Choose a rating from zero to five stars.";
-            if (!string.IsNullOrWhiteSpace(Isbn) && !IsbnUtility.IsValid(Isbn))
-                return "Enter a valid ISBN-10 or ISBN-13, or leave ISBN empty.";
-            var year = PublicationYear.Trim();
-            if (year.Length != 0 && (year.Length != 4 || year.Any(c => c is < '0' or > '9')))
-                return "Enter a four-digit publication year, or leave it empty.";
-            return null;
-        }
+        if (Id == Guid.Empty) return new("The book identifier cannot be empty.");
+        if (Title is null || Authors is null || BookNumber is null || Isbn is null || Publisher is null ||
+            PublicationYear is null || Edition is null || Notes is null)
+            return new("Text fields cannot be null.");
+        if (string.IsNullOrWhiteSpace(Title)) return new("Enter a book title.", "title");
+        if (StoryArcId is null || StoryArcId.Length > 100 || StoryArcId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')) return new("Choose a valid story arc.", "storyArcId");
+        if (StoryArcPart is < 0 or > 1000) return new("Choose a story arc before setting its part.", "storyArcPart");
+        if (StoryArcPart is not null && (StoryArcId.Length == 0 || StoryArcId == "none")) return new("Choose a story arc before setting its part.", "storyArcId");
+        if (StoryArcPart is > 0 && StoryArcs.Reference.FirstOrDefault(a => a.Id == StoryArcId) is { } arc && !arc.Parts.Any(p => p.Number == StoryArcPart)) return new("Choose a part from this story arc.", "storyArcPart");
+        const string invalidSelection = "Choose a recognized series, format, ownership, and reading status.";
+        if (!Enum.IsDefined(Series)) return new(invalidSelection, "series");
+        if (!Enum.IsDefined(Format)) return new(invalidSelection, "format");
+        if (!Enum.IsDefined(Kind)) return new(invalidSelection, "publicationType");
+        if (!Enum.IsDefined(Ownership)) return new(invalidSelection, "ownership");
+        if (!Enum.IsDefined(ReadingStatus)) return new(invalidSelection, "readingStatus");
+        if (PageCount < 0 || CurrentPage < 0) return new("Page numbers cannot be negative.", PageCount < 0 ? "pageCount" : "currentPage");
+        if (DefinitionId is null && PageCount > 0 && CurrentPage > PageCount) return new("Current page cannot exceed the total pages.", "currentPage");
+        if (Rating is < 0 or > 5) return new("Choose a rating from zero to five stars.", "rating");
+        if (!string.IsNullOrWhiteSpace(Isbn) && !IsbnUtility.IsValid(Isbn))
+            return new("Enter a valid ISBN-10 or ISBN-13, or leave ISBN empty.", "isbn");
+        var year = PublicationYear.Trim();
+        if (year.Length != 0 && (year.Length != 4 || year.Any(c => c is < '0' or > '9')))
+            return new("Enter a four-digit publication year, or leave it empty.", "publicationYear");
+        return null;
     }
 }
 

@@ -80,11 +80,12 @@ public static class ProfileEndpoints
         var location = input.Location?.Trim() ?? "";
         var series = input.FavoriteSeries?.Trim() ?? "";
         if (name is not { Length: > 0 and <= 120 } || name.Any(char.IsControl))
-            return Results.BadRequest(new { error = "Enter a display name of 1 to 120 characters." });
+            return Results.BadRequest(new { field = "displayName", error = "Enter a display name of 1 to 120 characters." });
         if (bio.Length > 1000 || bio.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
-            return Results.BadRequest(new { error = "Enter a bio of up to 1,000 characters." });
-        if (location.Length > 120 || location.Any(char.IsControl) || series.Length > 120 || series.Any(char.IsControl))
-            return Results.BadRequest(new { error = "Location and favorite series can each be up to 120 characters on one line." });
+            return Results.BadRequest(new { field = "bio", error = "Enter a bio of up to 1,000 characters." });
+        var invalidLocation = location.Length > 120 || location.Any(char.IsControl);
+        if (invalidLocation || series.Length > 120 || series.Any(char.IsControl))
+            return Results.BadRequest(new { field = invalidLocation ? "location" : "favoriteSeries", error = "Location and favorite series can each be up to 120 characters on one line." });
         var id = AccountAuthentication.UserId(context.User);
         var member = await db.Members.SingleAsync(x => x.Id == id, ct);
         var profile = await GetOrCreate(db, id, ct);

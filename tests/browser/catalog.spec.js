@@ -322,6 +322,8 @@ test('publisher fallback fills a new edition and preserves manual edits across I
   await edit.fill('First printing');
   await lookup.click();
   await expect(form.getByRole('alert')).toContainText('unavailable');
+  await expect(input).toHaveAccessibleDescription(/unavailable/i);
+  await expect(input).not.toHaveAttribute('aria-invalid', 'true');
   await lookup.click();
   await expect(form.getByRole('status')).toHaveText('Edition metadata from Penguin Random House.');
   await expect(form.getByRole('alert')).toBeHidden();
@@ -345,6 +347,50 @@ test('publisher fallback fills a new edition and preserves manual edits across I
   await expect(form.getByRole('status')).toContainText('Penguin Random House');
   await expect(format.locator('option:checked')).toHaveText('E-book');
   await expect(source).toHaveValue(manualSource);
+});
+
+test('phone catalog errors appear beside the failing field and clear when it is edited', async ({page, context, baseURL}) => {
+  await page.setViewportSize({width:390, height:667});
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await page.goto('/?view=catalog');
+  await page.getByRole('button', {name:'Submit a book', exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  const isbn = dialog.getByLabel('ISBN', {exact:true});
+  const lookup = dialog.getByRole('button', {name:'Look up ISBN'});
+  const alert = dialog.getByRole('alert');
+
+  await lookup.click();
+  await expect(isbn).toBeFocused();
+  await expect(isbn).toHaveAccessibleDescription(/enter an ISBN/i);
+  await isbn.fill('9781234567890');
+  await expect(alert).toHaveCount(0);
+  await lookup.click();
+  await expect(isbn).toHaveAccessibleDescription(/valid ISBN/i);
+  await expect(isbn).toHaveAttribute('aria-invalid', 'true');
+  await expect(isbn).toBeInViewport();
+  await expect(alert).toBeInViewport();
+  const inputBox = await isbn.boundingBox();
+  const errorBox = await alert.boundingBox();
+  expect(Math.abs(errorBox.y - (inputBox.y + inputBox.height))).toBeLessThan(36);
+
+  await isbn.fill('9781234567866');
+  await lookup.click();
+  await expect(isbn).toHaveAccessibleDescription(/no matching edition/i);
+  await expect(isbn).not.toHaveAttribute('aria-invalid', 'true');
+  await isbn.fill('9780306406157');
+  await dialog.getByLabel('Title', {exact:true}).fill('Phone field validation');
+  await dialog.getByRole('combobox', {name:'Format', exact:true}).selectOption({label:'Paperback'});
+  await dialog.getByLabel('Publisher', {exact:true}).fill('Pocket Books');
+  const year = dialog.getByLabel('Publication year');
+  await year.fill('19xx');
+  await dialog.getByRole('button', {name:'Submit for review'}).click();
+  await expect(year).toBeFocused();
+  await expect(year).toHaveAccessibleDescription(/four-digit publication year/i);
+  await expect(alert).toBeInViewport();
+  await year.fill('1998');
+  await expect(alert).toHaveCount(0);
+  await expect(year).not.toHaveAttribute('aria-invalid', 'true');
 });
 
 test('new edition drafts can link formats to an approved work',async({page,context})=>{

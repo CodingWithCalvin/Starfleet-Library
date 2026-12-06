@@ -83,7 +83,7 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
     private async Task<IResult> RequestEmail(EmailRequest request, string purpose, HttpContext context)
     {
         var email = PasswordAccount.NormalizeEmail(request.Email);
-        if (email is null) return Results.BadRequest(new { error = "Enter a valid email address." });
+        if (email is null) return Results.BadRequest(new { field = "email", error = "Enter a valid email address." });
         var existing = await db.PasswordAccounts.AsNoTracking().SingleOrDefaultAsync(x => x.Email == email);
         Member? member = null;
         if (purpose == "enroll")
@@ -179,9 +179,9 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
     private async Task<IResult> DeleteAccount(DeleteAccountRequest request, HttpContext context)
     {
         if (request.Confirmation != "DELETE")
-            return Results.BadRequest(new { error = "Type DELETE to confirm account deletion." });
+            return Results.BadRequest(new { field = "confirmation", error = "Type DELETE to confirm account deletion." });
         if (request.Password is not { Length: > 0 and <= 128 })
-            return Results.BadRequest(new { error = "Enter your current password." });
+            return Results.BadRequest(new { field = "password", error = "Enter your current password." });
 
         var ct = context.RequestAborted;
         var id = AccountAuthentication.UserId(context.User);
@@ -194,7 +194,7 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
         if (!await VerifyPassword(member, account, request.Password))
         {
             await transaction.CommitAsync(ct);
-            return Results.BadRequest(new { error = "Unable to confirm your current password. Check it or try again later." });
+            return Results.BadRequest(new { field = "password", error = "Unable to confirm your current password. Check it or try again later." });
         }
         await AccountRemoval.DeleteAsync(db, member, account.Email, ct);
         db.Audit.Add(new() { ActorId = id, SubjectId = id, Action = "member.self-deleted", Reason = "Account deleted by its member." });
@@ -211,10 +211,10 @@ internal sealed class PasswordAccounts(LibraryDatabase db, IPasswordHasher<Membe
         if (request.Token is not { Length: 43 } || request.Token.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
             return InvalidLink();
         if (request.Password is not { Length: >= 15 and <= 128 })
-            return Results.BadRequest(new { error = "Choose a password with 15 to 128 characters." });
+            return Results.BadRequest(new { field = "password", error = "Choose a password with 15 to 128 characters." });
         var displayName = request.DisplayName?.Trim();
         if (displayName?.Length > 120 || displayName?.Any(char.IsControl) == true)
-            return Results.BadRequest(new { error = "Choose a display name of up to 120 characters." });
+            return Results.BadRequest(new { field = "displayName", error = "Choose a display name of up to 120 characters." });
 
         var ticketHash = AccountAuthentication.Hash(request.Token);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable);

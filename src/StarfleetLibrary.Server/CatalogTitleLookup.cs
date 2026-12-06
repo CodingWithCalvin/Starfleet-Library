@@ -11,9 +11,9 @@ internal static class CatalogTitleLookup
         var query = title?.Trim() ?? "";
         var writer = author?.Trim() ?? "";
         if (query.Length > 200 || writer.Length > 200)
-            return Results.BadRequest(new { error = "Keep the title and author search fields within 200 characters each." });
+            return Results.BadRequest(new { field = query.Length > 200 ? "title-query" : "author-query", error = "Keep the title and author search fields within 200 characters each." });
         var key = CatalogSearch.SearchKey(query);
-        if (key.Length == 0) return Results.BadRequest(new { error = "Enter a book title to search." });
+        if (key.Length == 0) return Results.BadRequest(new { field = "title-query", error = "Enter a book title to search." });
 
         using var client = clients.CreateClient("titleLookup");
         var matches = new List<TitleLookupEdition>();

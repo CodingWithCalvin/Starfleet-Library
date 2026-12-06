@@ -71,6 +71,8 @@ test('an empty or unavailable title search keeps manual entry available', async 
   await query.fill('Unavailable title lookup');
   await find.click();
   await expect(dialog).toContainText(/unavailable/i);
+  await expect(query).toHaveAccessibleDescription(/unavailable/i);
+  await expect(query).not.toHaveAttribute('aria-invalid', 'true');
   await expect(dialog.locator('#title-results button')).toHaveCount(0);
   await expect(draftTitle).toHaveValue('A manually transcribed title');
   await dialog.getByLabel('Publisher', {exact:true}).fill('Pocket Books');

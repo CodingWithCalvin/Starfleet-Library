@@ -1,4 +1,5 @@
 import {memberIdentity} from './member-avatar.js';
+import {clearFormError, showFormError} from './form-errors.js';
 
 const handlePattern = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 const handleHelp = 'Use 3–30 letters or digits, with single hyphens between groups. Letters are saved in lowercase.';
@@ -163,11 +164,10 @@ export async function showFriends({api, busy, escape, message, current}) {
       <form id="public-handle-form" class="sharing-handle">
         <label for="public-handle">Public handle</label>
         <div class="sharing-row"><div class="handle-input"><span aria-hidden="true">/u/</span>
-          <input id="public-handle" name="handle" maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" value="${escape(publicHandle || '')}" aria-describedby="handle-help handle-error"></div>
+          <input id="public-handle" name="handle" maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" value="${escape(publicHandle || '')}" aria-describedby="handle-help"></div>
           <button type="submit">Save handle</button>${publicHandle ? '<button type="button" id="clear-handle">Clear handle</button>' : ''}</div>
         <p id="handle-help" class="muted">${handleHelp} ${publicHandle ? 'Changing or clearing it removes your collection from the old address.' : 'A handle gives your public collection a personal address.'}</p>
         ${!link ? '<p class="muted">You can reserve a handle while your collection is private.</p>' : ''}
-        <p id="handle-error" role="alert" class="error" hidden></p>
       </form>
       ${link ? `<div class="sharing-row"><label>Public collection link<input id="public-collection-link" type="url" readonly value="${escape(link)}"></label><button type="button" data-copy-field="public-collection-link">Copy link</button></div>
         <div class="sharing-actions"><a href="${escape(link)}" class="button">View public collection</a><button id="public-sharing">Turn off public sharing</button></div>`
@@ -182,17 +182,24 @@ export async function showFriends({api, busy, escape, message, current}) {
 
   content.querySelector('#friend-request').onsubmit = event => {
     event.preventDefault();
-    const code = new FormData(event.currentTarget).get('friendCode').trim();
+    const field = event.currentTarget.elements.friendCode;
+    const code = field.value.trim();
     busy(event.submitter, async () => {
       try {
         await api('/api/sharing/requests', 'POST', {friendCode: code});
       } catch (error) {
         if (error.status !== 409) throw error;
-        await refresh(error.message);
+        if (!current() || field.value.trim() !== code) return;
+        await refresh('');
+        if (current()) {
+          const refreshedField = content.querySelector('#friend-request').elements.friendCode;
+          refreshedField.value = code;
+          showFormError(refreshedField, error.message);
+        }
         return;
       }
       await refresh('Your list of friends and requests is up to date.');
-    });
+    }, field);
   };
   for (const button of content.querySelectorAll('[data-copy-field]')) {
     button.onclick = () => busy(button, async () => {
@@ -214,28 +221,24 @@ export async function showFriends({api, busy, escape, message, current}) {
   });
   const form = content.querySelector('#public-handle-form');
   const field = form.elements.handle;
-  const errorText = form.querySelector('#handle-error');
   let saving = false;
-  function handleError(text, invalid = false) {
-    errorText.textContent = text;
-    errorText.hidden = !text;
-    field.setAttribute('aria-invalid', String(invalid));
-    if (invalid) field.focus();
-  }
-  field.oninput = () => handleError('');
   async function saveHandle(value, button) {
     if (saving) return;
-    handleError('');
+    clearFormError(field);
     if (value && !validHandle(value)) {
-      handleError(handleHelp, true);
+      showFormError(field, handleHelp, {invalid:true});
       return;
     }
     saving = true;
+    const submitted = field.value;
     await busy(button, async () => {
       try {
         await api('/api/sharing/handle', 'PUT', {handle: value.toLowerCase() || null});
       } catch (error) {
-        if (current() && form.isConnected) handleError(error.status === 409 ? 'That public handle is already taken. Choose another.' : error.message, error.status === 400 || error.status === 409);
+        if (current() && form.isConnected && field.value === submitted) {
+          const text = error.status === 409 ? 'That public handle is already taken. Choose another.' : error.message;
+          showFormError(field, text, {invalid:error.status === 400 || error.status === 409});
+        }
         return;
       }
       await refresh(value ? 'Public handle saved.' : 'Public handle cleared.');

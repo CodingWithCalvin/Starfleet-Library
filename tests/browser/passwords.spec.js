@@ -24,6 +24,11 @@ test('email sign-in returns to the requested buying guide and survives a reload'
   await page.goto('/?view=guide');
   await page.getByRole('main').getByRole('button', {name:'Sign in', exact:true}).click();
   const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Email address').fill('unknown-credentials@example.test');
+  await dialog.getByLabel('Password', {exact:true}).fill('incorrect credentials');
+  await dialog.getByRole('button', {name:'Sign in', exact:true}).click();
+  await expect(dialog.getByRole('button', {name:'Sign in', exact:true})).toHaveAccessibleDescription('Unable to sign in with those credentials.');
+  await expect(dialog.locator('input[aria-invalid="true"]')).toHaveCount(0);
   await dialog.getByLabel('Email address').fill(fixture.loginEmail);
   await dialog.getByLabel('Password', {exact:true}).fill(fixture.loginPassword);
   await dialog.getByRole('button', {name:'Sign in', exact:true}).click();

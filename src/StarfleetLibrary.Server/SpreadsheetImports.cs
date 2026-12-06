@@ -20,7 +20,7 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
         await catalog.MemberAsync(member, ct);
         IReadOnlyList<SpreadsheetRow> rows;
         try { rows = await SpreadsheetReader.ReadAsync(input, ct); }
-        catch (InvalidDataException error) { throw new CatalogException(error.Message); }
+        catch (InvalidDataException error) { throw new CatalogException(error.Message, field: "import-file"); }
 
         int added = 0, queued = 0, skipped = 0;
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
@@ -160,7 +160,7 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
     public async Task RejectAsync(Guid member, Guid id, string? reason, CancellationToken ct)
     {
         await catalog.AdminAsync(member, ct);
-        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new CatalogException("Enter a reason of up to 2,000 characters.");
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000) throw new CatalogException("Enter a reason of up to 2,000 characters.", field: "reason");
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var candidate = await OpenAsync(id, ct);
         var explanation = reason.Trim();
