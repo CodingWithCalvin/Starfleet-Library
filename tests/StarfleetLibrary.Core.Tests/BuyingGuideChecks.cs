@@ -18,6 +18,27 @@ internal static class BuyingGuideChecks
         Check.True(before.SequenceEqual(books));
         books.Add(wish with { Id = Guid.NewGuid(), Ownership = OwnershipStatus.Owned });
         Check.Equal(0, BuyingGuide.Build(books, TrekSeries.NextGeneration, null, 51, 56, true).Items.Length);
+        Crossover();
+    }
+    private static void Crossover()
+    {
+        var arc = StoryArcs.Reference.Single(a => a.Id == "dominion-war");
+        var tng = new Book { Title = "Behind Enemy Lines", Isbn = arc.Parts[0].Isbns[0], Series = TrekSeries.NextGeneration };
+        string[] Missing(params Book[] books) => BuyingGuide.Build(books, TrekSeries.DeepSpaceNine, BookFormat.Paperback, 1, 1).Items
+            .Where(i => i.Reasons.Any(r => r.StartsWith(arc.Name, StringComparison.Ordinal))).Select(i => i.Title).ToArray();
+        Check.True(Missing(tng).SequenceEqual(["Call to Arms", "Sacrifice of Angels"]));
+        Check.True(Missing(tng, new Book { Title = "Call to Arms", Series = TrekSeries.DeepSpaceNine }).SequenceEqual(["Sacrifice of Angels"]));
+        Check.Equal(0, Missing(tng with { Format = BookFormat.Ebook }).Length);
+        Check.Equal(0, Missing(tng with { Ownership = OwnershipStatus.Wishlist }).Length);
+
+        var honor = StoryArcs.Reference.Single(a => a.Id == "day-of-honor");
+        var omnibus = new Book { Title = "Day of Honor Omnibus", Series = TrekSeries.NextGeneration };
+        StoryArcReport Analyze(Book book) => StoryArcs.Analyze([book], honor, BookFormat.Paperback, series: TrekSeries.DeepSpaceNine);
+        Check.True(Analyze(omnibus).Slots.Select(s => s.Status).SequenceEqual(["Owned via omnibus", "Owned via omnibus"]));
+        var individual = omnibus with { Isbn = "9780671006754" };
+        Check.True(Analyze(individual).Slots.Select(s => s.Status).SequenceEqual(["Owned", "Missing"]));
+        Check.False(StoryArcs.IsOmnibus(honor, individual));
+        Check.Equal(0, Analyze(omnibus with { StoryArcId = "none" }).OwnedCount);
     }
     public static void Formats()
     {

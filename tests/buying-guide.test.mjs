@@ -2,10 +2,32 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {buyingGuide, parseNumberedReference, shoppingList} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
+import {arcLabel, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.js';
 const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.json', import.meta.url)));
 const novels = parseNumberedReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/numbered-novels.tsv', import.meta.url), 'utf8'));
 const entry = (title, extra = {}) => ({book:{title, series:1, kind:0, format:0, ownership:0, isbn:'', bookNumber:'', ...extra}});
 const guide = (entries, first, last, format = null, physical = true, series = 1) => buyingGuide(entries, novels, arcs, series, format, first, last, physical);
+test('a crossover started in one franchise reveals only the selected franchise and format gaps', () => {
+  const tng = entry('Behind Enemy Lines', {isbn:'067102499X'});
+  const missing = books => guide(books,1,1,0,false,2).items
+    .filter(item => item.reasons.some(reason => reason.startsWith('Missing The Dominion War')))
+    .map(item => item.title);
+  assert.deepEqual(missing([tng]), ['Call to Arms','Sacrifice of Angels']);
+  assert.deepEqual(missing([tng,entry('Call to Arms', {series:2})]), ['Sacrifice of Angels']);
+  assert.deepEqual(missing([entry('Behind Enemy Lines', {format:2})]), []);
+  assert.deepEqual(missing([entry('Behind Enemy Lines', {ownership:1})]), []);
+});
+
+test('a full crossover omnibus filed under one franchise covers the other installments', () => {
+  const arc = arcs.find(a => a.id === 'day-of-honor');
+  const omnibus = entry('Day of Honor Omnibus', {series:1});
+  const report = book => storyArcReport([book], arcs, arc, 0, false, 2);
+  assert.deepEqual(report(omnibus).slots.map(s => s.status), ['Owned via omnibus','Owned via omnibus']);
+  const individual = entry(omnibus.book.title, {series:1, isbn:'9780671006754'});
+  assert.deepEqual(report(individual).slots.map(s => s.status), ['Owned','Missing']);
+  assert.equal(arcLabel(arcs, individual.book), 'Day of Honor · Book 2 of 4');
+  assert.equal(report(entry(omnibus.book.title, {storyArcId:'none'})).ownedCount, 0);
+});
 test('buying guide merges wishes, numbered gaps and arcs; ISBNs fill blank numbers', () => {
   assert.equal(novels.length,208);
   const helix = arcs.find(a => a.id === 'double-helix');

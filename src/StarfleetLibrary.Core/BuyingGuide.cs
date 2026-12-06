@@ -101,9 +101,9 @@ public static class BuyingGuide
         }
         foreach (var arc in StoryArcs.Reference.Where(a => (series is null || a.Series.Contains(series.Value)) && (string.IsNullOrEmpty(arcId) || a.Id == arcId)))
         {
-            var report = StoryArcs.Analyze(books, arc, format, physicalOnly, series);
+            var report = StoryArcs.Analyze(books, arc, format, physicalOnly);
             if (string.IsNullOrEmpty(arcId) && startedArcsOnly && report.OwnedCount == 0 && report.Unmatched.Length == 0) continue;
-            foreach (var slot in report.Slots.Where(s => s.Missing))
+            foreach (var slot in report.Slots.Where(s => s.Missing && StoryArcs.IncludesSeries(arc, s.Part, series)))
             {
                 var isbn = slot.Part.Isbns.Select(IsbnUtility.Canonical).FirstOrDefault(s => s is not null) ?? "";
                 var candidate = new Book { Title = slot.Part.Title, Isbn = isbn, Series = series ?? (slot.Part.Series ?? arc.Series)[0], StoryArcId = arc.Id, StoryArcPart = slot.Part.Number };
@@ -111,7 +111,8 @@ public static class BuyingGuide
                 Add(Identity(candidate), slot.Part.Title, isbn, slot.Part.Label is null ? $"{arc.Name} {slot.Part.Number}/{arc.Parts.Length}" : $"{arc.Name} · {slot.Part.Label}", selectedFormat);
                 if (IdentifyNumber(candidate) is { } numbered) Add(Identity(candidate), slot.Part.Title, isbn, $"{numbered.Series.ShortName()} #{numbered.Number}", selectedFormat);
             }
-            if (report.Unmatched.Length > 0) warnings.Add($"{arc.Name}: review {report.Unmatched.Length} unmatched owned titles.");
+            var unmatched = report.Unmatched.Count(book => series is null || book.Series == series);
+            if (unmatched > 0) warnings.Add($"{arc.Name}: review {unmatched} unmatched owned titles.");
         }
         var uncertain = string.IsNullOrEmpty(arcId) ? owned.Count(b => (series is null || b.Series == series) && b.Kind == BookKind.Book && InFormat(b) && IdentifyNumber(b) is null) : 0;
         if (uncertain > 0) warnings.Add($"{uncertain} owned editions have no recognized series number. Review numbering; some may be unnumbered releases.");
