@@ -15,7 +15,7 @@ internal static class AdminApprovalChecks
         var owner = clients[5];
         var reader = clients[3];
         const string reason = "Verified the imprint, edition and licensing against the publisher record.";
-        var edition = template with { Title = "Zenith approval fixture", Isbn = "", PublisherIdentifier = "TEST-ZENITH-01" };
+        var edition = template with { Title = "Zenith approval fixture", Isbn = "", PublisherIdentifier = "TEST-ZENITH-01", OfficialSourceUrl = null, EligibilityNotes = null };
         var request = new CatalogEndpoints.Submission(edition, null, 0, null, null);
         Check(await db.BootstrapImports.AnyAsync(b => b.ClosedAt != null), "The fixture must exercise ongoing approval after the initial catalog closed.");
         var workbook = SpreadsheetChecks.Workbook(["Title", "Author", "Format", "Ownership", "Notes"],
@@ -40,8 +40,8 @@ internal static class AdminApprovalChecks
         // Stored submissions can predate current evidence rules. The administrator must still approve a valid edition.
         var draft = db.Proposals.Where(p => p.Id == id);
         var original = await draft.Select(p => p.Metadata).SingleAsync();
-        var missingEvidence = JsonSerializer.Serialize(edition with { OfficialSourceUrl = "" }, CatalogService.Json);
-        await draft.ExecuteUpdateAsync(q => q.SetProperty(p => p.Metadata, missingEvidence));
+        var invalidSource = JsonSerializer.Serialize(edition with { OfficialSourceUrl = "http://example.org/book" }, CatalogService.Json);
+        await draft.ExecuteUpdateAsync(q => q.SetProperty(p => p.Metadata, invalidSource));
         try { await Expect(Approve(admin, id), HttpStatusCode.BadRequest); }
         finally { await draft.ExecuteUpdateAsync(q => q.SetProperty(p => p.Metadata, original)); }
         await Expect(guest.GetAsync(publicUrl), HttpStatusCode.NotFound);
@@ -49,6 +49,8 @@ internal static class AdminApprovalChecks
         await Expect(Approve(admin, id), HttpStatusCode.Conflict);
         await CheckDecision(id, members[4].Id, members[4].Id, reason);
         var published = await Json(guest.GetAsync(publicUrl));
+        Check(published.GetProperty("metadata").GetProperty("officialSourceUrl").GetString() == "",
+            "Publication without a source link did not preserve the empty field");
         Check(published.GetProperty("version").GetInt32() == 1 && published.GetProperty("metadata").GetProperty("title").GetString() == edition.Title,
             "An administrator's own submission did not publish exactly once.");
         var collection = await Json(reader.GetAsync("/api/collection"));

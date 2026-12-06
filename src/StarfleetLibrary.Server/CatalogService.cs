@@ -33,8 +33,8 @@ public sealed class CatalogService(LibraryDatabase db)
     {
         await MemberAsync(memberId, ct);
         if (metadata.ValidationError is { } error) throw new CatalogException(error);
-        var keepPreviousNote = metadata.EligibilityNotes is null;
-        metadata = metadata.Normalize();
+        var isbn = IsbnUtility.Canonical(metadata.Isbn);
+        EditionMetadata? previous = null;
         if (metadata.CoverAssetId is { } asset && !await CoverStorage.CanUseAsync(db, asset, memberId, ct))
             throw new CatalogException("Upload a cover or choose an existing catalog cover before submitting.");
         Definition definition;
@@ -45,22 +45,20 @@ public sealed class CatalogService(LibraryDatabase db)
             var identityMetadata = definition.ApprovedMetadata ?? await db.Proposals.Where(x => x.EditionId == definition.Id).OrderBy(x => x.SubmittedAt).Select(x => x.Metadata).FirstAsync(ct);
             if (identityMetadata is { } approved)
             {
-                var previous = JsonSerializer.Deserialize<EditionMetadata>(approved, Json)!;
-                if (previous.Format != metadata.Format || previous.Kind != metadata.Kind || previous.Isbn != metadata.Isbn)
+                previous = JsonSerializer.Deserialize<EditionMetadata>(approved, Json)!;
+                if (previous.Format != metadata.Format || previous.Kind != metadata.Kind || previous.Isbn != (isbn ?? ""))
                     throw new CatalogException("A different ISBN, format or publication kind needs a separate edition. It cannot change existing owners' copies.");
-                if (keepPreviousNote && supersedes is null)
-                    metadata = metadata with { EligibilityNotes = previous.EligibilityNotes ?? "" };
             }
         }
         else
         {
             if (baseVersion != 0 || supersedes is not null) throw new CatalogException("A new definition cannot replace an existing revision.");
-            var isbn = IsbnUtility.Canonical(metadata.Isbn);
             if (isbn is not null && await db.Definitions.AnyAsync(x => x.Isbn13 == isbn, ct))
                 throw new CatalogException("This ISBN already has a definition or pending submission. Review that edition instead.", 409);
+            var title = metadata.Title.Trim();
             var work = workId is { } linked
                 ? await db.Works.FindAsync([linked], ct) ?? throw new CatalogException("Work not found.", 404)
-                : new Work { Title = metadata.Title };
+                : new Work { Title = title };
             if (workId is not null)
             {
                 var reference = await db.Definitions.FirstOrDefaultAsync(x => x.WorkId == work.Id && x.Version > 0 && !x.Withdrawn, ct)
@@ -69,7 +67,7 @@ public sealed class CatalogService(LibraryDatabase db)
                     throw new CatalogException("Books and comics must belong to separate works.");
             }
             if (workId is null) db.Works.Add(work);
-            definition = new Definition { WorkId = work.Id, Isbn13 = isbn, Title = metadata.Title };
+            definition = new Definition { WorkId = work.Id, Isbn13 = isbn, Title = title };
             db.Definitions.Add(definition);
         }
         if (supersedes is { } replacedId)
@@ -77,10 +75,10 @@ public sealed class CatalogService(LibraryDatabase db)
             var replaced = await db.Proposals.SingleOrDefaultAsync(x => x.Id == replacedId && x.SubmitterId == memberId && x.EditionId == definition.Id, ct)
                 ?? throw new CatalogException("Submission not found.", 404);
             if (replaced.State != ReviewState.Pending) throw new CatalogException("Only a pending submission can be replaced.", 409);
-            if (keepPreviousNote)
-                metadata = metadata with { EligibilityNotes = JsonSerializer.Deserialize<EditionMetadata>(replaced.Metadata, Json)!.EligibilityNotes ?? "" };
+            previous = JsonSerializer.Deserialize<EditionMetadata>(replaced.Metadata, Json);
             replaced.State = ReviewState.Superseded;
         }
+        metadata = metadata.Normalize(previous);
         var proposal = new Proposal { EditionId = definition.Id, SubmitterId = memberId, BaseVersion = baseVersion, Metadata = JsonSerializer.Serialize(metadata, Json), CoverAssetId = metadata.CoverAssetId };
         db.Proposals.Add(proposal);
         Audit(memberId, proposal.Id, "proposal.submitted", "Submitted for independent review.");

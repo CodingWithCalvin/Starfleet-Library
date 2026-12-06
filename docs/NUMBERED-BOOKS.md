@@ -12,7 +12,7 @@ For example, selecting The Next Generation, Double Helix and Paperback checks wh
 
 ## Fill in existing records
 
-Open an approved edition, choose **Propose correction** and review **Series** and **Series number**. **Look up ISBN** at the top of the form can fill those fields and refresh other draft metadata. Review the full draft, supply publisher evidence and submit it for community approval. Leave the series number blank for an unnumbered book. Approved corrections appear in members’ collections.
+Open an approved edition, choose **Propose correction** and review **Series** and **Series number**. **Look up ISBN** at the top of the form can fill those fields and refresh other draft metadata. Check the number against your book, then submit the correction for community approval. Leave the series number blank for an unnumbered book. Approved corrections appear in members’ collections.
 
 ## ISBN numbering sources
 
