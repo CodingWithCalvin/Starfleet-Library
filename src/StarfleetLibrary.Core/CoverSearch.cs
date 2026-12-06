@@ -5,8 +5,15 @@ namespace StarfleetLibrary.Core;
 
 public sealed record CoverCandidate(string Title, string Authors, string Edition, string Isbn, string ImageUrl, string SourceUrl, BookFormat? Format = null);
 public sealed record CoverSearchResult(CoverCandidate[] Covers, string? Notice = null);
+public sealed record TitleLookupEdition(string Title, string Authors, string Isbn, string Publisher, string PublicationYear,
+    BookFormat? SuggestedFormat, string MetadataSource);
+public sealed record EditionSearchResult(CoverCandidate[] Covers, TitleLookupEdition[] Editions, bool Incomplete)
+{
+    public string Notice => Incomplete ? "Some editions could not be loaded. You can retry the search."
+        : "Showing editions from the first four matching works. Refine the title or author if needed.";
+}
 
-/// <summary>User-initiated artwork search. Results never update book metadata.</summary>
+/// <summary>Finds Open Library editions and artwork by title or ISBN.</summary>
 public sealed class CoverSearch(HttpClient client)
 {
     private static readonly SemaphoreSlim Requests = new(1, 1);
@@ -43,19 +50,23 @@ public sealed class CoverSearch(HttpClient client)
     }
 
     // Include editions without artwork: their ISBNs are still useful for identifying a copy.
-    public async Task<CoverSearchResult> FindEditionsAsync(string title, string authors, CancellationToken ct = default)
+    public async Task<EditionSearchResult> FindEditionsAsync(string title, string authors, CancellationToken ct = default, TimeSpan? timeLimit = null)
     {
         if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Enter a title to search for editions.");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (timeLimit is { } limit) deadline.CancelAfter(limit);
         var candidates = new List<CoverCandidate>();
+        var matches = new Dictionary<string, (TitleLookupEdition Edition, bool CombinedRecord)>();
         var query = "title=" + Uri.EscapeDataString(title.Trim()) +
             (string.IsNullOrWhiteSpace(authors) ? "" : "&author=" + Uri.EscapeDataString(authors.Trim()));
-        using var search = await GetJsonAsync("https://openlibrary.org/search.json?" + query + "&fields=key,title,author_name,cover_i,first_publish_year&limit=8", ct);
+        using var search = await GetJsonAsync("https://openlibrary.org/search.json?" + query + "&fields=key,title,author_name,cover_i,first_publish_year&limit=8", deadline.Token);
         if (!search.RootElement.TryGetProperty("docs", out var docs) || docs.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Open Library returned an unreadable search result. Try again.");
         var incomplete = false;
         var workCount = 0;
         foreach (var doc in docs.EnumerateArray())
         {
+            if (deadline.IsCancellationRequested) { incomplete = true; break; }
             if (doc.ValueKind != JsonValueKind.Object) continue;
             var name = Text(doc, "title");
             var author = Strings(doc, "author_name");
@@ -65,26 +76,44 @@ public sealed class CoverSearch(HttpClient client)
             var source = "https://openlibrary.org" + key;
             if (doc.TryGetProperty("cover_i", out var coverId) && coverId.TryGetInt64Safe(out var id))
                 candidates.Add(new(name, author, "Open Library · " + Text(doc, "first_publish_year"), "", ImageUrl(id), source));
-            // A small, bounded selection of editions provides alternate covers without crawling.
+            // Keep the search bounded even for works with hundreds of editions.
             if (workCount++ >= 4) continue;
             try
             {
-                using var editions = await GetJsonAsync(source + "/editions.json?limit=50", ct);
-                if (!editions.RootElement.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array) continue;
-                foreach (var edition in entries.EnumerateArray())
+                using var editions = await GetJsonAsync(source + "/editions.json?limit=50", deadline.Token);
+                if (!editions.RootElement.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array)
+                    throw new InvalidDataException("Open Library returned an unreadable editions list.");
+                foreach (var edition in entries.EnumerateArray().Take(50))
                 {
                     if (edition.ValueKind != JsonValueKind.Object) continue;
                     var editionKey = Text(edition, "key");
                     var editionSource = Regex.IsMatch(editionKey, @"^/books/OL\d+M$") ? "https://openlibrary.org" + editionKey : source;
-                    var editionIsbn = ValidIsbn(edition, "isbn_13");
-                    if (editionIsbn.Length == 0) editionIsbn = ValidIsbn(edition, "isbn_10");
+                    var isbns = EditionIsbns(edition).Distinct().ToArray();
+                    var editionIsbn = isbns.FirstOrDefault() ?? "";
                     var format = Text(edition, "physical_format");
-                    var description = string.Join(" · ", new[] { Text(edition, "publish_date"), format.Length > 0 ? format : "Format not listed", Strings(edition, "publishers") }.Where(v => v.Length > 0));
+                    var publisher = Strings(edition, "publishers");
+                    var date = Text(edition, "publish_date");
+                    var description = string.Join(" · ", new[] { date, format.Length > 0 ? format : "Format not listed", publisher }.Where(v => v.Length > 0));
                     var editionTitle = Text(edition, "title");
+                    if (string.IsNullOrWhiteSpace(editionTitle)) editionTitle = name;
+                    var suggestedFormat = ParseFormat(format);
+                    if (!string.IsNullOrWhiteSpace(editionTitle) && (isbns.Length > 0 || editionSource != source))
+                    {
+                        // A combined record does not tie its binding, imprint, or date to any one ISBN.
+                        var combined = isbns.Length > 1;
+                        var year = combined ? "" : Regex.Match(date, @"\b(?:18|19|20|21)\d{2}\b").Value;
+                        foreach (var isbn in isbns.DefaultIfEmpty(""))
+                        {
+                            var identity = isbn.Length > 0 ? isbn : editionKey;
+                            if (!matches.TryGetValue(identity, out var prior) || (prior.CombinedRecord && !combined))
+                                matches[identity] = (new(editionTitle, author, isbn, combined ? "" : publisher,
+                                    year, combined ? null : suggestedFormat, "Open Library"), combined);
+                        }
+                    }
                     var imageUrls = edition.TryGetProperty("covers", out var ids) && ids.ValueKind == JsonValueKind.Array
                         ? ids.EnumerateArray().Select(value => value.TryGetInt64Safe(out var cover) ? ImageUrl(cover) : "").Where(value => value.Length > 0).Distinct().ToArray() : [];
                     foreach (var image in imageUrls.Length > 0 ? imageUrls : [""])
-                        candidates.Add(new(editionTitle.Length > 0 ? editionTitle : name, author, description, editionIsbn, image, editionSource, ParseFormat(format)));
+                        candidates.Add(new(editionTitle, author, description, editionIsbn, image, editionSource, suggestedFormat));
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or JsonException or OperationCanceledException && !ct.IsCancellationRequested)
@@ -92,7 +121,7 @@ public sealed class CoverSearch(HttpClient client)
         }
         ct.ThrowIfCancellationRequested();
         return new(candidates.OrderByDescending(c => c.Isbn.Length > 0).DistinctBy(c => (c.SourceUrl, c.Isbn, c.ImageUrl)).ToArray(),
-            incomplete ? "Some editions could not be loaded. You can retry the search." : "Showing editions from the first four matching works. Refine the title or author if needed.");
+            matches.Values.Select(m => m.Edition).ToArray(), incomplete);
     }
 
     public static BookFormat? ParseFormat(string value)
@@ -144,7 +173,14 @@ public sealed class CoverSearch(HttpClient client)
     private static string Text(JsonElement item, string key) => item.TryGetProperty(key, out var value) && value.ValueKind is JsonValueKind.String or JsonValueKind.Number ? value.ToString() : "";
     private static string Strings(JsonElement item, string key) => item.TryGetProperty(key, out var values) && values.ValueKind == JsonValueKind.Array ? string.Join(", ", values.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString())) : "";
     private static string ImageUrl(long id) => id > 0 ? $"https://covers.openlibrary.org/b/id/{id}-L.jpg?default=false" : "";
-    private static string ValidIsbn(JsonElement item, string key) => item.TryGetProperty(key, out var values) && values.ValueKind == JsonValueKind.Array ? values.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => IsbnUtility.Canonical(v.GetString() ?? "")).FirstOrDefault(v => v is not null) ?? "" : "";
+    private static IEnumerable<string> EditionIsbns(JsonElement edition)
+    {
+        foreach (var key in new[] { "isbn_13", "isbn_10" })
+            if (edition.TryGetProperty(key, out var values) && values.ValueKind == JsonValueKind.Array)
+                foreach (var value in values.EnumerateArray())
+                    if (value.ValueKind == JsonValueKind.String && IsbnUtility.Canonical(value.GetString()) is { } isbn)
+                        yield return isbn;
+    }
     private static string Names(JsonElement item) => item.TryGetProperty("authors", out var values) && values.ValueKind == JsonValueKind.Array ? string.Join(", ", values.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.Object).Select(v => Text(v, "name"))) : "";
 }
 

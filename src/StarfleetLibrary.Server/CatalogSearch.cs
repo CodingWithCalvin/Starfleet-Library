@@ -40,7 +40,7 @@ internal static class CatalogSearch
         return (total, ordered.Where(d => pageIds.Contains(d.Id)));
     }
 
-    private static string SearchKey(string text)
+    internal static string SearchKey(string text)
     {
         var folded = text.Normalize(NormalizationForm.FormKD).ToLowerInvariant();
         var key = new StringBuilder(folded.Length);

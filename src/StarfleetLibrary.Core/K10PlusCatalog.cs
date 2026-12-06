@@ -5,16 +5,55 @@ using System.Xml.Linq;
 
 namespace StarfleetLibrary.Core;
 
-internal static class K10PlusIsbnLookup
+public static class K10PlusCatalog
 {
     private static readonly XNamespace Sru = "http://www.loc.gov/zing/srw/";
     private static readonly XNamespace Mods = "http://www.loc.gov/mods/v3";
     private const int MaxRecordBytes = 512 * 1024;
 
-    internal static async Task<IsbnEditionMetadata?> FindAsync(HttpClient client, string canonical, CancellationToken ct)
+    private sealed record CatalogRecord(string[] Isbns, IsbnEditionMetadata Edition, string Subtitle);
+
+    internal static async Task<IsbnEditionMetadata?> FindByIsbnAsync(HttpClient client, string canonical, CancellationToken ct)
     {
         if (IsbnUtility.Canonical(canonical) is not { } isbn) return null;
-        var url = $"https://sru.k10plus.de/opac-de-627?version=1.2&operation=searchRetrieve&query=pica.isb%3D{isbn}&maximumRecords=5&recordSchema=mods";
+        var records = await SearchAsync(client, $"pica.isb={isbn}", 5, ct);
+        return records.Where(r => r.Isbns.Contains(isbn)).OrderBy(r => r.Isbns.Length).FirstOrDefault()?.Edition;
+    }
+
+    public static async Task<TitleLookupEdition[]> FindByTitleAsync(HttpClient client, string title, string authors, CancellationToken ct)
+    {
+        // Treat punctuation as separators and keep CQL operators out of quoted search terms.
+        static string Words(string text) => Regex.Replace(text, @"[^\p{L}\p{M}\p{N}]+", " ").Trim();
+        var titleWords = Words(title);
+        if (titleWords.Length == 0) return [];
+        var query = $"pica.tit=\"{titleWords}\"";
+        var author = Words(authors);
+        if (author.Length > 0)
+        {
+            // The personal-name index also uses family-name-first order.
+            var split = author.LastIndexOf(' ');
+            query += split < 0 ? $" and pica.per=\"{author}\""
+                : $" and (pica.per=\"{author}\" or pica.per=\"{author[(split + 1)..]}, {author[..split]}\")";
+        }
+        var records = await SearchAsync(client, query, 12, ct);
+        var editions = new List<TitleLookupEdition>();
+        var seenIsbns = new HashSet<string>();
+        foreach (var record in records.OrderBy(r => r.Isbns.Length > 1))
+        {
+            var edition = record.Edition;
+            var fullTitle = record.Subtitle.Length > 0 ? $"{edition.Title}: {record.Subtitle}" : edition.Title;
+            foreach (var isbn in record.Isbns.DefaultIfEmpty(""))
+            {
+                if (isbn.Length > 0 && !seenIsbns.Add(isbn)) continue;
+                editions.Add(new(fullTitle, edition.Authors, isbn, edition.Publisher, edition.PublicationYear, edition.Format, "K10plus"));
+            }
+        }
+        return editions.ToArray();
+    }
+
+    private static async Task<List<CatalogRecord>> SearchAsync(HttpClient client, string query, int limit, CancellationToken ct)
+    {
+        var url = $"https://sru.k10plus.de/opac-de-627?version=1.2&operation=searchRetrieve&query={Uri.EscapeDataString(query)}&maximumRecords={limit}&recordSchema=mods";
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.ParseAdd("application/xml");
         request.Headers.UserAgent.ParseAdd("StarfleetLibrary/1.0");
@@ -32,27 +71,27 @@ internal static class K10PlusIsbnLookup
         var result = document.Root;
         if (result?.Name != Sru + "searchRetrieveResponse" || result.Descendants(Sru + "diagnostics").Any()
             || !int.TryParse((string?)result.Element(Sru + "numberOfRecords"), NumberStyles.None, CultureInfo.InvariantCulture, out var count))
-            throw new HttpRequestException("K10plus could not complete the ISBN search.");
-        if (count == 0) return null;
+            throw new HttpRequestException("K10plus could not complete the search.");
+        if (count == 0) return [];
         var records = result.Element(Sru + "records")?.Elements(Sru + "record").Elements(Sru + "recordData").Elements(Mods + "mods").ToArray();
         if (records is not { Length: > 0 }) throw new HttpRequestException("K10plus returned no readable records.");
-        IsbnEditionMetadata? sharedRecord = null;
+        var parsed = new List<CatalogRecord>();
         foreach (var record in records)
         {
             ct.ThrowIfCancellationRequested();
             var isbns = record.Elements(Mods + "identifier")
                 .Where(id => (string?)id.Attribute("type") == "isbn" && (string?)id.Attribute("invalid") != "yes")
-                .Select(id => IsbnUtility.Canonical(id.Value)).OfType<string>().ToHashSet();
-            if (!isbns.Contains(isbn)) continue;
+                .Select(id => IsbnUtility.Canonical(id.Value)).OfType<string>().Distinct().ToArray();
             var titleInfo = record.Elements(Mods + "titleInfo").FirstOrDefault(element => element.Attribute("type") is null);
             if (titleInfo?.Element(Mods + "title")?.Value.Trim() is not { Length: > 0 } title) continue;
             if (titleInfo.Element(Mods + "nonSort")?.Value.Trim() is { Length: > 0 } article) title = $"{article} {title}";
             var authors = string.Join(", ", record.Elements(Mods + "name").Where(IsAuthor).Select(AuthorName).Where(name => name.Length > 0));
-            if (isbns.Count == 1) return ReadEdition(record, title, authors);
             // Some MODS records describe several national editions together. Only their work-level fields are shared.
-            sharedRecord ??= new(title, authors, "", "", 0, null, null, null);
+            var edition = isbns.Length > 1 ? new IsbnEditionMetadata(title, authors, "", "", 0, null, null, null)
+                : ReadEdition(record, title, authors);
+            parsed.Add(new(isbns, edition, (string?)titleInfo.Element(Mods + "subTitle")?.Value.Trim() ?? ""));
         }
-        return sharedRecord;
+        return parsed;
     }
 
     private static bool IsAuthor(XElement name)

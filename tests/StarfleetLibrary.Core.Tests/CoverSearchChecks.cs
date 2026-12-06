@@ -13,7 +13,8 @@ static class CoverSearchChecks
         {"key":"/books/OL1M","title":"A & B","isbn_13":["invalid","9780306406157"],"physical_format":"Paperback","publishers":["Example Press"],"publish_date":"2000","covers":[10,-1,"bad"]},
         {"key":"/books/OL2M","title":"A & B","isbn_10":["080442957X"],"physical_format":"Hardcover","publishers":["Second Press"],"publish_date":"2001"},
         {"key":"/books/OL3M","title":"A & B","isbn_13":["9780306406158"],"covers":[11,11]},
-        {"key":"/books/OL4M","title":"A & B","isbn_10":["0306406152"],"covers":[10]},null]}
+        {"key":"/books/OL4M","title":"A & B","isbn_10":["0306406152"],"covers":[10]},
+        {"key":"/books/OL5M","title":"Combined","isbn_13":["9780306406157","9780671041045"],"physical_format":"Paperback","publishers":["Combined Press"],"publish_date":"2010"},null]}
         """;
 
     public static async Task EditionsAndCovers()
@@ -39,6 +40,12 @@ static class CoverSearchChecks
         Check.True(hardcover.Format == BookFormat.Hardcover);
         Check.True(result.Covers.First(c => c.SourceUrl.EndsWith("OL4M")).Format is null);
         Check.True(result.Covers.Where(c => c.Isbn.Length > 0).All(c => IsbnUtility.IsValid(c.Isbn)));
+        Check.Equal(4, result.Editions.Length);
+        var selected = result.Editions.Single(e => e.Isbn == "9780306406157");
+        Check.True(selected == new TitleLookupEdition("A & B", "Example Author", selected.Isbn, "Example Press", "2000", BookFormat.Paperback, "Open Library"));
+        Check.True(result.Editions.Single(e => e.Isbn == "").SuggestedFormat is null);
+        var combined = result.Editions.Single(e => e.Isbn == "9780671041045");
+        Check.True(combined.SuggestedFormat is null && combined.Publisher == "" && combined.PublicationYear == "");
         var covers = await service.SearchAsync("A & B", "Example Author");
         Check.Equal(2, covers.Covers.Length);
         Check.Equal(2, covers.Covers.Select(c => c.ImageUrl).Distinct().Count());
