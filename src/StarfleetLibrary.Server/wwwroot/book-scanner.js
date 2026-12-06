@@ -16,6 +16,7 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
   let camera;
   let request;
   let signInCode;
+  let applyToDraft;
 
   function stopCamera() {
     camera?.abort();
@@ -39,9 +40,10 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
     error.hidden = true;
     error.textContent = '';
     status.textContent = '';
-    heading.textContent = 'Scan barcode';
+    heading.textContent = applyToDraft ? 'Scan book for catalog' : 'Scan barcode';
   }
   function close() {
+    applyToDraft = null;
     reset();
     if (dialog.open) dialog.close();
   }
@@ -62,10 +64,20 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
       retry.hidden = false;
     }
   }
-  function open() {
+  function openScanner(onCode) {
+    applyToDraft = onCode;
     reset();
     dialog.showModal();
     startCamera();
+  }
+  function submissionCode(data, scanned) {
+    const value = data.kind === 'retail' && scanned.supplement ? data.code + ' ' + scanned.supplement : data.code;
+    return {kind: data.kind, value};
+  }
+  function useScannedCode(data, scanned) {
+    const apply = applyToDraft;
+    close();
+    apply(submissionCode(data, scanned));
   }
   async function lookup(scanned) {
     stopCamera();
@@ -84,7 +96,8 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
       if (scanned.supplement) query.set('supplement', scanned.supplement);
       const data = await api('/api/scan?' + query, 'GET', undefined, pending.signal);
       if (request !== pending || !dialog.open) return;
-      renderResult(data, scanned);
+      if (applyToDraft && !data.matches.length) useScannedCode(data, scanned);
+      else renderResult(data, scanned);
     } catch (failure) {
       if (request !== pending || !dialog.open) return;
       status.textContent = '';
@@ -140,7 +153,7 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
       help = found ? 'Retail codes can be shared. Compare the title, issue and format on your copy before using a match.'
         : 'This retail code has no approved catalog match. Look inside the front cover for a 978 or 979 ISBN, or search by title.';
     } else if (found) {
-      title = signedIn ? verdict(matches[0]) : 'Approved edition found';
+      title = applyToDraft ? 'Edition already in the catalog' : signedIn ? verdict(matches[0]) : 'Approved edition found';
     } else {
       title = 'No approved edition found';
       help = 'Search by title to check for other editions, or submit this ISBN for community review.';
@@ -149,14 +162,16 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
     inputs.hidden = true;
     results.innerHTML = `<h3 class="scan-verdict">${escape(title)}</h3><small>${retail ? 'Barcode' : 'ISBN'} ${escape(displayedCode)}</small>
       ${help ? '<p>' + escape(help) + '</p>' : ''}
-      ${matches.map((match, index) => editionResult(match, index, signedIn)).join('')}
+      ${matches.map((match, index) => editionResult(match, index, signedIn && !applyToDraft)).join('')}
       ${!found && !retail && signedIn ? '<button type="button" id="scan-other-editions">Check other editions</button><section aria-live="polite" id="scan-suggestions"></section>' : ''}
       ${!signedIn ? '<p>Sign in to check your collection and wishlist.</p>' : ''}
       <div class="actions">
         <button type="button" class="primary" id="scan-another">Scan another</button>
-        <button type="button" id="scan-search-title">Search by title</button>
-        ${!found && signedIn ? '<button type="button" id="scan-submit">Submit this edition</button>' : ''}
-        ${!signedIn ? '<button type="button" id="scan-signin">Sign in</button>' : ''}
+        ${applyToDraft ? `<button type="button" id="scan-back">Back to draft</button>
+          ${retail ? '<button type="button" id="scan-use-code">Use for a different issue</button>' : ''}`
+          : `<button type="button" id="scan-search-title">Search by title</button>
+          ${!found && signedIn ? '<button type="button" id="scan-submit">Submit this edition</button>' : ''}
+          ${!signedIn ? '<button type="button" id="scan-signin">Sign in</button>' : ''}`}
       </div>`;
     results.hidden = false;
     heading.textContent = 'Scan result';
@@ -174,13 +189,14 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
         startCamera();
         return;
       }
+      if (button.id === 'scan-use-code') {
+        useScannedCode(data, scanned);
+        return;
+      }
       close();
       if (button.dataset.scanEdition !== undefined) viewEdition(matches[Number(button.dataset.scanEdition)].edition);
       else if (button.id === 'scan-search-title') searchTitle();
-      else if (button.id === 'scan-submit') submitEdition({
-        kind: data.kind,
-        value: retail && scanned.supplement ? data.code + ' ' + scanned.supplement : data.code
-      });
+      else if (button.id === 'scan-submit') submitEdition(submissionCode(data, scanned));
       else if (button.id === 'scan-signin') {
         signInCode = scanned;
         signIn();
@@ -224,7 +240,7 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
   retry.onclick = startCamera;
   find('#scan-close').onclick = close;
   dialog.addEventListener('cancel', close);
-  dialog.addEventListener('close', () => { if (!dialog.open) reset(); });
+  dialog.addEventListener('close', () => { if (!dialog.open) close(); });
   window.addEventListener('pagehide', close);
   function takeSignInCode() {
     const scanned = signInCode;
@@ -232,9 +248,10 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
     return scanned;
   }
   async function recheck(scanned) {
+    applyToDraft = null;
     reset();
     dialog.showModal();
     await lookup(scanned);
   }
-  return {open, close, takeSignInCode, recheck};
+  return {open: () => openScanner(null), openForSubmission: openScanner, close, takeSignInCode, recheck};
 }

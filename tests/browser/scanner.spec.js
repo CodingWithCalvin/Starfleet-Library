@@ -154,16 +154,14 @@ test('the browser decodes comic barcode pixels and preserves the five-digit issu
   expect(result).toEqual({value:'012345000058', format:'upc_a', supplement:'00311'});
 });
 
-test('a real video stream of barcode pixels finds the owned edition and releases the camera', async ({page, context, baseURL}) => {
-  await signIn(context, 'sharingOwnerCookie', baseURL);
-  await page.goto('/?view=collection');
+async function useBarcodeCamera(page, code, supplement = '') {
   const canCapture = await page.evaluate(() => typeof HTMLCanvasElement.prototype.captureStream === 'function');
   test.skip(!canCapture, 'This WebKit port does not implement canvas video streams.');
   await page.addInitScript({content: 'window.drawTestBookBarcode = ' + drawBookBarcode.toString()});
-  await page.addInitScript(code => {
+  await page.addInitScript(({code, supplement}) => {
     Object.defineProperty(navigator, 'mediaDevices', {configurable: true, value: {
       getUserMedia: async () => {
-        const barcode = window.drawTestBookBarcode(document.createElement('canvas'), code);
+        const barcode = window.drawTestBookBarcode(document.createElement('canvas'), code, supplement);
         const frame = document.createElement('canvas');
         frame.width = barcode.width;
         frame.height = barcode.height;
@@ -178,9 +176,94 @@ test('a real video stream of barcode pixels finds the owned edition and releases
         return stream;
       }
     }});
-  }, isbn);
+  }, {code, supplement});
+}
+
+test('a real video stream of barcode pixels finds the owned edition and releases the camera', async ({page, context, baseURL}) => {
+  await signIn(context, 'sharingOwnerCookie', baseURL);
+  await useBarcodeCamera(page, isbn);
   const dialog = await openScanner(page);
   await expect(dialog).toContainText('You own this edition', {timeout: 15000});
   await expect(dialog).toContainText('The Genesis Wave');
   await expect.poll(() => page.evaluate(() => window.testBarcodeTrack?.readyState)).toBe('ended');
+});
+
+async function openDraft(page, context, baseURL) {
+  await signIn(context, 'cookie', baseURL);
+  await page.goto('/?view=catalog');
+  await page.getByRole('button', {name:'Submit a book', exact:true}).click();
+  return page.getByRole('dialog', {name:'Submit a book definition'});
+}
+
+test('scanning an ISBN fills the catalog draft and submits the chosen format for review', async ({page, context, baseURL}) => {
+  const scanned = '9781234567880';
+  await useBarcodeCamera(page, scanned);
+  const draft = await openDraft(page, context, baseURL);
+  await draft.getByLabel('Publisher', {exact:true}).fill('Pocket Books');
+  await draft.getByRole('combobox', {name:'Format', exact:true}).selectOption({label:'Paperback'});
+  await draft.getByRole('button', {name:'Scan barcode', exact:true}).click();
+  await expect(draft.getByLabel('ISBN', {exact:true})).toHaveValue(scanned, {timeout:15000});
+  await expect(draft.getByLabel('Title', {exact:true})).toHaveValue('Scanner digital');
+  await expect(draft.getByLabel('Authors', {exact:true})).toHaveValue('Different author');
+  await expect.poll(() => page.evaluate(() => window.testBarcodeTrack?.readyState)).toBe('ended');
+  const [submitted] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/api/proposals') && r.request().method() === 'POST'),
+    draft.getByRole('button', {name:'Submit for review'}).click()
+  ]);
+  expect(submitted.ok()).toBe(true);
+  expect(submitted.request().postDataJSON().metadata).toMatchObject({
+    isbn:scanned, title:'Scanner digital', authors:'Different author', publisher:'Pocket Books', format:0
+  });
+});
+
+test('an existing ISBN offers the approved edition and a return to the unfinished catalog draft', async ({page, context, baseURL}) => {
+  await denyCamera(page);
+  const draft = await openDraft(page, context, baseURL);
+  const title = draft.getByLabel('Title', {exact:true});
+  await title.fill('Unfinished catalog submission');
+  const scan = draft.getByRole('button', {name:'Scan barcode', exact:true});
+  const camera = page.locator('#book-scanner');
+  await scan.click();
+  await expect(camera.getByRole('button', {name:'Retry camera'})).toBeVisible();
+  await camera.getByRole('button', {name:'Close scanner'}).click();
+  await expect(scan).toBeFocused();
+  await expect(title).toHaveValue('Unfinished catalog submission');
+  await scan.click();
+  await checkCode(camera, isbn10);
+  await expect(camera).toContainText('The Genesis Wave');
+  await expect(camera.getByRole('button', {name:'View edition'})).toBeVisible();
+  await camera.getByRole('button', {name:'Back to draft'}).click();
+  await expect(title).toHaveValue('Unfinished catalog submission');
+  await expect(draft.getByLabel('ISBN', {exact:true})).toHaveValue('');
+});
+
+test('a scanned comic UPC and issue supplement populate the publisher identifier', async ({page, context, baseURL}) => {
+  await useBarcodeCamera(page, '012345000058', '00311');
+  const draft = await openDraft(page, context, baseURL);
+  await draft.getByLabel('Title', {exact:true}).fill('Issue three');
+  await draft.getByRole('button', {name:'Scan barcode', exact:true}).click();
+  await expect(draft.getByLabel('Publisher / issue identifier')).toHaveValue('012345000058 00311', {timeout:15000});
+  await expect(draft.getByLabel('ISBN', {exact:true})).toHaveValue('');
+  await expect(draft.getByLabel('Title', {exact:true})).toHaveValue('Issue three');
+});
+
+test('a shared retail code can identify a different issue and a missing ISBN lookup leaves the draft editable', async ({page, context, baseURL}) => {
+  await denyCamera(page);
+  const draft = await openDraft(page, context, baseURL);
+  const title = draft.getByLabel('Title', {exact:true});
+  await title.fill('New issue in progress');
+  const scan = draft.getByRole('button', {name:'Scan barcode', exact:true});
+  const camera = page.locator('#book-scanner');
+  await scan.click();
+  await checkCode(camera, '012345678905');
+  await expect(camera.getByRole('button', {name:'View edition'})).toHaveCount(2);
+  await camera.getByRole('button', {name:'Use for a different issue'}).click();
+  await expect(draft.getByLabel('Publisher / issue identifier')).toHaveValue('012345678905');
+  await scan.click();
+  await checkCode(camera, '9781234567866');
+  await expect(draft.getByLabel('ISBN', {exact:true})).toHaveValue('9781234567866');
+  await expect(draft.getByRole('alert')).toContainText(/no matching edition/i);
+  await expect(title).toHaveValue('New issue in progress');
+  await title.fill('Title from my copy');
+  await expect(title).toHaveValue('Title from my copy');
 });
