@@ -120,12 +120,15 @@ struct ImportsScreen: View {
         let limit = 5 * 1024 * 1024
         var coordinatorError: NSError?
         var result: Result<Data, Error>?
-        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinatorError) { location in
+        NSFileCoordinator(filePresenter: nil).coordinate(readingItemAt: url, options: [], error: &coordinatorError) { location in
             result = Result {
                 let handle = try FileHandle(forReadingFrom: location)
                 defer { try? handle.close() }
-                let data = try handle.read(upToCount: limit + 1) ?? Data()
-                guard data.count <= limit else { throw AccountInputError("Choose a workbook of 5 MB or less.") }
+                var data = Data()
+                while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+                    guard data.count + chunk.count <= limit else { throw AccountInputError("Choose a workbook of 5 MB or less.") }
+                    data.append(chunk)
+                }
                 guard !data.isEmpty else { throw AccountInputError("This workbook is empty.") }
                 return data
             }

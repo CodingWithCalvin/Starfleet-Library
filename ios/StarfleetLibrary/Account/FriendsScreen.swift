@@ -8,8 +8,8 @@ enum CollectionAddress {
     static func url(token: String, handle: String) -> URL? {
         guard !token.isEmpty else { return nil }
         var url = URLComponents()
-        url.scheme = "https"
-        url.host = "starfleetlibrary.app"
+        url.scheme = LibraryAPI.production.scheme
+        url.host = LibraryAPI.production.host
         if validHandle(handle) { url.path = "/u/" + handle.lowercased() }
         else {
             url.path = "/"

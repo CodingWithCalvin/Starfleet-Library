@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension JSON {
+    var recordID: String { CurationLabels.value(self["id"]) }
+}
+
 enum CurationLabels {
     static let formats = ["Paperback", "Hardcover", "E-book", "Audiobook"]
     static let types = ["Novel", "Comic", "Reference book", "Technical manual", "Guide", "Other licensed publication"]
@@ -44,7 +48,8 @@ enum CurationLabels {
         switch source {
         case "administrator": return "Approved by administrator"
         case "initialImport": return "Initial catalog approval"
-        default: return "Approved by community"
+        case "community": return "Approved by community"
+        default: return "Approved"
         }
     }
 
@@ -78,11 +83,11 @@ struct CurationAction: View {
     let title: String
     var role: ButtonRole? = nil
     var disabled = false
-    let perform: () async throws -> Void
+    let perform: @MainActor () async throws -> Void
     @State private var running = false
     @State private var error = ""
 
-    init(title: String, role: ButtonRole? = nil, disabled: Bool = false, perform: @escaping () async throws -> Void) {
+    init(title: String, role: ButtonRole? = nil, disabled: Bool = false, perform: @escaping @MainActor () async throws -> Void) {
         self.title = title
         self.role = role
         self.disabled = disabled
@@ -221,6 +226,7 @@ struct ReasonScreen: View {
     @State private var reason = ""
     @State private var license = false
     @State private var metadata = false
+    @StateObject private var feedback = AccountFeedback()
 
     init(title: String, detail: String, path: String, fields: [String: JSON] = [:], destructive: Bool = false,
          verifies: Bool = false, requiresReason: Bool = true, success: (() -> Void)? = nil) {
@@ -239,24 +245,34 @@ struct ReasonScreen: View {
             Section { Text(detail) }
             if verifies {
                 Toggle("I verified this is an officially licensed Star Trek publication.", isOn: $license)
+                    .onChange(of: license) { _, _ in feedback.clear("confirmsLicense") }
+                feedback.feedback("confirmsLicense")
                 Toggle("I checked the edition, ISBN, format, artwork, and metadata.", isOn: $metadata)
+                    .onChange(of: metadata) { _, _ in feedback.clear("confirmsMetadata") }
+                feedback.feedback("confirmsMetadata")
             }
-            Section(requiresReason ? "Reason" : "Reason (optional)") {
-                TextField("Reason", text: $reason, axis: .vertical).lineLimit(3...8)
-            }
-            CurationAction(title: title, role: destructive ? .destructive : nil,
-                           disabled: (requiresReason && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || (verifies && !(license && metadata))) {
-                var body = fields
-                body["reason"] = .string(reason)
-                if verifies {
-                    body["confirmsLicense"] = .bool(license)
-                    body["confirmsMetadata"] = .bool(metadata)
+            if requiresReason || verifies {
+                Section(requiresReason ? "Reason" : "Reason (optional)") {
+                    TextField("Reason", text: $reason, axis: .vertical).lineLimit(3...8)
+                        .onChange(of: reason) { _, _ in feedback.clear("reason") }
+                    feedback.feedback("reason")
                 }
-                _ = try await session.post(path, .object(body))
-                session.changed()
-                dismiss()
-                success?()
             }
+            Button(title, role: destructive ? .destructive : nil) {
+                feedback.run("decision") {
+                    var body = fields
+                    if requiresReason || verifies { body["reason"] = .string(reason) }
+                    if verifies {
+                        body["confirmsLicense"] = .bool(license)
+                        body["confirmsMetadata"] = .bool(metadata)
+                    }
+                    _ = try await session.post(path, .object(body))
+                    session.changed()
+                    dismiss()
+                    success?()
+                }
+            }.disabled(feedback.active != nil || (requiresReason && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || (verifies && !(license && metadata)))
+            feedback.feedback("decision")
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     }

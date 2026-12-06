@@ -56,6 +56,8 @@ struct EditionScreen: View {
                 fact("Edition", m["edition"].text)
                 if m["pageCount"].int > 0 { fact("Pages", String(m["pageCount"].int)) }
                 if let url = URL(string: m["officialSourceUrl"].text), url.scheme == "https" { Link("Publisher or license-holder page", destination: url) }
+                fact("Source note", m["eligibilityNotes"].text)
+                if !edition["version"].isNull { fact("Approved revision", String(edition["version"].int)) }
             }
             if knownWithdrawn || withdrawn {
                 Section { Label("This definition has been withdrawn. Existing copies are still in your library.", systemImage: "info.circle") }
@@ -81,7 +83,10 @@ struct EditionScreen: View {
                     }
                 }
                 if signed { memberActions }
-                else { NavigationLink("Sign in to add this book") { AccountScreen() } }
+                else {
+                    NavigationLink("Sign in to add this book") { AccountScreen() }
+                    NavigationLink("Definition history") { HistoryScreen(editionID: id) }
+                }
             }
         }
         .navigationTitle("Book details").navigationBarTitleDisplayMode(.inline)

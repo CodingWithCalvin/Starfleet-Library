@@ -48,7 +48,50 @@ final class LibraryJourneyTests: XCTestCase {
         app.buttons["Wishlist"].tap()
         XCTAssertTrue(app.navigationBars["Wishlist"].waitForExistence(timeout: 10))
         XCTAssertTrue(copyCount.waitForExistence(timeout: 12), "The wishlist should finish loading.")
+        let baseline = try XCTUnwrap(Int(String(copyCount.label.prefix(while: \.isNumber))))
+
+        // Signing in recreates the navigation stacks to clear the former member's UI.
+        tabs.buttons["Scan"].tap()
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        code.tap()
+        code.typeText("9780306406157\n")
+        let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Scanner print")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 15))
+        result.tap()
+        XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 10))
+        let add = app.buttons["Add to wishlist"]
+        for _ in 0..<6 where !add.isHittable { app.swipeUp() }
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+        tabs.buttons["More"].tap()
+        if !app.navigationBars["Wishlist"].exists {
+            app.buttons["Wishlist"].tap()
+        }
+        let nextCount = baseline + 1
+        let expected = app.staticTexts["\(nextCount) \(nextCount == 1 ? "copy" : "copies")"]
+        XCTAssertTrue(expected.waitForExistence(timeout: 15), "The new copy should appear on the member's wishlist.")
         tabs.buttons["Buying guide"].tap()
         XCTAssertTrue(app.navigationBars["Buying guide"].waitForExistence(timeout: 10))
+        let ready = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "titles to look for")).firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 15))
+
+        tabs.buttons["More"].tap()
+        if app.navigationBars["Wishlist"].exists {
+            app.navigationBars["Wishlist"].buttons.element(boundBy: 0).tap()
+        }
+        let submitBook = app.buttons["Submit a book"]
+        for _ in 0..<5 where !submitBook.isHittable { app.swipeUp() }
+        submitBook.tap()
+        let lookup = app.buttons["Look up ISBN"]
+        XCTAssertTrue(lookup.waitForExistence(timeout: 10))
+        lookup.tap()
+        let issue = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Error. Enter an ISBN-10 or ISBN-13 to look up.")).firstMatch
+        XCTAssertTrue(issue.waitForExistence(timeout: 8))
+        let isbn = app.textFields["ISBN"]
+        XCTAssertTrue(isbn.isHittable)
+        XCTAssertLessThan(abs(issue.frame.midY - isbn.frame.midY), 110)
+        isbn.tap()
+        isbn.typeText("978")
+        XCTAssertFalse(issue.exists)
     }
 }

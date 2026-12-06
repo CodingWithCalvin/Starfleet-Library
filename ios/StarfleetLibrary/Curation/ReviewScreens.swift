@@ -8,7 +8,7 @@ struct ReviewScreen: View {
             List {
                 Section(mine ? "Your submissions" : "Awaiting approval") {
                     if proposals.items.isEmpty { Text("No submissions to show.").foregroundStyle(.secondary) }
-                    ForEach(proposals.items, id: \.self) { row in
+                    ForEach(proposals.items, id: \.recordID) { row in
                         NavigationLink { ProposalScreen(id: row["id"].text) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(row["metadata"]["title"].text).font(.headline)
@@ -25,7 +25,7 @@ struct ReviewScreen: View {
                             let listed = Set(proposals.items.map { $0["id"].text })
                             let queue = rows.items.filter { $0["status"].text == "queued" || !listed.contains($0["proposalId"].text) }
                             if queue.isEmpty { Text("No spreadsheet entries need validation.").foregroundStyle(.secondary) }
-                            ForEach(queue, id: \.self) { row in
+                            ForEach(queue, id: \.recordID) { row in
                                 NavigationLink {
                                     if row["status"].text == "pending" {
                                         ProposalScreen(id: row["proposalId"].text)
@@ -65,6 +65,7 @@ private struct ProposalDetail: View {
     @State private var license = false
     @State private var verified = false
     @State private var comment = ""
+    @StateObject private var reviewFeedback = AccountFeedback()
     private var id: String { proposal["id"].text }
     private var metadata: JSON { proposal["metadata"] }
     private var mine: Bool { proposal["submitterId"].text == session.member["id"].text }
@@ -97,7 +98,7 @@ private struct ProposalDetail: View {
             }
             if !proposal["relatedEditions"].items.isEmpty {
                 Section("Other editions of this work") {
-                    ForEach(proposal["relatedEditions"].items, id: \.self) { edition in
+                    ForEach(proposal["relatedEditions"].items, id: \.recordID) { edition in
                         NavigationLink {
                             EditionScreen(edition: edition)
                         } label: {
@@ -151,10 +152,19 @@ private struct ProposalDetail: View {
     private var communitySection: some View {
         Section("Community review") {
             Toggle("I verified this is an officially licensed Star Trek publication.", isOn: $license)
+                .onChange(of: license) { _, _ in reviewFeedback.clear("confirmsLicense") }
+            reviewFeedback.feedback("confirmsLicense")
             Toggle("I checked the edition, ISBN, format, artwork, and metadata.", isOn: $verified)
+                .onChange(of: verified) { _, _ in reviewFeedback.clear("confirmsMetadata") }
+            reviewFeedback.feedback("confirmsMetadata")
             TextField("Review notes (optional for approval)", text: $comment, axis: .vertical).lineLimit(2...6)
-            CurationAction(title: "Approve this revision", disabled: !license || !verified) { try await vote(true) }
-            CurationAction(title: "Request a correction", disabled: comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { try await vote(false) }
+                .onChange(of: comment) { _, _ in reviewFeedback.clear("comment") }
+            reviewFeedback.feedback("comment")
+            Button("Approve this revision") { reviewFeedback.run("vote") { try await vote(true) } }
+                .disabled(!license || !verified || reviewFeedback.active != nil)
+            Button("Request a correction") { reviewFeedback.run("vote") { try await vote(false) } }
+                .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reviewFeedback.active != nil)
+            reviewFeedback.feedback("vote")
         }
     }
     private func vote(_ approve: Bool) async throws {
@@ -182,7 +192,7 @@ struct HistoryScreen: View {
         CurationContent(path: "/api/catalog/\(editionID)/history") { revisions in
             List {
                 if revisions.items.isEmpty { Text("No published revisions.") }
-                ForEach(revisions.items, id: \.self) { row in
+                ForEach(revisions.items, id: \.recordID) { row in
                     Section("Revision \(row["version"].int)") {
                         CurationPerson(name: row["contributor"].text, avatar: row["avatarUrl"].text)
                         Text(CurationLabels.approval(row["approvalSource"].text)).font(.subheadline)
@@ -230,7 +240,7 @@ private struct SpreadsheetValidationScreen: View {
                         searched = true
                     }
                     if searched && matches.isEmpty { Text("No approved editions match these details.") }
-                    ForEach(matches, id: \.self) { edition in
+                    ForEach(matches, id: \.recordID) { edition in
                         NavigationLink {
                             List {
                                 MetadataRows(metadata: edition["metadata"])

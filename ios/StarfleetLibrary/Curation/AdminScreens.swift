@@ -46,7 +46,7 @@ private struct AdminDirectory: View {
         CurationContent(path: endpoint, query: ["q": query, "skip": String(offset)]) { page in
             List {
                 if page["items"].items.isEmpty { Text(members ? "No matching members." : "No matching book definitions.") }
-                ForEach(page["items"].items, id: \.self) { item in
+                ForEach(page["items"].items, id: \.recordID) { item in
                     if members {
                         NavigationLink { AdminMember(member: item) } label: {
                             VStack(alignment: .leading) {
@@ -120,7 +120,7 @@ private struct AdminDefinition: View {
                     }
                 }
                 Section("Submissions") {
-                    ForEach(response["proposals"].items, id: \.self) { row in
+                    ForEach(response["proposals"].items, id: \.recordID) { row in
                         NavigationLink {
                             ProposalScreen(id: row["id"].text)
                         } label: {
@@ -133,7 +133,7 @@ private struct AdminDefinition: View {
                 }
                 Section("Audit history") {
                     if response["audit"].items.isEmpty { Text("No recorded decisions.") }
-                    ForEach(response["audit"].items, id: \.self) { entry in
+                    ForEach(response["audit"].items, id: \.recordID) { entry in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entry["action"].text).font(.headline)
                             Text(entry["reason"].text)
@@ -152,7 +152,7 @@ private struct AdminReportsScreen: View {
         CurationContent(path: "/api/admin/reports", query: ["skip": String(offset)]) { reports in
             List {
                 if reports.items.isEmpty { Text("No reports awaiting review.") }
-                ForEach(reports.items, id: \.self) { item in
+                ForEach(reports.items, id: \.recordID) { item in
                     Section {
                         Text(item["reason"].text)
                         Text(CurationLabels.date(item["createdAt"])).font(.caption)
@@ -185,6 +185,7 @@ private struct AdminMember: View {
     @State private var admin: Bool
     @State private var suspended: Bool
     @State private var reason = ""
+    @StateObject private var feedback = AccountFeedback()
 
     init(member: JSON) {
         self.member = member
@@ -204,13 +205,18 @@ private struct AdminMember: View {
                     Toggle("Administrator", isOn: $admin)
                     Toggle("Suspended", isOn: $suspended)
                     TextField("Reason for the change", text: $reason, axis: .vertical)
-                    CurationAction(title: "Save access changes", disabled: reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                   (admin == member["isAdmin"].flag && suspended == member["suspended"].flag)) {
-                        _ = try await session.post("/api/admin/members/" + member["id"].text,
-                                                   .object(["isAdmin": .bool(admin), "suspended": .bool(suspended), "reason": .string(reason)]))
-                        session.changed()
-                        dismiss()
-                    }
+                        .onChange(of: reason) { _, _ in feedback.clear("reason") }
+                    feedback.feedback("reason")
+                    Button("Save access changes") {
+                        feedback.run("save") {
+                            _ = try await session.post("/api/admin/members/" + member["id"].text,
+                                                       .object(["isAdmin": .bool(admin), "suspended": .bool(suspended), "reason": .string(reason)]))
+                            session.changed()
+                            dismiss()
+                        }
+                    }.disabled(feedback.active != nil || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                        (admin == member["isAdmin"].flag && suspended == member["suspended"].flag))
+                    feedback.feedback("save")
                 }
                 if !member["isAdmin"].flag {
                     Section("Danger zone") {
@@ -231,6 +237,7 @@ private struct AdminDeleteMember: View {
     let onDeleted: () -> Void
     @State private var confirmation = ""
     @State private var reason = ""
+    @StateObject private var feedback = AccountFeedback()
     private var identifier: String { member["email"].text.isEmpty ? member["displayName"].text : member["email"].text }
     var body: some View {
         Form {
@@ -238,15 +245,21 @@ private struct AdminDeleteMember: View {
                 Text("This permanently deletes the member’s account, collection, and wishlist. Shared book definitions remain in the catalog.")
                 Text("Enter \(identifier) to confirm.")
                 TextField("Account identifier", text: $confirmation).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .onChange(of: confirmation) { _, _ in feedback.clear("confirmation") }
+                feedback.feedback("confirmation")
                 TextField("Reason for deletion", text: $reason, axis: .vertical)
+                    .onChange(of: reason) { _, _ in feedback.clear("reason") }
+                feedback.feedback("reason")
             }
-            CurationAction(title: "Permanently delete account", role: .destructive,
-                           disabled: confirmation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-                _ = try await session.delete("/api/admin/members/" + member["id"].text, .object(["confirmation": .string(confirmation), "reason": .string(reason)]))
-                session.changed()
-                dismiss()
-                onDeleted()
-            }
+            Button("Permanently delete account", role: .destructive) {
+                feedback.run("delete") {
+                    _ = try await session.delete("/api/admin/members/" + member["id"].text, .object(["confirmation": .string(confirmation), "reason": .string(reason)]))
+                    session.changed()
+                    dismiss()
+                    onDeleted()
+                }
+            }.disabled(feedback.active != nil || confirmation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            feedback.feedback("delete")
         }.navigationTitle("Delete member")
     }
 }
@@ -272,7 +285,7 @@ private struct BootstrapScreen: View {
                         }
                     }
                     Section("Staged definitions") {
-                        ForEach(overview["staged"].items, id: \.self) { staged in
+                        ForEach(overview["staged"].items, id: \.recordID) { staged in
                             let title = CurationLabels.unpack(staged["metadata"])["title"].text
                             NavigationLink(title) { ProposalScreen(id: staged["id"].text) }
                             NavigationLink("Approve \(title)") {

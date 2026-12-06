@@ -136,6 +136,11 @@ final class LibrarySession: ObservableObject {
     private var csrf = ""
     let api: LibraryAPI
     private let images = NSCache<NSString, UIImage>()
+    private struct ImageLoad {
+        let task: Task<UIImage, Error>
+        var viewers: Set<UUID>
+    }
+    private var imageLoads: [String: ImageLoad] = [:]
     init(api: LibraryAPI = LibraryAPI()) {
         self.api = api
         images.totalCostLimit = 40 * 1024 * 1024
@@ -156,7 +161,12 @@ final class LibrarySession: ObservableObject {
         guard member != next else { return }
         let accountChanged = member["id"] != next["id"]
         member = next
-        if accountChanged { images.removeAllObjects(); changed() }
+        if accountChanged {
+            for load in imageLoads.values { load.task.cancel() }
+            imageLoads.removeAll()
+            images.removeAllObjects()
+            changed()
+        }
     }
 
     private func handle(_ error: Error) {
@@ -196,10 +206,29 @@ final class LibrarySession: ObservableObject {
     func image(_ path: String) async throws -> UIImage {
         let account = member["id"]
         if let image = images.object(forKey: path as NSString) { return image }
-        let image = try await api.thumbnail(path)
         try Task.checkCancellation()
+        let viewer = UUID()
+        var load = imageLoads[path] ?? ImageLoad(task: Task { [api] in try await api.thumbnail(path) }, viewers: [])
+        load.viewers.insert(viewer)
+        imageLoads[path] = load
+        defer { stopViewing(path, viewer) }
+        let task = load.task
+        let image = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            Task { @MainActor in self.stopViewing(path, viewer) }
+        }
         guard member["id"] == account else { throw CancellationError() }
         images.setObject(image, forKey: path as NSString, cost: Int(image.size.width * image.size.height) * 4)
+        try Task.checkCancellation()
         return image
+    }
+
+    private func stopViewing(_ path: String, _ viewer: UUID) {
+        guard var load = imageLoads[path], load.viewers.remove(viewer) != nil else { return }
+        if load.viewers.isEmpty {
+            imageLoads[path] = nil
+            load.task.cancel()
+        } else { imageLoads[path] = load }
     }
 }

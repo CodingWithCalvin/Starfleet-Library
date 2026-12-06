@@ -9,7 +9,7 @@ struct AccountEmailLink: Identifiable {
 
     init?(url: URL) {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme?.lowercased() == "https", parts.host?.lowercased() == "starfleetlibrary.app",
+              parts.scheme?.lowercased() == "https", parts.host?.lowercased() == LibraryAPI.production.host,
               parts.user == nil, parts.password == nil, parts.port == nil || parts.port == 443,
               parts.path == "/" || parts.path.isEmpty,
               let purpose = parts.queryItems?.first(where: { $0.name == "auth" })?.value,

@@ -76,7 +76,7 @@ struct DefinitionEditor: View {
                     if knownEditions.count == 1, let edition = knownEditions.first {
                         EditionScreen(edition: edition)
                     } else {
-                        List(knownEditions, id: \.self) { edition in
+                        List(knownEditions, id: \.recordID) { edition in
                             NavigationLink {
                                 EditionScreen(edition: edition)
                             } label: {
@@ -204,7 +204,7 @@ struct DefinitionEditor: View {
             } } }.disabled(busy)
             Picker("Work / story", selection: $draft.workID) {
                 Text("Create a separate work").tag("")
-                ForEach(works.sorted { $0["metadata"]["title"].text.localizedStandardCompare($1["metadata"]["title"].text) == .orderedAscending }, id: \.self) { edition in
+                ForEach(works.sorted { $0["metadata"]["title"].text.localizedStandardCompare($1["metadata"]["title"].text) == .orderedAscending }, id: \.recordID) { edition in
                     Text([edition["metadata"]["title"].text, edition["metadata"]["authors"].text].filter { !$0.isEmpty }.joined(separator: " — ")).tag(edition["workId"].text)
                 }
             }
@@ -371,6 +371,12 @@ struct DefinitionEditor: View {
     }
 
     private func uploadCover(_ data: Data) async throws {
+        let payload = try await Task.detached(priority: .userInitiated) { try Self.coverPayload(data) }.value
+        let asset = try await session.upload("/api/covers", data: payload.data, contentType: payload.mime)
+        draft.edit("coverAssetId", asset["id"].text)
+    }
+
+    private nonisolated static func coverPayload(_ data: Data) throws -> (data: Data, mime: String) {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), let rawType = CGImageSourceGetType(source), let type = UTType(rawType as String) else { throw CoverIssue.unreadable }
         var bytes = data
         var mime = type.preferredMIMEType
@@ -381,8 +387,7 @@ struct DefinitionEditor: View {
             mime = "image/jpeg"
         }
         guard bytes.count <= 5 * 1024 * 1024 else { throw CoverIssue.tooLarge }
-        let asset = try await session.upload("/api/covers", data: bytes, contentType: mime ?? "image/jpeg")
-        draft.edit("coverAssetId", asset["id"].text)
+        return (bytes, mime ?? "image/jpeg")
     }
 
     private func submit() async {

@@ -17,6 +17,7 @@ struct LibraryScreen: View {
     @State private var loaded = false
     @State private var error = ""
     @State private var loadID = UUID()
+    @State private var catalogTotal: Int?
 
     init(kind: LibraryKind, path: String? = nil) {
         self.kind = kind
@@ -43,7 +44,7 @@ struct LibraryScreen: View {
     }
 
     @ViewBuilder private var libraryContent: some View {
-        if !error.isEmpty {
+        if !error.isEmpty && (!loaded || kind != .catalog) {
             ShelfLoadError(message: error) { Task { await load() } }
         } else if !loaded {
             ProgressView("Loading books…")
@@ -54,9 +55,19 @@ struct LibraryScreen: View {
                     if !snapshot.displayName.isEmpty {
                         ShelfIdentity(profile: snapshot.profile, name: snapshot.displayName)
                     }
+                    if !error.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            CurationNotice(message: error)
+                            Button("Retry catalog loading") { Task { await load() } }
+                        }
+                    }
                     if let token = snapshot.friendToken { PublicFriendAction(token: token) }
                     let count = rows.reduce(0) { $0 + $1.count }
                     Text(kind == .catalog ? "\(count) editions" : "\(count) \(count == 1 ? "copy" : "copies")").font(.subheadline).foregroundStyle(.secondary)
+                    if error.isEmpty, let catalogTotal, snapshot.rows.count < catalogTotal {
+                        ProgressView("Loading \(snapshot.rows.count) of \(catalogTotal) editions", value: Double(snapshot.rows.count), total: Double(catalogTotal))
+                            .font(.caption)
+                    }
                     if rows.isEmpty {
                         if !query.isEmpty || filter != ShelfFilter() {
                             ContentUnavailableView.search(text: query)
@@ -222,16 +233,26 @@ struct LibraryScreen: View {
                 }
                 rows = await Task.detached(priority: .userInitiated) { shelf["editions"].items.map { ShelfRow(edition: $0) } }.value
             case .catalog:
-                var editions = [JSON]()
+                rows = []
+                var offset = 0
+                var seen = Set<String>()
                 while true {
                     try Task.checkCancellation()
-                    let page = try await session.get("/api/catalog", query: ["skip": String(editions.count)])
+                    let page = try await session.get("/api/catalog", query: ["skip": String(offset)])
                     let next = page["editions"].items
-                    editions.append(contentsOf: next)
-                    if next.isEmpty || editions.count >= page["total"].int { break }
+                    let batch = await Task.detached(priority: .userInitiated) { next.map { ShelfRow(edition: $0) } }.value
+                    guard !Task.isCancelled && loadID == request else { return }
+                    rows.append(contentsOf: batch.filter { seen.insert($0.id).inserted })
+                    offset += next.count
+                    let total = page["total"].int
+                    if next.isEmpty || offset >= total { break }
+                    catalogTotal = total
+                    // A retry keeps visible rows and the reader's place while earlier pages are fetched again.
+                    if rows.count >= snapshot.rows.count {
+                        snapshot = ShelfSnapshot(rows: rows, profile: .null, displayName: "", friendToken: nil, withdrawn: [])
+                        loaded = true
+                    }
                 }
-                let all = editions
-                rows = await Task.detached(priority: .userInitiated) { all.map { ShelfRow(edition: $0) } }.value
             case .collection, .wishlist:
                 let shelf = try await session.get("/api/collection")
                 let ownership = kind == .wishlist ? 1 : 0
@@ -244,11 +265,12 @@ struct LibraryScreen: View {
             }
             guard !Task.isCancelled && loadID == request else { return }
             snapshot = ShelfSnapshot(rows: rows, profile: profile, displayName: name, friendToken: token, withdrawn: withdrawn)
+            catalogTotal = nil
             loaded = true
         } catch {
             if !Task.isCancelled && loadID == request {
                 self.error = error.localizedDescription
-                snapshot = .empty
+                if kind != .catalog { snapshot = .empty }
             }
         }
     }

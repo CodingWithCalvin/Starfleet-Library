@@ -4,9 +4,14 @@ cd "$(dirname "$0")/.."
 mkdir -p work/ios
 project=ios/StarfleetLibrary.xcodeproj
 scheme=StarfleetLibrary
-xcodebuild -showdestinations -project "$project" -scheme "$scheme" >work/ios/destinations
-destination=$(awk -F'id:' '/platform:iOS Simulator,/ && /name:iPhone/ && !/placeholder/ {split($2, a, ","); gsub(/ /,"",a[1]); print a[1]; exit}' work/ios/destinations)
-if [[ -z "$destination" ]]; then echo "Install an iPhone simulator runtime in Xcode." >&2; exit 1; fi
+xcrun simctl list devices available -j >work/ios/devices.json
+destination=$(jq -r '[.devices | to_entries[] | select(.key | contains("SimRuntime.iOS-")) | .value[] |
+  select(.isAvailable and (.name | startswith("iPhone")))] | first | .udid // empty' work/ios/devices.json)
+if [[ -z "$destination" ]]; then
+  xcrun simctl list runtimes
+  echo "Install an iPhone simulator runtime in Xcode." >&2
+  exit 1
+fi
 xcrun simctl boot "$destination" 2>/dev/null || true
 dotnet run --project tests/StarfleetLibrary.Server.Tests -c Release -- --browser >work/ios/fixture.log 2>&1 &
 fixture=$!

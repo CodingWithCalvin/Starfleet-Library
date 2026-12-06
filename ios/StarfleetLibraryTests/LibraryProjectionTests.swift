@@ -57,4 +57,23 @@ final class LibraryProjectionTests: XCTestCase {
         filter.shelf.format = 2
         XCTAssertTrue(projection.report(filter).items.isEmpty)
     }
+
+    func testFilterAndGroupSixHundredShelfRows() {
+        // Load reference indexes and build search keys before timing a user's filter change.
+        let rows = (0..<600).map { i in
+            row("Sample title \(i / 3)", series: i % 2 == 0 ? 1 : 0, format: i % 3, work: "work-\(i / 3)")
+        }
+        var filter = ShelfFilter()
+        filter.series = 1
+        filter.sort = .series
+        var matched = 0
+        var covers = 0
+        measure(metrics: [XCTClockMetric()]) {
+            let visible = filter.apply(rows, query: "Sample title")
+            matched = visible.count
+            covers = ShelfGroup.group(visible).count
+        }
+        XCTAssertEqual(matched, 300)
+        XCTAssertEqual(covers, 200)
+    }
 }
