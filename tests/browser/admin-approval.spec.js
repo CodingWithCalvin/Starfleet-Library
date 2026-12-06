@@ -9,6 +9,7 @@ test('an administrator publishes their submission, adds it, and approves a corre
   const dialog = page.getByRole('dialog');
   const title = 'Zenith browser approval ' + browserName;
   const note = 'This edition is listed under the publisher’s reference guides.';
+  const sourceUrl = 'https://www.simonandschuster.com/books/fixture';
   let copy;
   const uploadedPictures = [];
   async function publish(note = '') {
@@ -31,9 +32,9 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await dialog.getByLabel('Authors', {exact:true}).fill('Trek Fixture Editor');
     await dialog.getByLabel('Publisher', {exact:true}).fill('Pocket Books');
     await dialog.getByLabel('Publisher / issue identifier').fill('LOCAL-APPROVAL-' + browserName);
-    const publisherLink = dialog.getByLabel('Publisher or license-holder page');
-    await expect(publisherLink).toHaveJSProperty('required', true);
-    await publisherLink.fill('https://www.simonandschuster.com/books/fixture');
+    const publisherLink = dialog.getByLabel('Publisher or license-holder page (optional)', {exact:true});
+    await expect(publisherLink).toHaveJSProperty('required', false);
+    await expect(publisherLink).toHaveValue('');
     await expect(dialog.getByLabel('Source note (optional)')).toBeHidden();
     const [submission] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/proposals') && r.request().method() === 'POST'),
@@ -45,6 +46,7 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await page.locator(`[data-proposal="${proposal.id}"]`).click();
     await expect(dialog.getByRole('button', {name:'Approve this revision', exact:true})).toHaveCount(0);
     await expect(dialog).toContainText('0 / 3');
+    await expect(dialog.getByRole('link', {name:/publisher|license/i})).toHaveCount(0);
 
     await reader.goto('/?view=reviews');
     await reader.locator(`[data-proposal="${proposal.id}"]`).click();
@@ -85,6 +87,7 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await row.getByRole('button', {name:'Propose correction'}).click();
     const corrected = title + ' revised';
     await dialog.getByLabel('Title', {exact:true}).fill(corrected);
+    await publisherLink.fill(sourceUrl);
     await dialog.getByText('Source note (optional)', {exact:true}).click();
     await dialog.getByRole('textbox', {name:'Source note (optional)'}).fill(note);
     await dialog.getByRole('button', {name:'Submit for review'}).click();
@@ -97,11 +100,14 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await page.locator('.cover-tile').click();
     await expect(dialog.getByRole('heading', {name:corrected, exact:true})).toBeVisible();
     await expect(dialog.getByRole('heading', {name:'Your copies'})).toBeVisible();
+    await expect(dialog.getByRole('link', {name:/publisher|license/i})).toHaveAttribute('href', sourceUrl);
     await expect(dialog.getByText(note, {exact:true})).toBeVisible();
     await dialog.getByRole('button', {name:'Revision history'}).click();
     await expect(dialog.getByText(/Approved by administrator/i)).toHaveCount(2);
     await expect(dialog.getByText(note, {exact:true})).toBeVisible();
     const contributorPhotos = dialog.locator('.revision summary img');
+    await expect(dialog.locator('.revision a')).toHaveCount(1);
+    await expect(dialog.locator('.revision a')).toHaveAttribute('href', sourceUrl);
     await expect(contributorPhotos).toHaveCount(2);
     await expect.poll(() => contributorPhotos.evaluateAll(images => images.every(i => i.naturalWidth > 0))).toBe(true);
   } finally {

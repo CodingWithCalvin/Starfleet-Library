@@ -75,10 +75,10 @@ internal static class SpreadsheetChecks
             "A wrong-format edition was linked by an admin");
         Check((await other.PostAsJsonAsync($"{root}/validation/{id}/match", new { editionId = knownEdition })).StatusCode == HttpStatusCode.Forbidden,
             "A non-admin could bind a queue entry without approval");
-        var edition = known with { Isbn = "", Title = title, Authors = writer, Format = BookFormat.Ebook, PublisherIdentifier = "Fixture Issue 42" };
+        var edition = known with { Isbn = "", Title = title, Authors = writer, Format = BookFormat.Ebook, PublisherIdentifier = "Fixture Issue 42", OfficialSourceUrl = "" };
         var request = new CatalogEndpoints.Submission(edition, null, 0, null, null);
-        Check((await curator.PostAsJsonAsync($"{root}/validation/{id}/submit", request with { Metadata = edition with { OfficialSourceUrl = "" } })).StatusCode == HttpStatusCode.BadRequest,
-            "An unverified edition entered the approval workflow");
+        Check((await curator.PostAsJsonAsync($"{root}/validation/{id}/submit", request with { Metadata = edition with { OfficialSourceUrl = "not a URL" } })).StatusCode == HttpStatusCode.BadRequest,
+            "A spreadsheet submission with an invalid source link entered the approval workflow");
         var pending = await Ok(await curator.PostAsJsonAsync($"{root}/validation/{id}/submit", request));
         Check((await curator.PostAsJsonAsync($"{root}/validation/{id}/submit", request)).StatusCode == HttpStatusCode.Conflict, "Duplicate proposal was accepted");
         var proposal = pending.GetProperty("id").GetGuid();

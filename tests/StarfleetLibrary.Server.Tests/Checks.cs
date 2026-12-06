@@ -129,6 +129,7 @@ try
     var changed = metadata with { Title = "The Genesis Wave: Book One", PageCount = 90 };
     var correction = JsonSerializer.SerializeToNode(new CatalogEndpoints.Submission(changed, editionId, 1, null, null), CatalogService.Json)!;
     correction["metadata"]!.AsObject().Remove("eligibilityNotes");
+    correction["metadata"]!.AsObject().Remove("officialSourceUrl");
     var update = await Json(await clients[0].PostAsJsonAsync("/api/proposals", correction));
     var stale = await Submit(clients[1], metadata with { Title = "Stale title" }, editionId, 1);
     foreach (var client in clients.Skip(1).Take(3)) await Status(await Review(client, update.GetProperty("id").GetGuid()), HttpStatusCode.OK);
@@ -137,6 +138,8 @@ try
     Assert(updated.GetProperty("editions")[0].GetProperty("metadata").GetProperty("title").GetString() == changed.Title, "Approved metadata did not flow to copies");
     Assert(updated.GetProperty("editions")[0].GetProperty("metadata").GetProperty("eligibilityNotes").GetString() == metadata.EligibilityNotes,
         "Correcting an unrelated field removed the existing source note");
+    Assert(updated.GetProperty("editions")[0].GetProperty("metadata").GetProperty("officialSourceUrl").GetString() == metadata.OfficialSourceUrl,
+        "Correcting an unrelated field removed the existing publisher link");
     foreach (var (client, route, list) in new[] { (anonymous, "/api/catalog", "editions"), (clients[4], "/api/admin/definitions", "items") })
     {
         foreach (var query in new[] { "GENESIS WAVE — BOOK ONE", "Genesis.Wave,BookOne", "génesiswavebookone", "0-671-04723-X" })
@@ -153,15 +156,17 @@ try
     Assert(updated.GetProperty("copies")[0].GetProperty("notes").GetString() == copy.Notes && updated.GetProperty("copies").GetArrayLength() == 2, "Curation changed personal data or copy count");
     await Status(await clients[0].PostAsJsonAsync("/api/collection", saved with { Notes = "Updated personal note" }), HttpStatusCode.OK);
     Pass("approved metadata flows to collections without rewriting notes, progress or duplicate counts");
-    var pending = await Submit(clients[0], changed with { Title = "First draft", EligibilityNotes = "   " }, editionId, 2);
+    var pending = await Submit(clients[0], changed with { Title = "First draft", OfficialSourceUrl = "   ", EligibilityNotes = "   " }, editionId, 2);
     await Status(await Review(clients[1], pending.GetProperty("id").GetGuid()), HttpStatusCode.OK);
-    var replacement = await Submit(clients[0], changed with { Title = "Replacement draft", EligibilityNotes = null }, editionId, 2, pending.GetProperty("id").GetGuid());
+    var replacement = await Submit(clients[0], changed with { Title = "Replacement draft", OfficialSourceUrl = null, EligibilityNotes = null }, editionId, 2, pending.GetProperty("id").GetGuid());
     await Status(await Review(clients[2], pending.GetProperty("id").GetGuid()), HttpStatusCode.Conflict);
     var queue = await Json(await clients[0].GetAsync("/api/proposals?mine=true"));
     var replacedDraft = queue.EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == replacement.GetProperty("id").GetGuid());
     Assert(replacedDraft.GetProperty("approvals").GetInt32() == 0, "Replacement inherited votes");
     Assert(replacedDraft.GetProperty("metadata").GetProperty("eligibilityNotes").GetString() == "",
         "Replacing a pending draft restored its explicitly cleared source note");
+    Assert(replacedDraft.GetProperty("metadata").GetProperty("officialSourceUrl").GetString() == "",
+        "Replacing a pending draft restored its explicitly cleared publisher link");
     await Status(await clients[0].PostAsJsonAsync("/api/proposals", new CatalogEndpoints.Submission(changed with { Format = BookFormat.Ebook }, editionId, 2, null, null)), HttpStatusCode.BadRequest);
     Pass("replacements start with zero votes; curation cannot convert print editions into ebooks");
     await Status(await clients[0].PostAsync("/api/bootstrap", null), HttpStatusCode.Forbidden);
