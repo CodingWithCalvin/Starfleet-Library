@@ -36,6 +36,7 @@ test('administrators can inspect and resolve reports in a dedicated queue', asyn
   await report(editionReason);
   await page.getByRole('button', {name:'Review submissions', exact:true}).click();
   await page.locator(`[data-proposal="${fixture.proposalId}"]`).click();
+  const proposalTitle = await dialog.getByRole('heading', {level:2}).innerText();
   await report(proposalReason);
 
   await signIn(fixture.cookie);
@@ -59,7 +60,7 @@ test('administrators can inspect and resolve reports in a dedicated queue', asyn
   await expect(dialog.getByRole('heading', {name:'Audit history'})).toBeVisible();
   await close.click();
   await proposalReport.getByRole('button', {name:'Inspect submission'}).click();
-  await expect(dialog.getByRole('heading', {name:'License evidence'})).toBeVisible();
+  await expect(dialog).toHaveAccessibleName(proposalTitle);
   await close.click();
   await resolve(editionReport, 'Verified the publisher against the edition.');
   await expect(proposalReport).toBeVisible();
