@@ -169,18 +169,15 @@ struct GuideProjection {
                 }
             }
             for arc in reference.arcs where (series < 0 || arc.series.contains(series)) && (arcFilter.isEmpty || arcFilter == arc.id) {
-                let eligible = arc.parts.filter { p in
-                    (series < 0 || (p.series ?? arc.series).contains(series)) && (p.formats?.contains(where: scope.contains) ?? true)
-                }
-                let eligibleIDs = Set(eligible.map { PartID(arc: arc.id, number: $0.number) })
+                let inFormat = arc.parts.filter { $0.formats?.contains(where: scope.contains) ?? true }
+                let inFormatIDs = Set(inFormat.map { PartID(arc: arc.id, number: $0.number) })
                 let started = collection.contains { e in
                     let membership = e.row.membership
                     guard scope.contains(e.row.format) && membership.arcs.contains(arc.id) else { return false }
-                    return !membership.parts.isDisjoint(with: eligibleIDs) ||
-                           ((series < 0 || series == e.row.series) && !membership.parts.contains(where: { $0.arc == arc.id }))
+                    return !membership.parts.isDisjoint(with: inFormatIDs) || !membership.parts.contains(where: { $0.arc == arc.id })
                 }
                 if arcFilter.isEmpty && !started { continue }
-                for p in eligible {
+                for p in inFormat where series < 0 || (p.series ?? arc.series).contains(series) {
                     guard let slot = slots[PartID(arc: arc.id, number: p.number)] else { continue }
                     let detail = p.label ?? "part \(p.number) of \(arc.parts.count)"
                     addGap(slot.id, title: p.title, isbn: slot.isbn, reason: "Missing \(arc.name) · \(detail)", scope: scope, formats: p.formats)

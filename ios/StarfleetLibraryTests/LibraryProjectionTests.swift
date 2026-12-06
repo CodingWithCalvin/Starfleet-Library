@@ -41,6 +41,52 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertFalse(item.referenceISBN)
     }
 
+    func testOwningACrossoverPartStartsTheArcForOtherSeriesInTheSameFormat() {
+        let projection = GuideProjection(rows: [row("Behind Enemy Lines", isbn: "067102499X")])
+        var filter = GuideFilter()
+        filter.shelf.series = 2
+        filter.shelf.format = 0
+        func dominionGaps() -> Set<String> {
+            Set(projection.report(filter).items.filter { item in
+                item.reasons.contains { $0.hasPrefix("Missing The Dominion War · ") }
+            }.map(\.title))
+        }
+        XCTAssertEqual(dominionGaps(), ["Call to Arms", "Sacrifice of Angels"])
+        filter.shelf.format = 2
+        XCTAssertTrue(dominionGaps().isEmpty)
+        filter.shelf.format = 0
+        filter.shelf.series = 1
+        XCTAssertEqual(dominionGaps(), ["Tunnel Through the Stars"])
+    }
+
+    func testNamedCrossoverOmnibusCoversEveryFranchiseAndHonorsStrongerIdentifiers() throws {
+        let reference = ShelfReference.shared
+        let arc = try XCTUnwrap(reference.arcs.first { $0.id == "day-of-honor" })
+        let omnibus = "Day of Honor Omnibus"
+        func membership(series: Int, isbn: String = "", explicitPart: Int? = nil) -> ArcMembership {
+            var m: [String: JSON] = ["title": .string(omnibus), "isbn": .string(isbn)]
+            if let explicitPart {
+                m["storyArcId"] = .string(arc.id)
+                m["storyArcPart"] = .number(Double(explicitPart))
+            }
+            return reference.memberships(.object(m), series: series)
+        }
+        let allParts = Set(arc.parts.map { PartID(arc: arc.id, number: $0.number) })
+        for franchise in [1, 2, 7] {
+            let match = membership(series: franchise)
+            XCTAssertTrue(match.omnibus.contains(arc.id))
+            XCTAssertEqual(match.parts, allParts)
+        }
+        XCTAssertEqual(allParts.count, 6)
+        XCTAssertTrue(membership(series: 5).parts.isEmpty)
+        let matchingISBN = membership(series: 2, isbn: "9780671002381")
+        XCTAssertTrue(matchingISBN.omnibus.isEmpty)
+        XCTAssertEqual(matchingISBN.parts, [PartID(arc: arc.id, number: 1)])
+        let explicit = membership(series: 2, isbn: "9780671002381", explicitPart: 4)
+        XCTAssertTrue(explicit.omnibus.isEmpty)
+        XCTAssertEqual(explicit.parts, [PartID(arc: arc.id, number: 4)])
+    }
+
     func testBroadGuideKeepsUnfilledPrintRunEvenWhenAnEbookIsOwned() throws {
         let book = try XCTUnwrap(ShelfReference.shared.numbers["number:1:1"])
         let owned = row(book.title, format: 2, isbn: book.isbn)

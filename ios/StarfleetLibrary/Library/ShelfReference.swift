@@ -173,15 +173,17 @@ struct ShelfReference {
         for arc in arcs where explicit.isEmpty || explicit == arc.id {
             let isOmnibus: Bool
             if !explicit.isEmpty && !explicitPart.isNull { isOmnibus = explicitPart.int == 0 }
-            else { isOmnibus = (known?.arc == arc.id && known?.number == 0) || (arc.series.contains(series) && (omnibusTitle[arc.id]?.contains(title) == true)) }
+            else if let known { isOmnibus = known.arc == arc.id && known.number == 0 }
+            else { isOmnibus = arc.series.contains(series) && omnibusTitle[arc.id]?.contains(title) == true }
             if isOmnibus { result.omnibus.insert(arc.id) }
             for part in arc.parts {
                 let id = PartID(arc: arc.id, number: part.number)
                 let matches: Bool
                 if !explicit.isEmpty && !explicitPart.isNull { matches = isOmnibus || explicitPart.int == part.number }
                 else if let known { matches = known.arc == arc.id && (known.number == 0 || known == id) }
+                else if isOmnibus { matches = true }
                 else if explicit.isEmpty && series != 7 && !(part.series ?? arc.series).contains(series) { matches = false }
-                else { matches = isOmnibus || (candidates.contains(id) && (series != 7 || candidates.count == 1)) }
+                else { matches = candidates.contains(id) && (series != 7 || candidates.count == 1) }
                 if matches { result.parts.insert(id); result.arcs.insert(arc.id) }
             }
         }
