@@ -549,7 +549,10 @@ function connectBookLookup(form, scannedCode) {
   }
   lookup.onclick = lookUpIsbn;
   const scan = form.querySelector('#scan-definition');
-  if (scan) scan.onclick = () => scanner.openForSubmission(useScannedCode);
+  if (scan) scan.onclick = () => {
+    scan.focus({preventScroll:true});
+    scanner.openForSubmission(useScannedCode);
+  };
   if (scannedCode) useScannedCode(scannedCode);
   if (!findEditions) return;
   findEditions.onclick = () => {
