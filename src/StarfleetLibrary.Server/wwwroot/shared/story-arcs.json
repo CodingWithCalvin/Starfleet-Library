@@ -1,5 +1,125 @@
 [
   {
+    "id": "day-of-honor",
+    "name": "Day of Honor",
+    "series": [
+      0,
+      1,
+      2,
+      3,
+      7
+    ],
+    "parts": [
+      {
+        "number": 1,
+        "title": "Ancient Blood",
+        "series": [
+          1
+        ],
+        "label": "Book 1 of 4",
+        "isbns": [
+          "9780671002381",
+          "9780743455862"
+        ],
+        "aliases": [
+          "Day of Honor: Book One"
+        ]
+      },
+      {
+        "number": 2,
+        "title": "Armageddon Sky",
+        "series": [
+          2
+        ],
+        "label": "Book 2 of 4",
+        "isbns": [
+          "9780671006754",
+          "9780743455879"
+        ],
+        "aliases": [
+          "Day of Honor: Book Two"
+        ]
+      },
+      {
+        "number": 3,
+        "title": "Her Klingon Soul",
+        "series": [
+          3
+        ],
+        "label": "Book 3 of 4",
+        "isbns": [
+          "9780671002404",
+          "9780743455886",
+          "9781451641707"
+        ],
+        "aliases": [
+          "Day of Honor: Book Three"
+        ]
+      },
+      {
+        "number": 4,
+        "title": "Treaty's Law",
+        "series": [
+          0
+        ],
+        "label": "Book 4 of 4",
+        "isbns": [
+          "9780671004248",
+          "9780743455893"
+        ],
+        "aliases": [
+          "Day of Honor: Book Four"
+        ]
+      },
+      {
+        "number": 5,
+        "title": "Day of Honor: The Television Episode",
+        "series": [
+          3
+        ],
+        "label": "Television novelization",
+        "isbns": [
+          "9780671019815",
+          "9780743455916"
+        ],
+        "aliases": [
+          "Day of Honor: The TV Episode"
+        ]
+      },
+      {
+        "number": 6,
+        "title": "Day of Honor: Honor Bound",
+        "series": [
+          2
+        ],
+        "label": "Young-reader companion",
+        "isbns": [
+          "9780671014520"
+        ],
+        "aliases": [
+          "Honor Bound: Day of Honor"
+        ]
+      }
+    ],
+    "omnibusTitles": [
+      "Day of Honor Omnibus",
+      "Day of Honor: The Omnibus"
+    ],
+    "omnibusIsbns": [
+      "9780671028138",
+      "9780743455909"
+    ],
+    "sources": [
+      "https://www.simonandschuster.com/books/Day-Of-Honor-Omnibus/Various/Star-Trek/9780743455909",
+      "https://www.simonandschuster.com/books/Star-Trek-The-Next-Generation-Day-of-Honor-1-Ancient-Blood/Diane-Carey/Star-Trek-The-Next-Generation/9780743455862",
+      "https://www.simonandschuster.com/books/Star-Trek-Deep-Space-Nine-Day-of-Honor-2-Armageddon-Sky/L-A-Graf/Star-Trek-Deep-Space-Nine/9780743455879",
+      "https://www.simonandschuster.com/books/Her-Klingon-Soul-Star-Trek-Voyager-Day-of-Honor-3/Michael-Jan-Friedman/Star-Trek-Voyager/9781451641707",
+      "https://www.simonandschuster.com/books/Star-Trek-The-Original-Series-Day-of-Honor-4-Treatys-Law/Dean-Wesley-Smith/Star-Trek-The-Original-Series/9780743455893",
+      "https://www.simonandschuster.com/books/The-Television-Episode/Michael-Jan-Friedman/Star-Trek-Voyager/9780743455916",
+      "https://openlibrary.org/isbn/9780671014520"
+    ]
+  },
+  {
     "id": "double-helix",
     "name": "Double Helix",
     "series": [
@@ -809,6 +929,221 @@
       "https://www.simonandschuster.com/books/The-Dominion-War-Book-2/Diane-Carey/Star-Trek-The-Next-Generation/9780671041052",
       "https://www.simonandschuster.com/books/The-Dominion-War-Book-3/Esther-Friesner/Star-Trek-The-Next-Generation/9780671041069",
       "https://www.simonandschuster.com/books/Star-Trek-The-Dominion-War-Book-4/Diane-Carey/Star-Trek-The-Next-Generation/9780671041076"
+    ]
+  },
+  {
+    "id": "invasion",
+    "name": "Invasion!",
+    "series": [
+      0,
+      1,
+      2,
+      3,
+      7
+    ],
+    "parts": [
+      {
+        "number": 1,
+        "title": "First Strike",
+        "isbns": [
+          "0671540025",
+          "9780671040956"
+        ],
+        "aliases": [],
+        "series": [
+          0
+        ]
+      },
+      {
+        "number": 2,
+        "title": "The Soldiers of Fear",
+        "isbns": [
+          "0671541749",
+          "9780671040963"
+        ],
+        "aliases": [],
+        "series": [
+          1
+        ]
+      },
+      {
+        "number": 3,
+        "title": "Time's Enemy",
+        "isbns": [
+          "0671541501",
+          "9780671040970"
+        ],
+        "aliases": [],
+        "series": [
+          2
+        ]
+      },
+      {
+        "number": 4,
+        "title": "The Final Fury",
+        "isbns": [
+          "0671541811",
+          "9780671040987"
+        ],
+        "aliases": [],
+        "series": [
+          3
+        ]
+      }
+    ],
+    "omnibusTitles": [
+      "Invasion! Omnibus"
+    ],
+    "omnibusIsbns": [
+      "0671021850"
+    ],
+    "sources": [
+      "https://www.simonandschuster.com/books/First-Strike/Diane-Carey/Star-Trek-The-Original-Series/9780671040956",
+      "https://www.simonandschuster.com/books/The-Soldiers-Of-Fear/Kristine-Kathryn-Rusch/Star-Trek-The-Next-Generation/9780671040963",
+      "https://www.simonandschuster.com/books/Times-Enemy/L-A-Graf/Star-Trek-Deep-Space-Nine/9780671040970",
+      "https://www.simonandschuster.com/books/The-Final-Fury/Dafydd-ab-Hugh/Star-Trek-Voyager/9780671040987",
+      "https://www.cygnus-x1.net/links/lcars/CMP.php"
+    ]
+  },
+  {
+    "id": "gateways",
+    "name": "Gateways",
+    "series": [
+      0,
+      1,
+      2,
+      3,
+      7,
+      10
+    ],
+    "parts": [
+      {
+        "number": 1,
+        "title": "One Small Step",
+        "isbns": [
+          "0743418549",
+          "9780743418591"
+        ],
+        "aliases": [
+          "Gateways #1",
+          "Gateways Book One"
+        ],
+        "series": [
+          0
+        ]
+      },
+      {
+        "number": 2,
+        "title": "Chainmail",
+        "isbns": [
+          "0743418557",
+          "9780743418607"
+        ],
+        "aliases": [
+          "Gateways #2",
+          "Gateways Book Two",
+          "Chain Mail",
+          "Gateways: Chain Mail",
+          "Gateways #2: Chain Mail",
+          "Gateways Book Two: Chain Mail"
+        ],
+        "series": [
+          7
+        ]
+      },
+      {
+        "number": 3,
+        "title": "Doors into Chaos",
+        "isbns": [
+          "0743418565",
+          "9780743418614"
+        ],
+        "aliases": [
+          "Gateways #3",
+          "Gateways Book Three"
+        ],
+        "series": [
+          1
+        ]
+      },
+      {
+        "number": 4,
+        "title": "Demons of Air and Darkness",
+        "isbns": [
+          "0743418522",
+          "9780743418539"
+        ],
+        "aliases": [
+          "Gateways #4",
+          "Gateways Book Four"
+        ],
+        "series": [
+          2
+        ]
+      },
+      {
+        "number": 5,
+        "title": "No Man's Land",
+        "isbns": [
+          "0743418573",
+          "9780743418621"
+        ],
+        "aliases": [
+          "Gateways #5",
+          "Gateways Book Five"
+        ],
+        "series": [
+          3
+        ]
+      },
+      {
+        "number": 6,
+        "title": "Cold Wars",
+        "isbns": [
+          "0671042424",
+          "9780743418638"
+        ],
+        "aliases": [
+          "Gateways #6",
+          "Gateways Book Six"
+        ],
+        "series": [
+          10
+        ]
+      },
+      {
+        "number": 7,
+        "title": "What Lay Beyond",
+        "isbns": [
+          "0743456831",
+          "074343112X",
+          "9780743431132"
+        ],
+        "aliases": [
+          "Gateways #7",
+          "Gateways Book Seven"
+        ],
+        "series": [
+          0,
+          1,
+          2,
+          3,
+          7,
+          10
+        ]
+      }
+    ],
+    "omnibusTitles": [],
+    "omnibusIsbns": [],
+    "sources": [
+      "https://www.simonandschuster.com/books/Gateways-1/Susan-Wright/Star-Trek-The-Original-Series/9780743418591",
+      "https://www.simonandschuster.com/books/Gateways-2/Diane-Carey/Star-Trek-The-Original-Series/9780743418607",
+      "https://www.simonandschuster.com/books/Gateways-3/Robert-Greenberger/Star-Trek-The-Next-Generation/9780743418614",
+      "https://www.simonandschuster.com/books/Gateways-4/Keith-R-A-DeCandido/Star-Trek-Deep-Space-Nine/9780743418539",
+      "https://www.simonandschuster.com/books/Gateways-5/Christie-Golden/Star-Trek-Voyager/9780743418621",
+      "https://www.simonandschuster.com/books/Gateways-6/Peter-David/Star-Trek-The-Next-Generation/9780743418638",
+      "https://www.simonandschuster.com/books/Gateways-Book-Seven-What-Lay-Beyond/Diane-Carey/Star-Trek/9780743431132",
+      "https://cygnus-x1.net/links/lcars/GAT.php"
     ]
   }
 ]

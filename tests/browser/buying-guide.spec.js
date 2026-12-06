@@ -1,6 +1,23 @@
 import {expect, test} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 
+test('a Day of Honor paperback starts the crossover when shopping for DS9 books', async ({page}) => {
+  const id = randomUUID();
+  const edition = {id, workId:randomUUID(), version:1, metadata:{title:'Ancient Blood', authors:'Diane Carey',
+    isbn:'9780671002381', series:1, kind:0, format:0, bookNumber:'', storyArcId:'', storyArcPart:null}};
+  await page.route('**/api/account', route=>route.fulfill({json:{member:{id:randomUUID(), displayName:'Shelf shopper', hasPassword:true}}}));
+  await page.route('**/api/collection', route=>route.fulfill({json:{editions:[edition], copies:[{id:randomUUID(), editionId:id, ownership:0}], withdrawn:[]}}));
+  await page.goto('/?view=guide');
+  const arc = page.getByRole('combobox', {name:'Story / arc collection'});
+  await page.getByRole('combobox', {name:'Series',exact:true}).selectOption('2');
+  const armageddon = page.getByRole('article').filter({has:page.getByRole('heading', {name:'Armageddon Sky',exact:true})});
+  await expect(armageddon).toContainText('Missing Day of Honor · Book 2 of 4');
+  await arc.selectOption({label:'Day of Honor'});
+  await expect(page.getByRole('article')).toHaveCount(2);
+  await expect(page.getByRole('heading', {name:'Day of Honor: Honor Bound',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Her Klingon Soul',exact:true})).toHaveCount(0);
+});
+
 test('shopping list explains overlapping reasons, preserves print gaps and reconciles digital filters', async ({page}) => {
   const editions = [], copies = [];
   function add(title, isbn, format, ownership, bookNumber = '', storyArcPart = null) {
