@@ -51,11 +51,7 @@ const scanner = bookScanner({
     if (!edition(item.id)) state.editions.push(item);
     showEdition(item.id);
   },
-  submitEdition: code => {
-    metadataForm();
-    const form = $('#definition-form');
-    if (form) form.elements[code.kind === 'isbn' ? 'isbn' : 'publisherIdentifier'].value = code.value;
-  },
+  submitEdition: scannedCode => metadataForm({scannedCode}),
   searchTitle: () => {
     const loaded = state.view === 'catalog' ? Promise.resolve() : navigate('catalog');
     $('#search').focus();
@@ -458,7 +454,7 @@ const catalogTitleStandard = `<details class="catalog-title-standard">
   </ul>
 </details>`;
 
-function connectBookLookup(form) {
+function connectBookLookup(form, scannedCode) {
   const fields = form.elements;
   const lookup = form.querySelector('#lookup');
   const status = form.querySelector('#lookup-status');
@@ -537,7 +533,24 @@ function connectBookLookup(form) {
       button.click();
     }
   });
-  lookup.onclick = () => search(lookup, '/api/lookup/' + encodeURIComponent(fields.isbn.value), 'Looking up ISBN…', fillEdition);
+  function lookUpIsbn() {
+    return search(lookup, '/api/lookup/' + encodeURIComponent(fields.isbn.value), 'Looking up ISBN…', fillEdition);
+  }
+  function useScannedCode({kind, value}) {
+    if (!form.isConnected || !$('#dialog').open || fields.isbn.readOnly) return;
+    if (kind === 'isbn') {
+      if (fields.isbn.value !== value) restoreDraft();
+      fields.isbn.value = value;
+      return lookUpIsbn();
+    }
+    resetSearch();
+    fields.publisherIdentifier.value = value;
+    status.textContent = 'Scanned ' + value + ' into the publisher / issue identifier.';
+  }
+  lookup.onclick = lookUpIsbn;
+  const scan = form.querySelector('#scan-definition');
+  if (scan) scan.onclick = () => scanner.openForSubmission(useScannedCode);
+  if (scannedCode) useScannedCode(scannedCode);
   if (!findEditions) return;
   findEditions.onclick = () => {
     const title = titleQuery.value.trim();
@@ -571,7 +584,7 @@ function connectBookLookup(form) {
   };
 }
 
-function metadataForm(existing=null,proposal=null,related=null,validationRow=null) {
+function metadataForm({existing, proposal, related, validationRow, scannedCode} = {}) {
   if(!state.account.member){passwords.login('', 'Sign in to submit an edition for community review.');return;}
   const original=proposal?.metadata||existing?.metadata;
   const m=original?{...original}:{title:'',authors:'',isbn:'',publisherIdentifier:'',publisher:'',publicationYear:'',edition:'',format:'',kind:0,publicationType:0,series:7,bookNumber:'',storyArcId:'',storyArcPart:null,pageCount:0,coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''};
@@ -588,11 +601,13 @@ function metadataForm(existing=null,proposal=null,related=null,validationRow=nul
   const titleHint = validationRow && !validationRow.isbn
     ? 'This spreadsheet row uses the title and author to identify the edition. You can propose a title correction after approval.'
     : 'Use the book’s distinctive title. Enter the series and story arc in their own fields.';
-  const titleSearch = locked || validationRow?.isbn ? '' : `<details class="title-lookup"><summary>Search by title</summary>
+  const canChooseEdition = !locked && !validationRow?.isbn;
+  const scanButton = canChooseEdition ? '<button type="button" id="scan-definition">Scan barcode</button>' : '';
+  const titleSearch = !canChooseEdition ? '' : `<details class="title-lookup"><summary>Search by title</summary>
     <div class="lookup-row"><label>Book title to search<input id="title-query" value="${escape(m.title)}" maxlength="200"></label>
       <label>Author (optional)<input id="author-query" value="${escape(m.authors)}" maxlength="200"></label>
       <button type="button" id="find-editions">Find editions</button></div><div id="title-results"></div></details>`;
-  modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>FIND AN EDITION</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button></div>${titleSearch}<p class="muted">Check the format against your copy. <span id="lookup-status" role="status"></span></p></fieldset><div class="form-grid">
+  modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>FIND AN EDITION</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button>${scanButton}</div>${titleSearch}<p class="muted">Check the format against your copy. <span id="lookup-status" role="status"></span></p></fieldset><div class="form-grid">
     <div class="full catalog-title-field">
       <label>Title<input name="title" aria-describedby="catalog-title-hint" required maxlength="500"></label>
       <small id="catalog-title-hint">${titleHint}</small>
@@ -626,7 +641,7 @@ function metadataForm(existing=null,proposal=null,related=null,validationRow=nul
     if(validationRow.kind===0)form.elements.publicationType.querySelector('option[value="1"]').disabled=true;
   }
   const fill=()=>{for(const [key,value]of Object.entries(m))if(form.elements[key])form.elements[key].value=value??'';$('#cover-preview').innerHTML=m.coverAssetId?cover(m,'upload-preview'):'';};fill();
-  connectBookLookup(form);
+  connectBookLookup(form, scannedCode);
   $('#cover-file').onchange=()=>busy($('#isbn-cover'),async()=>{const file=$('#cover-file').files[0];if(!file)return;const asset=await api('/api/covers','POST',file);m.coverAssetId=asset.id;$('#cover-preview').innerHTML=cover({...m,title:form.elements.title.value},'upload-preview');});
   $('#isbn-cover').onclick=()=>busy($('#isbn-cover'),async()=>{const asset=await api('/api/covers/isbn/'+encodeURIComponent(form.elements.isbn.value),'POST');m.coverAssetId=asset.id;$('#cover-preview').innerHTML=cover({...m,title:form.elements.title.value},'upload-preview');});
   $('#remove-cover').onclick=()=>{m.coverAssetId=null;$('#cover-preview').innerHTML='';};
@@ -670,7 +685,7 @@ async function showProposal(id) {
     $('#review-form').onsubmit=e=>{e.preventDefault();busy(e.submitter,()=>save(true));};
     $('#request-correction').onclick=e=>busy(e.target,()=>save(false));
   }
-  if($('#replace-proposal'))$('#replace-proposal').onclick=()=>metadataForm(null,p);
+  if($('#replace-proposal'))$('#replace-proposal').onclick=()=>metadataForm({proposal:p});
   if($('#admin-approve'))$('#admin-approve').onclick=()=>adminApprovalForm(p);
   if (p.current && !p.withdrawn) {
     const cached = state.editions.find(e => e.id===p.editionId);
@@ -751,7 +766,7 @@ function validateSpreadsheetRow(id) {
     ${canModerate?`<section class="form-section"><h3>Match an approved edition</h3>
       <form id="approved-match-search" class="lookup-row"><label>Search by title or ISBN<input name="query" required value="${escape(row.isbn||row.title)}"></label><button type="submit">Search</button></form>
       <div id="approved-matches" class="copy-list" aria-live="polite"></div></section><button class="danger" id="decline-entry">Decline entry</button>`:''}`);
-  $('#prepare-definition').onclick=()=>metadataForm(null,null,null,row);
+  $('#prepare-definition').onclick=()=>metadataForm({validationRow:row});
   const search=$('#approved-match-search');
   if(!search)return;
   $('#decline-entry').onclick=()=>decisionForm('Decline spreadsheet entry','Explain why this entry cannot join the catalog. The reason will appear in the uploader’s import history.',async reason=>{
@@ -918,9 +933,9 @@ async function start() {
     if(button.dataset.add!==undefined)await addCopy(button.dataset.id,Number(button.dataset.add));
     if(button.dataset.correct){
       const current=await api('/api/catalog/'+encodeURIComponent(button.dataset.correct));
-      if(button.isConnected)metadataForm(current);
+      if(button.isConnected)metadataForm({existing:current});
     }
-    if(button.dataset.related)metadataForm(null,null,edition(button.dataset.related));
+    if(button.dataset.related)metadataForm({related:edition(button.dataset.related)});
     if(button.dataset.proposal)await showProposal(button.dataset.proposal);
     if(button.dataset.history)await showHistory(button.dataset.history);
     if(button.dataset.validateRow)validateSpreadsheetRow(button.dataset.validateRow);

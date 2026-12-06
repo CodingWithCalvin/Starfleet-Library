@@ -30,12 +30,14 @@ To permanently close your account, open the danger section at the bottom of **Pr
 
 The catalog covers officially licensed Star Trek publications, including novels, comics, reference books, technical manuals and guides. Everyone can browse approved definitions, covers and revision history. Members can submit new editions and corrections.
 
-1. Choose **Submit a book**. If you have the ISBN, choose **Look up ISBN**. Otherwise open **Search by title**, enter the title and optionally an author, and compare the matching editions. Choose the one with the ISBN, format or publication details that match your copy. You can also enter the details by hand. To correct a published edition, open it and choose **Propose correction**. [Catalog title standard](#catalog-title-standard)
+1. Choose **Submit a book**. Tap **Scan barcode** and point the camera at your copy, or enter its ISBN and choose **Look up ISBN**. You can also use **Search by title** with an optional author. Check the suggested title and format against your edition, and fill in missing details by hand. To correct a published edition, open it and choose **Propose correction**. [Catalog title standard](#catalog-title-standard)
 2. Enter the publisher’s name. For publications without an ISBN, enter the publisher or issue identifier. You can leave both the publisher or license-holder link and the source note blank. If your copy has licensing details on its copyright page, you can mention them in the note.
 3. Submit the definition and follow it in **My submissions**. Three other members can approve the same revision, or an administrator can verify and publish it directly. Replacing a pending proposal starts a new review.
 4. After approval, members can add the edition to Collection or Wishlist. Approved corrections also appear in every collection using that edition. Each member keeps their own copies and reading records.
 
 Enter the ISBN printed on your edition. The lookup starts with Open Library. If it misses, the site checks Google Books when configured, the Penguin Random House distributor catalog, and the K10plus library catalog. You can search an ISBN from any publisher. The form names the source of a match and leaves the format for you to choose when the source cannot confirm it. If every source misses, you can still enter the book by hand and submit it for review.
+
+Scanning checks for approved editions first. If an ISBN already has a catalog entry, you can open it. For a comic with a retail UPC, include the small issue barcode in the frame. The scanner puts both codes in **Publisher / issue identifier** when it reads them. Compare any matches with the issue and variant you have in hand.
 
 Editions of the same story can share a work identifier. This groups formats together in cover view while preserving each edition’s publication details.
 

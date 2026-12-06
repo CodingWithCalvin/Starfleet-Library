@@ -22,7 +22,7 @@ On the website, choose **Import collection** and download the Excel template. En
 
 Edition definitions cover officially licensed Star Trek publications, including novels, comics, guides and reference books. Any member can propose a definition or correction. A publisher or license-holder link is optional. Three independent member approvals publish a revision. An administrator or owner can also verify and publish it directly, including their own submission. Approved metadata and artwork are shared across collections. Wishlists, ratings, reading progress and notes stay private. [Accounts and catalog review](docs/COMMUNITY-LIBRARY.md)
 
-Under **Submit a book**, look up an ISBN or search by title and optional author. Compare editions and select the one that matches your copy to fill in the draft.
+Under **Submit a book**, choose **Scan barcode** to fill a draft from the ISBN on your copy. For a comic, keep the small issue barcode in the frame too. You can also type the ISBN or search by title and author. Check the edition before submitting it for review.
 
 When naming a book, use its published wording, a colon before a subtitle, and separate fields for the franchise, story arc and reading order. Book search accepts titles with or without punctuation. [Catalog title standard](docs/COMMUNITY-LIBRARY.md#catalog-title-standard)
 
