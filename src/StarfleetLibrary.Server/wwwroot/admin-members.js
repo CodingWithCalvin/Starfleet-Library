@@ -118,7 +118,7 @@ export async function showMembers({api, member, sections, busy, escape, modal, c
           cancel.disabled = false;
           submit.disabled = !valid();
         }
-      });
+      }, submit);
     };
   }
 
@@ -126,7 +126,7 @@ export async function showMembers({api, member, sections, busy, escape, modal, c
     event.preventDefault();
     query = search.elements.query.value.trim();
     skip = 0;
-    busy(event.submitter, load);
+    busy(event.submitter, load, search.elements.query);
   };
   await load();
 }

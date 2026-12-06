@@ -35,27 +35,35 @@ public sealed record EditionMetadata
     };
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public string? ValidationError
+    public string? ValidationError => Validate()?.Message;
+
+    public ValidationIssue? Validate()
     {
-        get
+        var fields = new (string Name, string? Text, int MaxLength)[]
         {
-            var fields = new[] { Title, Authors, Isbn, PublisherIdentifier, Publisher, PublicationYear, Edition, BookNumber, StoryArcId };
-            if (fields.Any(s => s is null)) return "Text fields cannot be null.";
-            if (Title.Length > 500 || Authors.Length > 1000 || Publisher.Length > 300 || Edition.Length > 300 ||
-                PublisherIdentifier.Length > 200 || OfficialSourceUrl?.Length > 2000 || EligibilityNotes?.Length > 4000 || BookNumber.Length > 40)
-                return "A metadata field is too long.";
-            if (!Enum.IsDefined(PublicationType)) return "Choose a publication type.";
-            if ((PublicationType == PublicationType.Comic) != (Kind == BookKind.Comic)) return "Comic definitions must use the comic publication type.";
-            if (string.IsNullOrWhiteSpace(Publisher)) return "Enter the publisher.";
-            if (string.IsNullOrWhiteSpace(Isbn) && string.IsNullOrWhiteSpace(PublisherIdentifier)) return "Enter an ISBN or a publisher/issue identifier.";
-            if (!string.IsNullOrWhiteSpace(OfficialSourceUrl) && (!Uri.TryCreate(OfficialSourceUrl, UriKind.Absolute, out var source) ||
-                source.Scheme != "https" || source.IsLoopback || source.UserInfo.Length != 0 || System.Net.IPAddress.TryParse(source.Host, out _)))
-                return "Use a public HTTPS link for the publisher or license-holder page.";
-            if (CoverAssetId is not null && (CoverAssetId.Length != 64 || CoverAssetId.Any(c => !char.IsAsciiHexDigit(c)))) return "Choose an uploaded cover.";
-            return new Book { Title = Title, Authors = Authors, Isbn = Isbn, Publisher = Publisher,
-                PublicationYear = PublicationYear, Edition = Edition, Format = Format, Kind = Kind, Series = Series,
-                BookNumber = BookNumber, StoryArcId = StoryArcId, StoryArcPart = StoryArcPart, PageCount = PageCount }.ValidationError;
-        }
+            ("title", Title, 500), ("authors", Authors, 1000), ("isbn", Isbn, int.MaxValue),
+            ("publisherIdentifier", PublisherIdentifier, 200), ("publisher", Publisher, 300),
+            ("publicationYear", PublicationYear, int.MaxValue), ("edition", Edition, 300),
+            ("bookNumber", BookNumber, 40), ("storyArcId", StoryArcId, int.MaxValue)
+        };
+        foreach (var field in fields)
+            if (field.Text is null) return new("Text fields cannot be null.", field.Name);
+        const string tooLong = "A metadata field is too long.";
+        foreach (var field in fields)
+            if (field.Text?.Length > field.MaxLength) return new(tooLong, field.Name);
+        if (OfficialSourceUrl?.Length > 2000) return new(tooLong, "officialSourceUrl");
+        if (EligibilityNotes?.Length > 4000) return new(tooLong, "eligibilityNotes");
+        if (!Enum.IsDefined(PublicationType)) return new("Choose a publication type.", "publicationType");
+        if ((PublicationType == PublicationType.Comic) != (Kind == BookKind.Comic)) return new("Comic definitions must use the comic publication type.", "publicationType");
+        if (string.IsNullOrWhiteSpace(Publisher)) return new("Enter the publisher.", "publisher");
+        if (string.IsNullOrWhiteSpace(Isbn) && string.IsNullOrWhiteSpace(PublisherIdentifier)) return new("Enter an ISBN or a publisher/issue identifier.", "isbn");
+        if (!string.IsNullOrWhiteSpace(OfficialSourceUrl) && (!Uri.TryCreate(OfficialSourceUrl, UriKind.Absolute, out var source) ||
+            source.Scheme != "https" || source.IsLoopback || source.UserInfo.Length != 0 || System.Net.IPAddress.TryParse(source.Host, out _)))
+            return new("Use a public HTTPS link for the publisher or license-holder page.", "officialSourceUrl");
+        if (CoverAssetId is not null && (CoverAssetId.Length != 64 || CoverAssetId.Any(c => !char.IsAsciiHexDigit(c)))) return new("Choose an uploaded cover.", "coverAssetId");
+        return new Book { Title = Title, Authors = Authors, Isbn = Isbn, Publisher = Publisher,
+            PublicationYear = PublicationYear, Edition = Edition, Format = Format, Kind = Kind, Series = Series,
+            BookNumber = BookNumber, StoryArcId = StoryArcId, StoryArcPart = StoryArcPart, PageCount = PageCount }.Validate();
     }
 }
 
@@ -79,8 +87,17 @@ public sealed record CollectionCopy
     public bool Deleted { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public string? ValidationError => Id == Guid.Empty || EditionId == Guid.Empty ? "Choose a copy and an approved edition." :
-        Revision < 0 ? "Invalid copy revision." : !Enum.IsDefined(Ownership) || !Enum.IsDefined(ReadingStatus) ? "Choose valid ownership and reading states." :
-        CurrentPage < 0 ? "Reading progress cannot be negative." : Rating is < 0 or > 5 ? "Choose a rating from zero to five." :
-        Notes is null || Notes.Length > 20000 ? "Notes must contain at most 20,000 characters." : null;
+    public string? ValidationError => Validate()?.Message;
+
+    public ValidationIssue? Validate()
+    {
+        if (Id == Guid.Empty || EditionId == Guid.Empty) return new("Choose a copy and an approved edition.");
+        if (Revision < 0) return new("Invalid copy revision.");
+        if (!Enum.IsDefined(Ownership)) return new("Choose valid ownership and reading states.", "ownership");
+        if (!Enum.IsDefined(ReadingStatus)) return new("Choose valid ownership and reading states.", "readingStatus");
+        if (CurrentPage < 0) return new("Reading progress cannot be negative.", "currentPage");
+        if (Rating is < 0 or > 5) return new("Choose a rating from zero to five.", "rating");
+        if (Notes is null || Notes.Length > 20000) return new("Notes must contain at most 20,000 characters.", "notes");
+        return null;
+    }
 }

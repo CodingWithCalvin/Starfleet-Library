@@ -60,7 +60,13 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     const avatar = memberMenu.locator('img');
     await expect(avatar).toHaveCount(0);
     await page.getByRole('radio', {name:'Upload an image'}).check();
-    await page.getByLabel('Avatar image').setInputFiles(fileURLToPath(new URL('../../src/StarfleetLibrary.Server/wwwroot/email/starfleet-library.png', import.meta.url)));
+    const file = page.getByLabel('Avatar image', {exact:true});
+    await file.setInputFiles({name:'invalid.png', mimeType:'image/png', buffer:Buffer.from('not an image')});
+    await page.getByRole('button', {name:'Upload avatar'}).click();
+    await expect(file).toHaveAttribute('aria-invalid', 'true');
+    await expect(file).toHaveAccessibleDescription(/up to 5 MB.*Choose a JPEG, PNG or WebP/i);
+    await file.setInputFiles(fileURLToPath(new URL('../../src/StarfleetLibrary.Server/wwwroot/email/starfleet-library.png', import.meta.url)));
+    await expect(file).toHaveAttribute('aria-describedby', 'upload-types');
     await page.getByRole('button', {name:'Upload avatar'}).click();
     await expect(avatar).toBeVisible();
     await expect.poll(() => avatar.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
@@ -116,7 +122,8 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     expect(await confirm.evaluate(field => field.validity.patternMismatch)).toBe(true);
     await confirm.fill('DELETE');
     await remove.click();
-    await expect(dialog.getByRole('alert')).toBeVisible();
+    await expect(credential).toHaveAccessibleDescription(/Unable to confirm your current password/i);
+    await expect(confirm).not.toHaveAttribute('aria-invalid', 'true');
     expect((await currentAccount()).member.email).toBe(email);
     await credential.fill(password);
     await remove.click();

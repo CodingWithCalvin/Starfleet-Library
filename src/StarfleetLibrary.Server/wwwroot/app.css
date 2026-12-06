@@ -149,6 +149,12 @@ body[data-view=profile] .result-bar{display:none}
 .delete-account h2{color:var(--danger)}
 .delete-account p{max-width:60ch}
 .catalog-title-field{display:grid;gap:5px}
+.form-error{color:var(--danger);font-size:.9rem;font-weight:500;margin:6px 0;overflow-wrap:anywhere}
+.field-feedback{min-width:0}
+.lookup-row>.field-feedback{flex:1}
+.sharing-row>.field-feedback{flex:1 1 220px}
+@media(max-width:500px){:is(.lookup-row,.sharing-row)>.field-feedback{flex-basis:100%}}
+:is(input,textarea,select)[aria-invalid="true"]{border-color:var(--danger)}
 .title-lookup{margin-top:12px}
 .title-lookup summary{color:var(--accent)}
 #title-results:not(:empty){display:grid;gap:6px;margin-top:12px;max-height:42vh;overflow-y:auto}

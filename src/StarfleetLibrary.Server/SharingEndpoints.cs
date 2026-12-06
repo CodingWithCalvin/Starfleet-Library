@@ -89,17 +89,17 @@ public static class SharingEndpoints
     private static async Task<IResult> SendRequest(FriendRequest request, HttpContext ctx, LibraryDatabase db, CancellationToken ct)
     {
         if (request.FriendCode is not { Length: > 0 and <= 64 } input)
-            return Results.BadRequest(new { error = "Enter a friend code." });
+            return Results.BadRequest(new { field = "friendCode", error = "Enter a friend code." });
         var code = input.Replace("-", "").Replace(" ", "").Trim().ToUpperInvariant();
         if (code.Length != 20 || !code.All(char.IsAsciiHexDigit))
-            return Results.BadRequest(new { error = "Enter the complete friend code." });
+            return Results.BadRequest(new { field = "friendCode", error = "Enter the complete friend code." });
 
         var member = AccountAuthentication.UserId(ctx.User);
         var target = await (from profile in db.SharingProfiles
                             join peer in db.Members on profile.MemberId equals peer.Id
                             where profile.FriendCode == code && !peer.Suspended
                             select (Guid?)peer.Id).SingleOrDefaultAsync(ct);
-        if (target is null) return Results.NotFound(new { error = "This friend code was not found." });
+        if (target is null) return Results.NotFound(new { field = "friendCode", error = "This friend code was not found." });
         return await RequestFriendship(member, target.Value, db, ct);
     }
 
@@ -198,7 +198,7 @@ public static class SharingEndpoints
     {
         var handle = request.Handle is null ? null : NormalizeHandle(request.Handle);
         if (request.Handle is not null && handle is null)
-            return Results.BadRequest(new { error = "Use 3 to 30 letters (A–Z) or digits, with optional single hyphens between them." });
+            return Results.BadRequest(new { field = "handle", error = "Use 3 to 30 letters (A–Z) or digits, with optional single hyphens between them." });
 
         var member = AccountAuthentication.UserId(ctx.User);
         await GetProfile(db, member, ct);
@@ -208,7 +208,7 @@ public static class SharingEndpoints
         }
         catch (System.Data.Common.DbException error) when (error is SqlException { Number: 2601 or 2627 } or SqliteException { SqliteExtendedErrorCode: 2067 })
         {
-            return Results.Conflict(new { error = "This public handle is already in use. Choose another handle." });
+            return Results.Conflict(new { field = "handle", error = "This public handle is already in use. Choose another handle." });
         }
         return Results.Ok(new { publicHandle = handle });
     }

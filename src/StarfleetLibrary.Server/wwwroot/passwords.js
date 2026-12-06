@@ -1,3 +1,5 @@
+import {showFormError} from './form-errors.js';
+
 const emailField = '<label>Email address<input name="email" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254" required></label>';
 const currentPassword = '<label>Password<input name="password" type="password" autocomplete="current-password" required></label>';
 const newPassword = '<label>New password<input name="password" type="password" autocomplete="new-password" minlength="15" maxlength="128" aria-describedby="password-help" required></label><small id="password-help">Use at least 15 characters.</small>';
@@ -34,7 +36,6 @@ export function passwordDialogs({api, modal, busy, finishSignIn, rememberDestina
     }
     element.onsubmit = event => {
       event.preventDefault();
-      document.querySelector('#dialog-error').hidden = true;
       busy(event.submitter, () => onSubmit(new FormData(element)));
     };
     element.querySelector('input')?.focus();
@@ -83,8 +84,7 @@ export function passwordDialogs({api, modal, busy, finishSignIn, rememberDestina
     if (!token) {
       if (action === 'reset') requestEmail('forgot-password');
       else requestEmail(member && !member.hasPassword ? 'enroll' : 'register');
-      document.querySelector('#dialog-error').textContent = 'The link is incomplete. Request a new link to continue.';
-      document.querySelector('#dialog-error').hidden = false;
+      showFormError(content.querySelector('[type=submit]'), 'The link is incomplete. Request a new link to continue.');
       return;
     }
     const verify = action === 'verify';

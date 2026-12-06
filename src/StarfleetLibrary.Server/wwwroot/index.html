@@ -71,7 +71,7 @@
     <h2>Appearance</h2>
     <label>Theme<select id="theme" aria-label="Appearance"><option value="dark">Dark</option><option value="light">Light</option><option value="system" selected>System theme</option></select></label>
   </section>
-  <dialog id="dialog" aria-labelledby="dialog-title"><div class="dialog-header"><h2 id="dialog-title"></h2><button id="close-dialog" aria-label="Close and return to the list">✕</button></div><div id="dialog-content"></div><p id="dialog-error" class="error" role="alert" hidden></p></dialog>
+  <dialog id="dialog" aria-labelledby="dialog-title"><div class="dialog-header"><h2 id="dialog-title"></h2><button id="close-dialog" aria-label="Close and return to the list">✕</button></div><div id="dialog-content"></div></dialog>
   <dialog id="book-scanner" aria-labelledby="scan-heading">
     <div class="dialog-header"><h2 id="scan-heading" tabindex="-1">Scan barcode</h2><button id="scan-close" type="button" aria-label="Close scanner">✕</button></div>
     <div id="scan-inputs">
@@ -82,7 +82,6 @@
         <label>ISBN or barcode<input id="scan-code" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="64" required></label>
         <button class="primary" type="submit">Check code</button>
       </form>
-      <p id="scan-error" class="error" role="alert" hidden></p>
     </div>
     <div id="scan-results" hidden></div>
   </dialog>

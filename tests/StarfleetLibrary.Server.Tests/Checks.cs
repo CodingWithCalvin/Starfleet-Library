@@ -89,17 +89,22 @@ try
         Format = BookFormat.Paperback, Series = TrekSeries.NextGeneration, PageCount = 300, CoverAssetId = coverId,
         OfficialSourceUrl = "https://www.simonandschuster.com/books/test-reference", EligibilityNotes = "Fixture: official Star Trek publication evidence." };
     Assert(metadata.ValidationError is null, metadata.ValidationError ?? "");
-    Assert((metadata with { OfficialSourceUrl = "http://example.org/edition" }).ValidationError is not null,
-        "A note substituted for a valid HTTPS source");
+    var invalidSource = metadata with { OfficialSourceUrl = "http://example.org/edition" };
+    await FieldError(await clients[0].PostAsJsonAsync("/api/proposals", new CatalogEndpoints.Submission(invalidSource, null, 0, null, null)),
+        HttpStatusCode.BadRequest, "officialSourceUrl");
+    await FieldError(await clients[0].GetAsync("/api/lookup/1234"), HttpStatusCode.BadRequest, "isbn");
     Assert((metadata with { EligibilityNotes = new string('a', 4001) }).ValidationError is not null, "Oversized source notes were accepted");
     var proposal = await Submit(clients[0], metadata);
+    await FieldError(await clients[0].PostAsJsonAsync("/api/proposals", new CatalogEndpoints.Submission(metadata, null, 0, null, null)),
+        HttpStatusCode.Conflict, "isbn");
     await Status(await CoverChecks.Image(clients[1], coverId), HttpStatusCode.OK);
     await Status(await CoverChecks.Image(anonymous, coverId), HttpStatusCode.NotFound);
     var proposalId = proposal.GetProperty("id").GetGuid(); var editionId = proposal.GetProperty("editionId").GetGuid();
     var copy = new CollectionCopy { EditionId = editionId, Notes = "Private notes", Rating = 4, CurrentPage = 100 };
     await Status(await clients[0].PostAsJsonAsync("/api/collection", copy), HttpStatusCode.Conflict);
     await Status(await Review(clients[0], proposalId), HttpStatusCode.Forbidden);
-    await Status(await clients[1].PostAsJsonAsync($"/api/proposals/{proposalId}/review", new CatalogEndpoints.ReviewRequest(true, false, true, "")), HttpStatusCode.BadRequest);
+    await FieldError(await clients[1].PostAsJsonAsync($"/api/proposals/{proposalId}/review", new CatalogEndpoints.ReviewRequest(true, false, true, "")),
+        HttpStatusCode.BadRequest, "confirmsLicense");
     Pass("pending definitions, self-approval and unconfirmed license evidence are rejected");
     await Status(await Review(clients[1], proposalId), HttpStatusCode.OK);
     await Status(await Review(clients[1], proposalId), HttpStatusCode.OK);
@@ -339,6 +344,13 @@ async Task<T> Read<T>(HttpResponseMessage response) { await Status(response, Htt
 async Task Status(HttpResponseMessage response, HttpStatusCode expected)
 {
     if (response.StatusCode != expected) throw new Exception($"Expected {expected}, got {response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+}
+async Task FieldError(HttpResponseMessage response, HttpStatusCode expected, string field)
+{
+    await Status(response, expected);
+    var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+    Assert(error.GetProperty("field").GetString() == field && !string.IsNullOrEmpty(error.GetProperty("error").GetString()),
+        $"Missing message or incorrect field for {field}.");
 }
 void Assert(bool condition, string message) { if (!condition) throw new Exception(message); }
 void Pass(string message) { checks++; Console.WriteLine("PASS " + message); }

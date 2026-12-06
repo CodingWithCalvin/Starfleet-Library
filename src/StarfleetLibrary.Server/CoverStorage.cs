@@ -124,7 +124,7 @@ public sealed class CoverStorage
             .RequireAuthorization().RequireRateLimiting("write");
         app.MapPost("/api/covers/isbn/{isbn}", async (string isbn, HttpContext context, IHttpClientFactory clients, CoverStorage storage, LibraryDatabase db) =>
         {
-            var canonical = IsbnUtility.Canonical(isbn) ?? throw new CatalogException("Enter a valid ISBN first.");
+            var canonical = IsbnUtility.Canonical(isbn) ?? throw new CatalogException("Enter a valid ISBN first.", field: "isbn");
             using var client = clients.CreateClient("coverLookup");
             using var response = await client.GetAsync($"https://covers.openlibrary.org/b/isbn/{canonical}-L.jpg?default=false", HttpCompletionOption.ResponseHeadersRead, context.RequestAborted);
             if (!response.IsSuccessStatusCode) throw new CatalogException("No cover was found for this ISBN. Upload an image instead.", 404);

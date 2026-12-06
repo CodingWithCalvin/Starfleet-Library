@@ -1,4 +1,5 @@
 import {scanBarcode} from './camera.js';
+import {clearFormError, showFormError} from './form-errors.js';
 
 export function bookScanner({api, escape, cover, formats, viewEdition, submitEdition, searchTitle, signIn}) {
   const dialog = document.querySelector('#book-scanner');
@@ -12,7 +13,6 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
   const retry = find('#scan-retry');
   const form = find('#scan-form');
   const code = find('#scan-code');
-  const error = find('#scan-error');
   let camera;
   let request;
   let signInCode;
@@ -37,8 +37,7 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
     retry.hidden = true;
     form.reset();
     form.querySelector('button').disabled = false;
-    error.hidden = true;
-    error.textContent = '';
+    clearFormError(code);
     status.textContent = '';
     heading.textContent = applyToDraft ? 'Scan book for catalog' : 'Scan barcode';
   }
@@ -49,6 +48,7 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
   }
   async function startCamera() {
     stopCamera();
+    clearFormError(code);
     const capture = new AbortController();
     camera = capture;
     retry.hidden = true;
@@ -86,7 +86,7 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
     request = pending;
     code.value = scanned.value;
     retry.hidden = true;
-    error.hidden = true;
+    clearFormError(code);
     status.textContent = 'Checking the library…';
     const button = form.querySelector('button');
     button.disabled = true;
@@ -101,10 +101,9 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
     } catch (failure) {
       if (request !== pending || !dialog.open) return;
       status.textContent = '';
-      error.textContent = failure.status != null ? failure.message : 'The library could not be reached. Check your connection and try again.';
-      error.hidden = false;
+      const message = failure.status != null ? failure.message : 'The library could not be reached. Check your connection and try again.';
+      showFormError(code, message, {invalid:failure.status === 400});
       retry.hidden = false;
-      if (failure.status === 400) code.focus();
     } finally {
       if (request === pending) {
         request = null;
@@ -237,6 +236,12 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
     event.preventDefault();
     lookup({value: code.value.trim()});
   };
+  code.addEventListener('input', () => {
+    if (!request) return;
+    stopRequest();
+    form.querySelector('button').disabled = false;
+    status.textContent = '';
+  });
   retry.onclick = startCamera;
   find('#scan-close').onclick = close;
   dialog.addEventListener('cancel', close);
