@@ -22,6 +22,8 @@ builder.Services.AddScoped<SpreadsheetImports>();
 builder.Services.AddSingleton<CoverStorage>();
 builder.Services.AddSingleton<PublicCollectionPreviews>();
 builder.Services.AddHttpClient("openLibraryIsbn");
+builder.Services.AddHttpClient("titleLookup")
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient("publisherIsbn")
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient("googleBooksIsbn").RemoveAllLoggers()

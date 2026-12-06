@@ -30,7 +30,7 @@ To permanently close your account, open the danger section at the bottom of **Pr
 
 The catalog covers officially licensed Star Trek publications, including novels, comics, reference books, technical manuals and guides. Everyone can browse approved definitions, covers and revision history. Members can submit new editions and corrections.
 
-1. Choose **Submit a book**, or open an approved edition and choose **Propose correction**. An ISBN lookup can fill in draft metadata. Check the title, authors, format and cover against the edition. [Catalog title standard](#catalog-title-standard)
+1. Choose **Submit a book**. If you have the ISBN, choose **Look up ISBN**. Otherwise open **Search by title**, enter the title and optionally an author, and compare the matching editions. Choose the one with the ISBN, format or publication details that match your copy. You can also enter the details by hand. To correct a published edition, open it and choose **Propose correction**. [Catalog title standard](#catalog-title-standard)
 2. Enter the publisher’s name. For publications without an ISBN, enter the publisher or issue identifier. You can leave both the publisher or license-holder link and the source note blank. If your copy has licensing details on its copyright page, you can mention them in the note.
 3. Submit the definition and follow it in **My submissions**. Three other members can approve the same revision, or an administrator can verify and publish it directly. Replacing a pending proposal starts a new review.
 4. After approval, members can add the edition to Collection or Wishlist. Approved corrections also appear in every collection using that edition. Each member keeps their own copies and reading records.

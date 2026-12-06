@@ -50,7 +50,7 @@ public sealed class ISBNLookup(HttpClient client, HttpClient publisherClient, Ht
             await PublisherIsbnLookup.FindAsync(publisherClient, canonical, token), "Penguin Random House", official: true), 7);
         if (found is not null) return found;
         found = await TrySource(async token => FromEdition(canonical,
-            await K10PlusIsbnLookup.FindAsync(k10PlusClient ?? publisherClient, canonical, token), "K10plus", official: false), 4);
+            await K10PlusCatalog.FindByIsbnAsync(k10PlusClient ?? publisherClient, canonical, token), "K10plus", official: false), 4);
         if (found is not null) return found;
         ct.ThrowIfCancellationRequested();
         if (failures.Count != 0)

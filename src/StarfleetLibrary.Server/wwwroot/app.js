@@ -458,44 +458,25 @@ const catalogTitleStandard = `<details class="catalog-title-standard">
   </ul>
 </details>`;
 
-function connectIsbnLookup(form) {
+function connectBookLookup(form) {
   const fields = form.elements;
   const lookup = form.querySelector('#lookup');
   const status = form.querySelector('#lookup-status');
+  const titleQuery = form.querySelector('#title-query');
+  const authorQuery = form.querySelector('#author-query');
+  const results = form.querySelector('#title-results');
   const edited = new Set();
   const beforeLookup = new Map();
+  let request;
 
-  function clearSuggestions() {
+  function restoreDraft() {
     for (const [name, previous] of beforeLookup) {
       if (!edited.has(name)) fields[name].value = previous;
     }
     beforeLookup.clear();
-    status.textContent = '';
   }
-  form.addEventListener('input', ({target}) => {
-    if (target === fields.isbn) {
-      clearSuggestions();
-    } else if (target.name) {
-      edited.add(target.name);
-    }
-  });
-
-  lookup.onclick = () => busy(lookup, async () => {
-    const isbn = fields.isbn.value;
-    const error = $('#dialog-error');
-    error.hidden = true;
-    error.textContent = '';
-    const current = () => form.isConnected && $('#dialog').open && fields.isbn.value === isbn;
-    let result;
-    try {
-      result = await api('/api/lookup/' + encodeURIComponent(isbn));
-    } catch (failure) {
-      if (current()) throw failure;
-      return;
-    }
-    if (!current()) return;
-
-    clearSuggestions();
+  function fillEdition(result) {
+    restoreDraft();
     const suggestions = {
       title: result.title, authors: result.authors, publisher: result.publisher,
       publicationYear: result.publicationYear, pageCount: result.pageCount || null,
@@ -509,9 +490,85 @@ function connectIsbnLookup(form) {
       beforeLookup.set(name, field.value);
       field.value = value;
     }
-    if (!fields.isbn.readOnly) fields.isbn.value = result.isbn;
+    if (!fields.isbn.readOnly) fields.isbn.value = result.isbn || '';
     status.textContent = result.metadataSource ? 'Edition metadata from ' + result.metadataSource + '.' : '';
+  }
+  function resetSearch() {
+    request?.abort();
+    results?.replaceChildren();
+    status.textContent = '';
+    $('#dialog-error').hidden = true;
+  }
+  function search(button, path, pending, display) {
+    resetSearch();
+    request = new AbortController();
+    const {signal} = request;
+    const current = () => !signal.aborted && form.isConnected && $('#dialog').open;
+    status.textContent = pending;
+    return busy(button, async () => {
+      try {
+        const response = await api(path, 'GET', undefined, signal);
+        if (current()) display(response);
+      } catch (failure) {
+        if (current()) {
+          status.textContent = '';
+          throw failure;
+        }
+      }
+    });
+  }
+  form.addEventListener('input', ({target}) => {
+    if (target === fields.isbn) {
+      resetSearch();
+      restoreDraft();
+    } else if (target === titleQuery || target === authorQuery) {
+      resetSearch();
+    } else if (target.name) {
+      edited.add(target.name);
+    }
   });
+  const findEditions = form.querySelector('#find-editions');
+  form.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    const button = event.target === fields.isbn ? lookup :
+      event.target === titleQuery || event.target === authorQuery ? findEditions : null;
+    if (button) {
+      event.preventDefault();
+      button.click();
+    }
+  });
+  lookup.onclick = () => search(lookup, '/api/lookup/' + encodeURIComponent(fields.isbn.value), 'Looking up ISBN…', fillEdition);
+  if (!findEditions) return;
+  findEditions.onclick = () => {
+    const title = titleQuery.value.trim();
+    if (!title) {
+      resetSearch();
+      status.textContent = 'Enter a title to find editions.';
+      titleQuery.focus();
+      return;
+    }
+    const query = new URLSearchParams({title});
+    if (authorQuery.value.trim()) query.set('author', authorQuery.value.trim());
+    return search(findEditions, '/api/lookup/title?' + query, 'Searching for editions…', ({editions, notice}) => {
+      const count = editions.length;
+      status.textContent = [count ? `${count} matching ${count === 1 ? 'edition' : 'editions'}.` : 'No matching editions. Try another title or enter the details manually.', notice].filter(Boolean).join(' ');
+      for (const result of editions) {
+        const known = result.isbn && state.editions.find(e => e.metadata.isbn === result.isbn);
+        const info = [result.authors, formats[result.suggestedFormat] || 'Format unknown', result.publisher, result.publicationYear,
+          result.isbn ? 'ISBN ' + result.isbn : 'No ISBN listed'].filter(Boolean).join(' · ');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.innerHTML = `<strong>${escape(result.title)}</strong><small>${escape(info)}</small><span>${known ? 'View in catalog' : 'Use this edition'}</span>`;
+        button.onclick = () => {
+          if (known) { showEdition(known.id); return; }
+          resetSearch();
+          fillEdition(result);
+          fields.title.focus();
+        };
+        results.append(button);
+      }
+    });
+  };
 }
 
 function metadataForm(existing=null,proposal=null,related=null,validationRow=null) {
@@ -531,7 +588,11 @@ function metadataForm(existing=null,proposal=null,related=null,validationRow=nul
   const titleHint = validationRow && !validationRow.isbn
     ? 'This spreadsheet row uses the title and author to identify the edition. You can propose a title correction after approval.'
     : 'Use the book’s distinctive title. Enter the series and story arc in their own fields.';
-  modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>START WITH THE ISBN</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button></div><p class="muted">Lookup fills a draft. Check the format against the edition you own. <span id="lookup-status" role="status"></span></p></fieldset><div class="form-grid">
+  const titleSearch = locked || validationRow?.isbn ? '' : `<details class="title-lookup"><summary>Search by title</summary>
+    <div class="lookup-row"><label>Book title to search<input id="title-query" value="${escape(m.title)}" maxlength="200"></label>
+      <label>Author (optional)<input id="author-query" value="${escape(m.authors)}" maxlength="200"></label>
+      <button type="button" id="find-editions">Find editions</button></div><div id="title-results"></div></details>`;
+  modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>FIND AN EDITION</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button></div>${titleSearch}<p class="muted">Check the format against your copy. <span id="lookup-status" role="status"></span></p></fieldset><div class="form-grid">
     <div class="full catalog-title-field">
       <label>Title<input name="title" aria-describedby="catalog-title-hint" required maxlength="500"></label>
       <small id="catalog-title-hint">${titleHint}</small>
@@ -565,7 +626,7 @@ function metadataForm(existing=null,proposal=null,related=null,validationRow=nul
     if(validationRow.kind===0)form.elements.publicationType.querySelector('option[value="1"]').disabled=true;
   }
   const fill=()=>{for(const [key,value]of Object.entries(m))if(form.elements[key])form.elements[key].value=value??'';$('#cover-preview').innerHTML=m.coverAssetId?cover(m,'upload-preview'):'';};fill();
-  connectIsbnLookup(form);
+  connectBookLookup(form);
   $('#cover-file').onchange=()=>busy($('#isbn-cover'),async()=>{const file=$('#cover-file').files[0];if(!file)return;const asset=await api('/api/covers','POST',file);m.coverAssetId=asset.id;$('#cover-preview').innerHTML=cover({...m,title:form.elements.title.value},'upload-preview');});
   $('#isbn-cover').onclick=()=>busy($('#isbn-cover'),async()=>{const asset=await api('/api/covers/isbn/'+encodeURIComponent(form.elements.isbn.value),'POST');m.coverAssetId=asset.id;$('#cover-preview').innerHTML=cover({...m,title:form.elements.title.value},'upload-preview');});
   $('#remove-cover').onclick=()=>{m.coverAssetId=null;$('#cover-preview').innerHTML='';};

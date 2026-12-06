@@ -60,6 +60,31 @@ internal static class K10PlusLookupChecks
         }
     }
 
+    public static async Task TitleSearch()
+    {
+        const string isbn = "9780743273565";
+        var record = Record.Replace("</titleInfo>", "<subTitle>A novel</subTitle></titleInfo>");
+        var merged = record.Replace("</mods>", """<identifier type="isbn">9798217305872</identifier></mods>""");
+        var withoutIsbn = record.Replace("""<identifier type="isbn">0743273567</identifier>""", "");
+        using var catalog = new HttpClient(new Handler(request =>
+        {
+            var query = Uri.UnescapeDataString(request.RequestUri!.Query);
+            Require(query.Contains("pica.tit=\"The great Gatsby\"") && query.Contains("pica.per=\"Fitzgerald, F Scott\""),
+                "The title and author search did not send literal title words and both name orders.");
+            return new() { Content = new StringContent(Response(merged + record + withoutIsbn, 3), Encoding.UTF8, "application/xml") };
+        }));
+        var editions = await K10PlusCatalog.FindByTitleAsync(catalog, "The great: Gatsby", "F. Scott Fitzgerald", default);
+        Require(editions.Length == 3 && editions.All(e => e.Title == "The great Gatsby: A novel"),
+            "Lost an edition, duplicated an ISBN, or dropped a subtitle.");
+        var exact = editions.Single(e => e.Isbn == isbn);
+        Require(exact.Authors == "F. Scott Fitzgerald" && exact.Publisher == "Scribner" && exact.SuggestedFormat == BookFormat.Paperback,
+            "A shared record took precedence over the precise edition.");
+        var other = editions.Single(e => e.Isbn == "9798217305872");
+        Require(other.Publisher == "" && other.PublicationYear == "" && other.SuggestedFormat == null,
+            "A shared record supplied details from a different edition.");
+        Require(editions.Single(e => e.Isbn == "").SuggestedFormat == BookFormat.Paperback, "Lost the edition without an ISBN.");
+    }
+
     private static string Response(string records, int count = 1) =>
         $"""<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/"><numberOfRecords>{count}</numberOfRecords><records>{records}</records></searchRetrieveResponse>""";
 
