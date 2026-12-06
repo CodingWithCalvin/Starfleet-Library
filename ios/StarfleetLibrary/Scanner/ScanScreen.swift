@@ -3,6 +3,7 @@ import SwiftUI
 struct ScanScreen: View {
     @EnvironmentObject private var session: LibrarySession
     @State private var entry = ""
+    @State private var capturedCode: ScanCode?
     @State private var showCamera = false
     @State private var answer: JSON?
     @State private var related: JSON?
@@ -16,7 +17,7 @@ struct ScanScreen: View {
         Form {
             Section {
                 Button { showCamera = true } label: { Label("Scan with camera", systemImage: "barcode.viewfinder") }
-                TextField("ISBN or retail barcode", text: Binding(get: { entry }, set: { entry = $0; reset() }))
+                TextField("ISBN or retail barcode", text: Binding(get: { entry }, set: { entry = $0; capturedCode = nil; reset() }))
                     .textInputAutocapitalization(.characters).autocorrectionDisabled().keyboardType(.asciiCapable)
                     .onSubmit { Task { await check() } }
                 if !issue.isEmpty { Text(issue).foregroundStyle(.red) }
@@ -33,7 +34,7 @@ struct ScanScreen: View {
                     if matches.isEmpty {
                         Text(answer["kind"].text == "retail" ? "This retail code has no approved match. Look inside for an ISBN or search the catalog by title." : "Search by title or check another edition.")
                         if session.isSignedIn {
-                            NavigationLink("Submit this edition") { DefinitionEditor(scannedCode: entry) }
+                            NavigationLink("Submit this edition") { DefinitionEditor(scannedCode: capturedCode ?? ScanCode(raw: entry)) }
                             if answer["kind"].text == "isbn" {
                                 Button("Check other editions") { Task { await checkOthers() } }.disabled(checkingOthers)
                             }
@@ -55,7 +56,8 @@ struct ScanScreen: View {
         .navigationTitle("Scan a book")
         .sheet(isPresented: $showCamera) {
             LookupScanner { code in
-                entry = code
+                entry = code.display
+                capturedCode = code
                 Task { await check() }
             }
         }
@@ -73,6 +75,9 @@ struct ScanScreen: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(metadata["title"].text).font(.headline)
                 Text(metadata["authors"].text).font(.subheadline).foregroundStyle(.secondary)
+                Text([ShelfText.label(CurationLabels.formats, metadata["format"].int), metadata["isbn"].text,
+                      metadata["publisherIdentifier"].text].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
                 if session.isSignedIn {
                     Text("Owned \(item["owned"].int) · Wishlist \(item["wishlist"].int)").font(.caption)
                 }
@@ -86,7 +91,7 @@ struct ScanScreen: View {
     }
     private func check() async {
         reset()
-        let code = ScanCode(raw: entry)
+        let code = capturedCode ?? ScanCode(raw: entry)
         guard !code.value.isEmpty else { issue = "Enter an ISBN or retail barcode."; return }
         let request = revision
         pending = true

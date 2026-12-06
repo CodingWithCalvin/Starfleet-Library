@@ -1,0 +1,74 @@
+import XCTest
+@testable import StarfleetLibrary
+
+final class CurationIntegrationTests: XCTestCase {
+    @MainActor
+    func testMemberSubmitsAndRevisesDefinitionWithoutApprovingIt() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let email = environment["LIBRARY_FIXTURE_EMAIL"], !email.isEmpty,
+              let password = environment["LIBRARY_FIXTURE_PASSWORD"], !password.isEmpty else {
+            throw XCTSkip("Run ios/test-simulator.sh to start the disposable library fixture.")
+        }
+
+        let fixture = try XCTUnwrap(URL(string: "http://localhost:5268"))
+        let session = LibrarySession(api: LibraryAPI(base: fixture, configuration: .ephemeral))
+        try await session.refreshAccount()
+        _ = try await session.post("/api/account/login", .object(["email": .string(email), "password": .string(password)]))
+        try await session.refreshAccount()
+        XCTAssertTrue(session.isSignedIn)
+        XCTAssertFalse(session.isAdmin)
+
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        draft.edit("title", "Star Trek: Simulator Fixture")
+        draft.edit("authors", "Fixture Author")
+        draft.edit("publisher", "Fixture Publisher")
+        draft.edit("format", "1")
+        draft.edit("publisherIdentifier", "QA-" + UUID().uuidString)
+        draft.edit("officialSourceUrl", "https://publisher.example.test/star-trek/simulator")
+        draft.edit("eligibilityNotes", "Synthetic licensing evidence for the disposable test catalog.")
+        XCTAssertNil(draft.issue)
+
+        let created = try await session.post("/api/proposals", draft.submission)
+        let id = created["id"].text
+        XCTAssertNotNil(UUID(uuidString: id))
+        XCTAssertEqual(created["state"], .number(0))
+
+        let mine = try await session.get("/api/proposals", query: ["mine": "true"])
+        let row = try XCTUnwrap(mine.items.first { $0["id"].text == id })
+        XCTAssertEqual(row["metadata"]["title"], .string(draft["title"]))
+        XCTAssertEqual(row["metadata"]["publisherIdentifier"], .string(draft["publisherIdentifier"]))
+        XCTAssertEqual(row["metadata"]["format"], .number(1))
+        XCTAssertEqual(row["metadata"]["officialSourceUrl"], .string(draft["officialSourceUrl"]))
+        XCTAssertEqual(row["submitterId"], session.member["id"])
+        XCTAssertEqual(row["approvals"], .number(0))
+
+        let proposal = try await session.get("/api/proposals/" + id)
+        do {
+            _ = try await session.post("/api/proposals/\(id)/review", .object([
+                "approve": .bool(true), "confirmsLicense": .bool(true),
+                "confirmsMetadata": .bool(true), "comment": .string("")
+            ]))
+            XCTFail("The contributor was able to approve their own proposal.")
+        } catch let error as APIError {
+            XCTAssertEqual(error.status, 403)
+        }
+        do {
+            _ = try await session.get("/api/admin/overview")
+            XCTFail("An ordinary member could open administration.")
+        } catch let error as APIError {
+            XCTAssertEqual(error.status, 403)
+        }
+
+        var revision = DefinitionDraft(edition: nil, proposal: proposal, related: nil, row: nil)
+        revision.edit("edition", "Corrected printing")
+        let replacement = try await session.post("/api/proposals", revision.submission)
+        XCTAssertNotEqual(replacement["id"], created["id"])
+        XCTAssertEqual(replacement["editionId"], created["editionId"])
+        let updated = try await session.get("/api/proposals/" + replacement["id"].text)
+        XCTAssertEqual(updated["state"], .number(0))
+        XCTAssertEqual(updated["metadata"]["edition"], .string("Corrected printing"))
+        XCTAssertTrue(updated["current"].isNull)
+        let original = try await session.get("/api/proposals/" + id)
+        XCTAssertEqual(original["state"], .number(3))
+    }
+}

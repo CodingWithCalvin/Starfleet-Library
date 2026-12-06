@@ -5,6 +5,7 @@ import VisionKit
 struct ScanCode: Equatable {
     var value: String
     var supplement: String?
+    var format: String?
 
     init(raw: String) {
         let parts = raw.components(separatedBy: "+")
@@ -14,16 +15,18 @@ struct ScanCode: Equatable {
     var display: String { [value, supplement].compactMap { $0 }.joined(separator: " + ") }
     var query: [String: String] {
         var result = ["code": value]
+        result["format"] = format
         if let supplement, !supplement.isEmpty { result["supplement"] = supplement }
         return result
     }
 }
 
 struct LookupScanner: View {
-    let onCode: (String) -> Void
+    let onCode: (ScanCode) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var entry = ""
     @State private var addOn = ""
+    @State private var cameraCode: ScanCode?
     @State private var issue = ""
     @State private var cameraReady = false
     @State private var cameraMessage = ""
@@ -35,6 +38,7 @@ struct LookupScanner: View {
                 Section("Camera") {
                     if cameraReady {
                         NativeCamera { value in
+                            cameraCode = value
                             entry = value.value
                             addOn = value.supplement ?? ""
                             issue = ""
@@ -61,6 +65,7 @@ struct LookupScanner: View {
                         let extra = addOn.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !barcode.value.isEmpty else { issue = "Scan or enter an ISBN or retail barcode."; return }
                         var code = barcode
+                        if cameraCode?.value == code.value { code.format = cameraCode?.format }
                         if !extra.isEmpty { code.supplement = extra }
                         if let suffix = code.supplement,
                            !([2, 5].contains(suffix.count) && suffix.allSatisfy({ $0.isASCII && $0.isNumber })) {
@@ -69,7 +74,7 @@ struct LookupScanner: View {
                         guard !delivered else { return }
                         delivered = true
                         dismiss()
-                        onCode(code.display)
+                        onCode(code)
                     }
                 } header: { Text("Barcode") }
             }
@@ -126,6 +131,12 @@ private struct NativeCamera: UIViewControllerRepresentable {
         func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
             guard case let .barcode(barcode) = item, let payload = barcode.payloadStringValue else { return }
             var code = ScanCode(raw: payload)
+            switch barcode.observation.symbology {
+            case .upce: code.format = "upc_e"
+            case .ean8: code.format = "ean_8"
+            case .ean13: code.format = "ean_13"
+            default: break
+            }
             code.supplement = barcode.observation.supplementalPayloadString
             parent.onCode(code)
         }

@@ -7,7 +7,7 @@ struct DefinitionEditor: View {
     @EnvironmentObject private var session: LibrarySession
     @Environment(\.dismiss) private var dismiss
     @State private var draft: DefinitionDraft
-    let scannedCode: String?
+    let scannedCode: ScanCode?
     @State private var showingScanner = false
     @State private var filePicker = false
     @State private var photo: PhotosPickerItem?
@@ -27,9 +27,10 @@ struct DefinitionEditor: View {
     @State private var lookupRevision = 0
     @State private var scrollRequest = 0
     @State private var knownEditions: [JSON] = []
+    @State private var matchedRetailCode: ScanCode?
     @State private var scannedOnEntry = false
 
-    init(edition: JSON? = nil, scannedCode: String? = nil, related: JSON? = nil, proposal: JSON? = nil, validationRow: JSON? = nil) {
+    init(edition: JSON? = nil, scannedCode: ScanCode? = nil, related: JSON? = nil, proposal: JSON? = nil, validationRow: JSON? = nil) {
         self.scannedCode = scannedCode
         let initial = DefinitionDraft(edition: edition, proposal: proposal, related: related, row: validationRow)
         _draft = State(initialValue: initial)
@@ -88,7 +89,18 @@ struct DefinitionEditor: View {
                         }.navigationTitle("Matching editions")
                     }
                 }
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { knownEditions = [] } } }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { knownEditions = [] } }
+                    if let retail = matchedRetailCode {
+                        ToolbarItem(placement: .bottomBar) {
+                            Button("Use barcode for a different issue") {
+                                draft.edit("publisherIdentifier", [retail.value, retail.supplement].compactMap { $0 }.joined(separator: " "))
+                                knownEditions = []
+                                matchedRetailCode = nil
+                            }
+                        }
+                    }
+                }
             }
         }
         .fileImporter(isPresented: $filePicker, allowedContentTypes: [.jpeg, .png, .webP]) { result in
@@ -339,6 +351,7 @@ struct DefinitionEditor: View {
                 let response = try await session.get("/api/scan", query: ["code": isbn])
                 guard revision == lookupRevision else { return }
                 if !response["matches"].items.isEmpty {
+                    matchedRetailCode = nil
                     knownEditions = response["matches"].items.map { $0["edition"] }
                     return
                 }
@@ -349,13 +362,13 @@ struct DefinitionEditor: View {
         }
     }
 
-    private func acceptScan(_ raw: String) async {
+    private func acceptScan(_ scanned: ScanCode) async {
         guard !draft.readOnly("isbn") else { return }
-        let scanned = ScanCode(raw: raw)
         var foundISBN = false
         await run("isbn") {
             let result = try await session.get("/api/scan", query: scanned.query)
             if !result["matches"].items.isEmpty {
+                matchedRetailCode = result["kind"].text == "retail" ? scanned : nil
                 knownEditions = result["matches"].items.map { $0["edition"] }
                 return
             }

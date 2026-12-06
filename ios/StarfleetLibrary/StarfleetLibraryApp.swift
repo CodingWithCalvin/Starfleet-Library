@@ -37,6 +37,7 @@ private struct LibraryTabs: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var selected = "catalog"
     @State private var started = false
+    @State private var wentToBackground = false
     @State private var startupError: String?
     @State private var password: IncomingPassword?
     var body: some View {
@@ -66,7 +67,17 @@ private struct LibraryTabs: View {
         }
         .task { if !started { await start() } }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active && started { Task { try? await session.refreshAccount() } }
+            if phase == .background { wentToBackground = true }
+            if phase == .active && started && wentToBackground {
+                wentToBackground = false
+                Task {
+                    let previous = session.member["id"]
+                    do {
+                        try await session.refreshAccount()
+                        if previous == session.member["id"] { session.changed() }
+                    } catch { /* The visible shelf can still be refreshed manually. */ }
+                }
+            }
         }
         .onOpenURL { url in
             guard let link = AccountEmailLink(url: url) else { return }

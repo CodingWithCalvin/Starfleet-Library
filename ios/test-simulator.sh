@@ -23,6 +23,7 @@ for ((i=0;i<240;i++)); do
 done
 grep -q BROWSER_FIXTURE_READY work/ios/fixture.log || { echo "Fixture startup timed out"; exit 1; }
 # Xcode strips TEST_RUNNER_ before passing these temporary fixture credentials to XCTest.
+export TEST_RUNNER_STARFLEET_TEST_SERVER=http://localhost:5268
 export TEST_RUNNER_LIBRARY_FIXTURE_EMAIL="$(jq -r .loginEmail work/browser-fixture.json)"
 export TEST_RUNNER_LIBRARY_FIXTURE_PASSWORD="$(jq -r .loginPassword work/browser-fixture.json)"
 xcodebuild test -project "$project" -scheme "$scheme" -configuration Debug \

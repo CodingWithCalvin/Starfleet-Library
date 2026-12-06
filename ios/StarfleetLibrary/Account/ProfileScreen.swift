@@ -57,8 +57,15 @@ struct ProfileScreen: View {
                     TextField("Location", text: $draft.location)
                         .onChange(of: draft.location) { feedback.clear("location") }
                     feedback.feedback("location")
-                    TextField("Favorite Star Trek series", text: $draft.series)
-                        .onChange(of: draft.series) { feedback.clear("favoriteSeries") }
+                    HStack {
+                        TextField("Favorite Star Trek series", text: $draft.series)
+                            .onChange(of: draft.series) { feedback.clear("favoriteSeries") }
+                        Menu {
+                            ForEach(CurationLabels.series.sorted(), id: \.self) { series in
+                                Button(series) { draft.series = series }
+                            }
+                        } label: { Label("Choose a series", systemImage: "chevron.up.chevron.down").labelStyle(.iconOnly) }
+                    }
                     feedback.feedback("favoriteSeries")
                     TextField("Bio", text: $draft.bio, axis: .vertical).lineLimit(2...6)
                         .onChange(of: draft.bio) { feedback.clear("bio") }

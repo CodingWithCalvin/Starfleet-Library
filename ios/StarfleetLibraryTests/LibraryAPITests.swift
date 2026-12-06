@@ -22,6 +22,9 @@ final class LibraryAPITests: XCTestCase {
         let comic = ScanCode(raw: " 0759606082025 + 00111 ")
         XCTAssertEqual(comic.query, ["code": "0759606082025", "supplement": "00111"])
         XCTAssertEqual(ScanCode(raw: comic.display), comic)
+        var compressed = ScanCode(raw: "01234565")
+        compressed.format = "upc_e"
+        XCTAssertEqual(compressed.query["format"], "upc_e")
         XCTAssertEqual(ScanCode(raw: "9798217305872").query, ["code": "9798217305872"])
     }
 
