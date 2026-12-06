@@ -10,13 +10,32 @@ test('public catalog exposes approved definitions and preserves filters after de
   await expect(page.locator('.cover-tile').first()).toBeVisible();
   await page.locator('.cover-tile').first().click();
   await expect(page.getByRole('heading',{name:'Definition details'})).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('The Genesis Wave · Part 1', {exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Revision history'}).click();
   await expect(page.getByRole('heading',{name:'Definition revision history'})).toBeVisible();
+  await expect(page.locator('.revision[open]').getByText('Unassigned', {exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Close and return to the list'}).click();
   await expect(page.getByRole('searchbox')).toHaveValue('Genesis');
   await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('table');
   await expect(page.locator('tbody tr')).toHaveCount(2);
   expect(errors).toEqual([]);
+});
+
+test('edition details distinguish the Day of Honor companion from its numbered novels', async ({page}) => {
+  const metadata = {title:'Day of Honor: The Television Episode', isbn:'9780671019815', series:3, format:0, kind:0, publicationType:0};
+  const edition = {id:'television', workId:'television', metadata, version:1};
+  await page.route('**/api/catalog?skip=*', route => route.fulfill({json:{total:1, editions:[edition]}}));
+  await page.goto('/?view=catalog');
+  await page.getByRole('button', {name:metadata.title, exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Day of Honor · Television novelization', {exact:true})).toBeVisible();
+
+  await page.route('**/api/public/collections/test-arc', route => route.fulfill({json:{
+    displayName:'Reader', editions:[{...edition, count:1}]
+  }}));
+  await page.goto('/?public=test-arc');
+  await page.locator('.cover-tile').click();
+  await expect(dialog.getByText('Day of Honor · Television novelization', {exact:true})).toBeVisible();
 });
 
 test('collection, wishlist and catalog remember independent layouts on later visits', async ({page, context, baseURL}) => {

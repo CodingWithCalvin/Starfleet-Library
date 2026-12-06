@@ -1,5 +1,6 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
 import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js';
+import {arcLabel} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
 import {bookScanner} from './book-scanner.js';
@@ -434,8 +435,7 @@ function showSharedEdition(id,workId) {
   const item=state.shared?.editions.find(e=>e.id===id);
   if(!item)return;
   const m=item.metadata;
-  const arc=state.arcs.find(a=>a.id===m.storyArcId);
-  const details=[['Author',m.authors],['Series',seriesNames[m.series]],['Series number',m.bookNumber],['Story / arc',arc?.name],['Part',m.storyArcPart===0?'Omnibus':m.storyArcPart],['Type',m.kind===1?'Comic':'Book']];
+  const details=[['Author',m.authors],['Series',seriesNames[m.series]],['Series number',m.bookNumber],['Story / arc',arcLabel(state.arcs,m)],['Type',m.kind===1?'Comic':'Book']];
   const editions=workId?state.shared.editions.filter(e=>e.workId===workId):[item];
   modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<dl>${details.filter(([,v])=>v!==undefined&&v!==null&&v!=='').map(([label,value])=>`<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join('')}</dl></div>
     <h3 class="form-section">Editions in this collection</h3><ul class="shared-editions">${editions.map(({metadata:book,count})=>`<li><strong>${escape(formats[book.format])}${count>1?' ×'+count:''}</strong> ${escape([book.publisher,book.publicationYear].filter(Boolean).join(' · '))}${book.isbn?'<small>ISBN '+escape(book.isbn)+'</small>':''}</li>`).join('')}</ul>`);
@@ -449,13 +449,14 @@ function showEdition(id,copyId,workId) {
     <div class="actions">${state.account.member&&!state.withdrawn.includes(e.id)?`<button class="primary" data-add="0" data-id="${e.id}">Add owned copy</button><button data-add="1" data-id="${e.id}">Add to wishlist</button><button data-correct="${e.id}">Propose correction</button><button data-related="${e.id}">Submit another format</button>`:!state.account.member?'<button data-action="signin">Sign in to add this book</button>':''}</div>
     ${copies.length?`<h3 class="form-section">Your copies</h3><div class="copy-list">${copies.map(c=>`<button data-edit-copy="${c.id}"><span>${formats[edition(c.editionId).metadata.format]} · ${c.ownership===1?'Wishlist':readingStates[c.readingStatus]}</span><small>${escape(c.notes.slice(0,50))} Edit →</small></button>`).join('')}</div>`:''}
     ${workId&&state.view==='catalog'?`<h3 class="form-section">Approved editions</h3><div class="copy-list">${state.editions.filter(x=>x.workId===workId&&x.id!==id).map(x=>`<button data-edition="${x.id}">${formats[x.metadata.format]} · ${escape(x.metadata.isbn||x.metadata.publisherIdentifier)}</button>`).join('')}</div>`:''}
-    <h3 class="form-section">Definition details</h3>${metadataDetails(m)}${publicationSource(m)}
+    <h3 class="form-section">Definition details</h3>${metadataDetails(m,arcLabel(state.arcs,m))}${publicationSource(m)}
     <p class="muted">Approved revision ${e.version}.</p><div class="actions"><button data-history="${e.id}">Revision history</button>${state.account.member?`<button data-report="${e.id}">Report a problem</button>`:''}${state.account.member?.isAdmin?`<button data-admin-definition="${e.id}">Admin details</button>`:''}</div>`);
   if(copyId)editCopy(copyId);
 }
 function editCopy(id) {
   const copy=state.copies.find(c=>c.id===id);if(!copy)return;const e=edition(copy.editionId);
-  modal('Your copy: '+e.metadata.title,`<p class="muted">${formats[e.metadata.format]} · ${escape(e.metadata.isbn)}</p><form id="copy-form" class="form-grid"><label>In my library<select name="ownership">${options(['Owned','Wishlist'])}</select></label><label>Reading<select name="readingStatus">${options(readingStates)}</select></label><label>Current page<input name="currentPage" type="number" min="0"></label><label>Rating<select name="rating">${options(['Not rated','1 star','2 stars','3 stars','4 stars','5 stars'])}</select></label><label class="full">Private notes<textarea name="notes" maxlength="20000"></textarea></label><div class="actions full"><button class="primary" type="submit">Save copy</button><button type="button" class="danger" data-delete-copy="${copy.id}">Remove this copy</button></div></form><p class="muted form-section">Book details and artwork come from the community definition. Your notes and reading history stay private.</p>`);
+  const summary=[formats[e.metadata.format],e.metadata.isbn,arcLabel(state.arcs,e.metadata)].filter(Boolean).join(' · ');
+  modal('Your copy: '+e.metadata.title,`<p class="muted">${escape(summary)}</p><form id="copy-form" class="form-grid"><label>In my library<select name="ownership">${options(['Owned','Wishlist'])}</select></label><label>Reading<select name="readingStatus">${options(readingStates)}</select></label><label>Current page<input name="currentPage" type="number" min="0"></label><label>Rating<select name="rating">${options(['Not rated','1 star','2 stars','3 stars','4 stars','5 stars'])}</select></label><label class="full">Private notes<textarea name="notes" maxlength="20000"></textarea></label><div class="actions full"><button class="primary" type="submit">Save copy</button><button type="button" class="danger" data-delete-copy="${copy.id}">Remove this copy</button></div></form><p class="muted form-section">Book details and artwork come from the community definition. Your notes and reading history stay private.</p>`);
   const form=$('#copy-form');for(const key of ['ownership','readingStatus','currentPage','rating','notes'])form.elements[key].value=copy[key];
   form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{const data=new FormData(form);await api('/api/collection','POST',{...copy,ownership:Number(data.get('ownership')),readingStatus:Number(data.get('readingStatus')),currentPage:Number(data.get('currentPage')),rating:Number(data.get('rating')),notes:data.get('notes'),finishedAt:Number(data.get('readingStatus'))===2?(copy.finishedAt||new Date().toISOString()):null});await loadCollection();closeModal();render();message('Your copy has been saved.');});};
 }
@@ -885,9 +886,10 @@ function publicationSource(metadata) {
 function noteParagraph(note) {
   return note?.trim() ? `<p>${escape(note)}</p>` : '';
 }
-function metadataDetails(m) {
+function metadataDetails(m, resolvedArc = '') {
   const arc=state.arcs.find(a=>a.id===m.storyArcId);
-  const rows=[['Title',m.title],['Authors',m.authors],['ISBN',m.isbn],['Publisher identifier',m.publisherIdentifier],['Format',formats[m.format]],['Publication type',publicationTypes[m.publicationType]],['Series',seriesNames[m.series]],['Series number',m.bookNumber],['Story / arc',arc?.name||(m.storyArcId==='none'?'None':'Unassigned')],['Part',m.storyArcPart===0?'Omnibus':m.storyArcPart],['Publisher',m.publisher],['Year',m.publicationYear],['Edition',m.edition],['Pages',m.pageCount||'Unknown']];
+  const arcRows=resolvedArc ? [['Story / arc',resolvedArc]] : [['Story / arc',arc?.name||(m.storyArcId==='none'?'None':'Unassigned')],['Part',m.storyArcPart===0?'Omnibus':m.storyArcPart]];
+  const rows=[['Title',m.title],['Authors',m.authors],['ISBN',m.isbn],['Publisher identifier',m.publisherIdentifier],['Format',formats[m.format]],['Publication type',publicationTypes[m.publicationType]],['Series',seriesNames[m.series]],['Series number',m.bookNumber],...arcRows,['Publisher',m.publisher],['Year',m.publicationYear],['Edition',m.edition],['Pages',m.pageCount||'Unknown']];
   return `<dl class="metadata">${rows.filter(([,v])=>v!==null&&v!==undefined&&v!=='').map(([k,v])=>`<div><dt>${escape(k)}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>`;
 }
 async function showHistory(id) {
