@@ -170,7 +170,8 @@ struct LibraryScreen: View {
                             Text(row.typeLabel).font(.caption.bold()).foregroundStyle(.secondary)
                             Text(row.title).font(.headline)
                             Text(row.authors).font(.subheadline)
-                            Text(row.formatLabel + (row.count > 1 ? " ×\(row.count)" : "")).font(.caption).foregroundStyle(.secondary)
+                            let format = row.formatLabel + (row.count > 1 ? " ×\(row.count)" : "")
+                            Text([format, row.condition?.label].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
@@ -184,11 +185,12 @@ struct LibraryScreen: View {
     private func table(_ rows: [ShelfRow]) -> some View {
         ScrollView(.horizontal) {
             LazyVStack(alignment: .leading, spacing: 0) {
-                tableRow(["Title", "Author", "Series / #", "Format", "ISBN", "Copies"]).font(.subheadline.bold())
+                tableRow(["Title", "Author", "Series / #", "Format", "ISBN", "Copies"] + (kind == .collection ? ["Condition"] : [])).font(.subheadline.bold())
                 ForEach(rows) { row in
                     Divider()
                     NavigationLink { destination(row) } label: {
-                        tableRow([row.title, row.authors, row.typeLabel, row.formatLabel, row.metadata["isbn"].text, String(row.count)])
+                        tableRow([row.title, row.authors, row.typeLabel, row.formatLabel, row.metadata["isbn"].text, String(row.count)] +
+                            (kind == .collection ? [row.condition?.label ?? ""] : []))
                     }.buttonStyle(.plain)
                 }
             }
@@ -196,7 +198,7 @@ struct LibraryScreen: View {
     }
 
     private func tableRow(_ values: [String]) -> some View {
-        let widths: [CGFloat] = [184, 138, 95, 85, 125, 55]
+        let widths: [CGFloat] = [184, 138, 95, 85, 125, 55, 90]
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             ForEach(values.indices, id: \.self) { index in
                 Text(values[index]).font(index == 0 ? .subheadline.weight(.semibold) : .subheadline)

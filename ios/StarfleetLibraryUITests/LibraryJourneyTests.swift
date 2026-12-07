@@ -59,7 +59,25 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 15))
         result.tap()
         XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 10))
+        let addOwned = app.buttons["Add owned copy"]
+        for _ in 0..<6 where !addOwned.isHittable { app.swipeUp() }
+        addOwned.tap()
+        XCTAssertTrue(app.staticTexts["Added an owned copy."].waitForExistence(timeout: 12))
+        let ungraded = app.buttons.matching(identifier: "Unread").firstMatch
+        for _ in 0..<4 where !ungraded.isHittable { app.swipeUp() }
+        XCTAssertTrue(ungraded.isHittable)
+        ungraded.tap()
+        let condition = app.buttons["copy-condition"]
+        XCTAssertTrue(condition.waitForExistence(timeout: 10))
+        condition.tap()
+        app.buttons["Near Mint"].tap()
+        let save = app.buttons["Save changes"]
+        for _ in 0..<4 where !save.isHittable { app.swipeUp() }
+        save.tap()
+        let graded = app.buttons.matching(identifier: "Unread · Near Mint").firstMatch
+        XCTAssertTrue(graded.waitForExistence(timeout: 12))
         let add = app.buttons["Add to wishlist"]
+        for _ in 0..<4 where !add.isHittable { app.swipeDown() }
         for _ in 0..<6 where !add.isHittable { app.swipeUp() }
         XCTAssertTrue(add.isHittable)
         add.tap()
