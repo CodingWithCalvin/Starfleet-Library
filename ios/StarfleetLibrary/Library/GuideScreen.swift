@@ -30,7 +30,7 @@ struct GuideScreen: View {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             Button { showFilters = true } label: { Label("Filters", systemImage: "line.3.horizontal.decrease.circle") }
                             Menu {
-                                Button { ShelfPrint.present(title: "Starfleet Library · Buying guide", text: printable) } label: { Label("Print buying guide", systemImage: "printer") }
+                                Button { ShelfPrint.buyingGuide(visible) } label: { Label("Print buying guide", systemImage: "printer") }
                                 ShareLink(item: printable, subject: Text("Starfleet Library buying guide")) { Label("Share list", systemImage: "square.and.arrow.up") }
                                 NavigationLink { ScanScreen() } label: { Label("Scan barcode", systemImage: "barcode.viewfinder") }
                             } label: { Label("Guide options", systemImage: "ellipsis.circle") }

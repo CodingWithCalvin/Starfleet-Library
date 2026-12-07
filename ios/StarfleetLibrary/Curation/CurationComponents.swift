@@ -221,21 +221,28 @@ struct ReasonScreen: View {
     var fields: [String: JSON] = [:]
     var destructive = false
     var verifies = false
+    let linkEditions: (source: JSON, target: JSON)?
+    let workCover: JSON
     var requiresReason = true
     var success: (() -> Void)? = nil
     @State private var reason = ""
     @State private var license = false
     @State private var metadata = false
+    @State private var confirmsLink = false
+    @State private var confirmsCover = false
     @StateObject private var feedback = AccountFeedback()
 
     init(title: String, detail: String, path: String, fields: [String: JSON] = [:], destructive: Bool = false,
-         verifies: Bool = false, requiresReason: Bool = true, success: (() -> Void)? = nil) {
+         verifies: Bool = false, requiresReason: Bool = true, linkEditions: (source: JSON, target: JSON)? = nil,
+         workCover: JSON = .null, success: (() -> Void)? = nil) {
         self.title = title
         self.detail = detail
         self.path = path
         self.fields = fields
         self.destructive = destructive
         self.verifies = verifies
+        self.linkEditions = linkEditions
+        self.workCover = workCover
         self.requiresReason = requiresReason
         self.success = success
     }
@@ -243,6 +250,11 @@ struct ReasonScreen: View {
     var body: some View {
         Form {
             Section { Text(detail) }
+            if let linkEditions {
+                Section("Edition to move") { EditionLinkFacts(metadata: linkEditions.source) }
+                Section("Edition whose work this will join") { EditionLinkFacts(metadata: linkEditions.target) }
+            }
+            if !workCover.isNull { FeaturedCoverComparison(change: workCover) }
             if verifies {
                 Toggle("I verified this is an officially licensed Star Trek publication.", isOn: $license)
                     .onChange(of: license) { _, _ in feedback.clear("confirmsLicense") }
@@ -250,6 +262,16 @@ struct ReasonScreen: View {
                 Toggle("I checked the edition, ISBN, format, artwork, and metadata.", isOn: $metadata)
                     .onChange(of: metadata) { _, _ in feedback.clear("confirmsMetadata") }
                 feedback.feedback("confirmsMetadata")
+                if linkEditions != nil {
+                    Toggle("I verified these editions are the same work.", isOn: $confirmsLink)
+                        .onChange(of: confirmsLink) { _, _ in feedback.clear("confirmsWorkLink") }
+                    feedback.feedback("confirmsWorkLink")
+                }
+                if !workCover.isNull {
+                    Toggle("I verified this artwork should be the featured cover for this work.", isOn: $confirmsCover)
+                        .onChange(of: confirmsCover) { _, _ in feedback.clear("confirmsWorkCover") }
+                    feedback.feedback("confirmsWorkCover")
+                }
             }
             if requiresReason || verifies {
                 Section(requiresReason ? "Reason" : "Reason (optional)") {
@@ -265,13 +287,16 @@ struct ReasonScreen: View {
                     if verifies {
                         body["confirmsLicense"] = .bool(license)
                         body["confirmsMetadata"] = .bool(metadata)
+                        if linkEditions != nil { body["confirmsWorkLink"] = .bool(confirmsLink) }
+                        if !workCover.isNull { body["confirmsWorkCover"] = .bool(confirmsCover) }
                     }
                     _ = try await session.post(path, .object(body))
                     session.changed()
                     dismiss()
                     success?()
                 }
-            }.disabled(feedback.active != nil || (requiresReason && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || (verifies && !(license && metadata)))
+            }.disabled(feedback.active != nil || (requiresReason && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                || (verifies && !(license && metadata)) || (linkEditions != nil && !confirmsLink) || (!workCover.isNull && !confirmsCover))
             feedback.feedback("decision")
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)

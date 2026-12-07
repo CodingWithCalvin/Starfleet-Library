@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server.Data;
@@ -34,12 +35,22 @@ public static class CatalogEndpoints
             if (text.Length > 200) return Results.BadRequest(new { error = "Search is too long." });
             var (total, page) = await CatalogSearch.PageAsync(query, text, skip, ct);
             var rows = await page.ToArrayAsync(ct);
-            return Results.Ok(new { total, editions = rows.Select(Edition) });
+            return Results.Ok(new { total, editions = await WorkCovers.EditionsAsync(db, rows, ct) });
         });
-        app.MapGet("/api/catalog/{id:guid}", async (Guid id, LibraryDatabase db) =>
+        app.MapGet("/api/catalog/{id:guid}", async (Guid id, LibraryDatabase db, CancellationToken ct) =>
         {
             var definition = await db.Definitions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Version > 0 && !x.Withdrawn);
-            return definition is null ? Results.NotFound() : Results.Ok(Edition(definition));
+            return definition is null ? Results.NotFound() : Results.Ok((await WorkCovers.EditionsAsync(db, [definition], ct)).Single());
+        });
+        app.MapGet("/api/catalog/{id:guid}/cover-options", async (Guid id, LibraryDatabase db, CancellationToken ct) =>
+        {
+            var workId = await db.Definitions.AsNoTracking().Where(d => d.Id == id && d.Version > 0 && !d.Withdrawn)
+                .Select(d => (Guid?)d.WorkId).SingleOrDefaultAsync(ct);
+            if (workId is null) return Results.NotFound();
+            var rows = await db.Definitions.AsNoTracking().Where(d => d.WorkId == workId && d.Version > 0 && !d.Withdrawn &&
+                d.ApprovedMetadata != null && d.CoverAssetId != null).OrderBy(d => d.Title).ThenBy(d => d.Id).ToArrayAsync(ct);
+            var editions = await WorkCovers.EditionsAsync(db, rows, ct);
+            return Results.Ok(new { editions, featuredCoverAssetId = editions.FirstOrDefault()?.FeaturedCoverAssetId });
         });
         app.MapGet("/api/collection", async (HttpContext context, LibraryDatabase db) =>
         {
@@ -47,7 +58,8 @@ public static class CatalogEndpoints
             var copies = await db.Copies.AsNoTracking().Where(x => x.MemberId == memberId).OrderBy(x => x.Id).ToArrayAsync();
             var definitions = await db.Definitions.AsNoTracking().Where(x => db.Copies.Any(c => c.MemberId == memberId && c.EditionId == x.Id)).ToArrayAsync();
             return Results.Ok(new { copies = copies.Select(x => JsonSerializer.Deserialize<CollectionCopy>(x.Data, CatalogService.Json)),
-                editions = definitions.Where(x => x.ApprovedMetadata is not null).Select(Edition), withdrawn = definitions.Where(x => x.Withdrawn).Select(x => x.Id) });
+                editions = await WorkCovers.EditionsAsync(db, definitions.Where(x => x.ApprovedMetadata is not null), context.RequestAborted),
+                withdrawn = definitions.Where(x => x.Withdrawn).Select(x => x.Id) });
         }).RequireAuthorization();
         app.MapPost("/api/collection", async (CollectionCopy copy, HttpContext context, CatalogService catalog) =>
             Results.Ok(await catalog.SaveCopyAsync(AccountAuthentication.UserId(context.User), copy, context.RequestAborted)))
@@ -57,18 +69,21 @@ public static class CatalogEndpoints
             var user = AccountAuthentication.UserId(context.User);
             var query = db.Proposals.AsNoTracking();
             query = mine == true ? query.Where(x => x.SubmitterId == user) : query.Where(x => x.State == ReviewState.Pending);
-            var rows = await query.OrderByDescending(x => x.SubmittedAt).Take(200).ToArrayAsync();
+            var rows = await query.OrderByDescending(x => x.SubmittedAt).Take(200)
+                .Select(x => new { x.Id, x.EditionId, x.SubmitterId, x.BaseVersion, x.Metadata, x.State, x.SubmittedAt,
+                    TargetEditionId = x.WorkLink == null ? (Guid?)null : x.WorkLink.TargetEditionId,
+                    CoverEditionId = x.WorkCover == null ? (Guid?)null : x.WorkCover.CoverEditionId }).ToArrayAsync();
             var ids = rows.Select(x => x.Id).ToArray();
             var sources = await CatalogService.ApprovalSourcesAsync(db, rows.Where(p => p.State == ReviewState.Approved).Select(p => p.Id).ToArray(), context.RequestAborted);
             var votes = await db.Reviews.AsNoTracking().Where(x => ids.Contains(x.ProposalId) && !db.Members.IgnoreQueryFilters().Any(m => m.Id == x.MemberId && m.Suspended)).ToArrayAsync();
             return Results.Ok(rows.Select(x => new CatalogProposal(x.Id, x.EditionId, x.SubmitterId, x.BaseVersion,
                 JsonSerializer.Deserialize<EditionMetadata>(x.Metadata, CatalogService.Json)!, x.State,
                 votes.Count(v => v.ProposalId == x.Id && v.Approve), CatalogService.RequiredApprovals,
-                DateTimeOffset.FromUnixTimeMilliseconds(x.SubmittedAt), sources.GetValueOrDefault(x.Id))));
+                DateTimeOffset.FromUnixTimeMilliseconds(x.SubmittedAt), sources.GetValueOrDefault(x.Id), x.TargetEditionId, x.CoverEditionId)));
         }).RequireAuthorization();
         app.MapGet("/api/proposals/{id:guid}", async (Guid id, HttpContext context, LibraryDatabase db, CancellationToken ct) =>
         {
-            var proposal = await db.Proposals.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
+            var proposal = await db.Proposals.AsNoTracking().Include(p => p.WorkLink).Include(p => p.WorkCover).SingleOrDefaultAsync(x => x.Id == id);
             if (proposal is null) return Results.NotFound();
             var definition = await db.Definitions.AsNoTracking().SingleAsync(x => x.Id == proposal.EditionId);
             var reviews = await (from review in db.Reviews.AsNoTracking()
@@ -78,15 +93,43 @@ public static class CatalogEndpoints
             var avatars = await ProfileEndpoints.VisibleAvatarUrls(db, AccountAuthentication.UserId(context.User), reviews.Select(r => r.MemberId), ct);
             var related = await db.Definitions.AsNoTracking().Where(x => x.WorkId == definition.WorkId && x.Id != definition.Id && x.Version > 0 && !x.Withdrawn).Take(50).ToArrayAsync();
             var sources = await CatalogService.ApprovalSourcesAsync(db, proposal.State == ReviewState.Approved ? [id] : [], ct);
-            return Results.Ok(new { proposal.Id, proposal.SubmitterId, proposal.EditionId, proposal.BaseVersion, proposal.State, definition.WorkId,
-                definition.Withdrawn, approvalSource = sources.GetValueOrDefault(id),
-                relatedEditions = related.Select(Edition),
-                metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, CatalogService.Json),
-                current = definition.ApprovedMetadata is null ? null : Edition(definition),
-                reviews = reviews.Select(r => new { r.MemberId, displayName = SharingEndpoints.DisplayName(r.DisplayName),
-                    avatarUrl = avatars.GetValueOrDefault(r.MemberId), r.Approve, r.Comment, r.ReviewedAt }),
-                decisions = await db.Audit.Where(x => x.SubjectId == id && x.Action == "proposal.rejected").Select(x => new { x.Reason, x.CreatedAt }).ToArrayAsync() });
+            var featured = (await WorkCovers.ResolveAsync(db, [definition.WorkId], ct)).GetValueOrDefault(definition.WorkId);
+            WorkLinkDetails? workLink = null;
+            if (proposal.WorkLink is { } link)
+            {
+                var target = new CatalogEdition(link.TargetEditionId, link.TargetWorkId, link.TargetVersion,
+                    JsonSerializer.Deserialize<EditionMetadata>(link.TargetMetadata, CatalogService.Json)!);
+                var stale = proposal.State == ReviewState.Pending && !await CatalogService.LinkIsCurrentAsync(db, definition, proposal.BaseVersion, link, ct);
+                workLink = new(target, link.TargetWorkId, link.TargetVersion, link.SourceWorkId, stale);
+            }
+            WorkCoverDetails? workCover = null;
+            if (proposal.WorkCover is { } choice)
+            {
+                var chosen = new CatalogEdition(choice.CoverEditionId, choice.CoverWorkId, choice.CoverVersion,
+                    JsonSerializer.Deserialize<EditionMetadata>(choice.CoverMetadata, CatalogService.Json)!);
+                var stale = proposal.State == ReviewState.Pending && !await WorkCovers.IsCurrentAsync(db, proposal, definition, ct);
+                workCover = new(chosen, choice.PreviousAssetId, stale);
+            }
+            return Results.Ok(new ProposalDetails(proposal.Id, proposal.SubmitterId, proposal.EditionId, proposal.BaseVersion, proposal.State, definition.WorkId,
+                definition.Withdrawn, sources.GetValueOrDefault(id), related.Select(d => Edition(d) with { FeaturedCoverAssetId = featured }),
+                JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, CatalogService.Json)!,
+                definition.ApprovedMetadata is null ? null : Edition(definition) with { FeaturedCoverAssetId = featured },
+                reviews.Select(r => new ProposalReview(r.MemberId, SharingEndpoints.DisplayName(r.DisplayName),
+                    avatars.GetValueOrDefault(r.MemberId), r.Approve, r.Comment, r.ReviewedAt)),
+                await db.Audit.Where(x => x.SubjectId == id && x.Action == "proposal.rejected").Select(x => new ProposalDecision(x.Reason, x.CreatedAt)).ToArrayAsync(ct),
+                workLink, workCover));
         }).RequireAuthorization();
+        app.MapPost("/api/catalog/{id:guid}/link-proposals", async (Guid id, LinkRequest request, HttpContext context, CatalogService catalog, CancellationToken ct) =>
+        {
+            var proposal = await catalog.ProposeLinkAsync(AccountAuthentication.UserId(context.User), id, request.BaseVersion,
+                request.TargetEditionId, request.TargetVersion, request.CoverEditionId, request.CoverVersion, ct);
+            return Results.Ok(new { proposal.Id, proposal.EditionId, proposal.State });
+        }).RequireAuthorization().RequireRateLimiting("write");
+        app.MapPost("/api/catalog/{id:guid}/cover-proposals", async (Guid id, CoverRequest request, HttpContext context, CatalogService catalog, CancellationToken ct) =>
+        {
+            var proposal = await catalog.ProposeCoverAsync(AccountAuthentication.UserId(context.User), id, request.BaseVersion, request.CoverEditionId, request.CoverVersion, ct);
+            return Results.Ok(new { proposal.Id, proposal.EditionId, proposal.State });
+        }).RequireAuthorization().RequireRateLimiting("write");
         app.MapPost("/api/proposals", async (Submission request, HttpContext context, CatalogService catalog) =>
         {
             if (request.Metadata is null) return Results.BadRequest(new { error = "Edition metadata is required." });
@@ -111,7 +154,7 @@ public static class CatalogEndpoints
         app.MapPost("/api/proposals/{id:guid}/review", async (Guid id, ReviewRequest request, HttpContext context, CatalogService catalog) =>
         {
             var proposal = await catalog.ReviewAsync(AccountAuthentication.UserId(context.User), id, request.Approve,
-                request.ConfirmsLicense, request.ConfirmsMetadata, request.Comment, context.RequestAborted);
+                request.ConfirmsLicense, request.ConfirmsMetadata, request.Comment, request.ConfirmsWorkLink, request.ConfirmsWorkCover, context.RequestAborted);
             return Results.Ok(new { proposal.Id, proposal.State });
         }).RequireAuthorization().RequireRateLimiting("write");
     }
@@ -125,6 +168,17 @@ public static class CatalogEndpoints
         return metadata with { Publisher = PublisherNames.Standardize(metadata.Publisher) };
     }
     public sealed record Submission(EditionMetadata Metadata, Guid? EditionId, long BaseVersion, Guid? WorkId, Guid? Supersedes);
-    public sealed record ReviewRequest(bool Approve, bool ConfirmsLicense, bool ConfirmsMetadata, string? Comment);
+    public sealed record ReviewRequest(bool Approve, bool ConfirmsLicense, bool ConfirmsMetadata, string? Comment, bool ConfirmsWorkLink = false, bool ConfirmsWorkCover = false);
+    public sealed record LinkRequest(long BaseVersion, Guid TargetEditionId, long TargetVersion, Guid? CoverEditionId = null, long? CoverVersion = null);
+    public sealed record CoverRequest(long BaseVersion, Guid CoverEditionId, long CoverVersion);
+    private sealed record WorkLinkDetails(CatalogEdition TargetEdition, Guid TargetWorkId, long TargetVersion, Guid SourceWorkId, bool Stale);
+    private sealed record WorkCoverDetails(CatalogEdition Edition, string? PreviousAssetId, bool Stale);
+    private sealed record ProposalReview(Guid MemberId, string DisplayName, string? AvatarUrl, bool Approve, string Comment, long ReviewedAt);
+    private sealed record ProposalDecision(string Reason, long CreatedAt);
+    private sealed record ProposalDetails(Guid Id, Guid SubmitterId, Guid EditionId, long BaseVersion, ReviewState State, Guid WorkId,
+        bool Withdrawn, string? ApprovalSource, IEnumerable<CatalogEdition> RelatedEditions, EditionMetadata Metadata, CatalogEdition? Current,
+        IEnumerable<ProposalReview> Reviews, IEnumerable<ProposalDecision> Decisions,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkLinkDetails? WorkLink,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkCoverDetails? WorkCover);
     public sealed record BootstrapApproval(string Reason);
 }
