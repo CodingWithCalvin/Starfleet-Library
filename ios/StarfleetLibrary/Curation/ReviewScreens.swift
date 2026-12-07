@@ -91,7 +91,6 @@ private struct ProposalDetail: View {
         List {
             Section {
                 Text(metadata["title"].text).font(.title2.bold())
-                Text(CurationLabels.display("authors", metadata["authors"]))
                 if proposal["state"].int == 1 {
                     Text(CurationLabels.approval(proposal["approvalSource"].text))
                 } else {
