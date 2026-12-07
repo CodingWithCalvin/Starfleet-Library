@@ -1,9 +1,8 @@
 import {expect, test} from '@playwright/test';
-import {readFileSync} from 'node:fs';
 
-async function openBookHalfwayDown(page, baseURL) {
-  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
-  await page.context().addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+async function openBookHalfwayDown(page) {
+  await page.route('**/api/account', route => route.fulfill({json:{member:{id:'reader',displayName:'Test reader',hasPassword:true}}}));
+  await page.route('**/api/collection', route => route.fulfill({json:{editions:[],copies:[],withdrawn:[]}}));
   const editions = Array.from({length:100}, (_, index) => ({
     id:'edition-' + index, workId:'work-' + index, version:1,
     metadata:{title:'Survey ' + String(index).padStart(3,'0'), authors:'Trek Author', publisher:'Pocket Books', series:1, kind:0, publicationType:0, format:0}
@@ -30,9 +29,9 @@ async function settleScrolling(page) {
   }));
 }
 
-test('wheel and keyboard stay in the active dialog and closing restores the catalog position', async ({page, baseURL}) => {
+test('wheel and keyboard stay in the active dialog and closing restores the catalog position', async ({page}) => {
   await page.setViewportSize({width:1200,height:700});
-  const {before, originalTop, book} = await openBookHalfwayDown(page, baseURL);
+  const {before, originalTop, book} = await openBookHalfwayDown(page);
   const position = () => book.evaluate(el => el.getBoundingClientRect().top);
   async function wheelOnBackdrop() {
     await page.mouse.move(5,5);
@@ -82,8 +81,8 @@ test.describe('phone touch scrolling', () => {
     isMobile: async ({browserName}, use) => use(browserName !== 'firefox')
   });
 
-  test('tapping through the scanner keeps the draft and shelf positions', async ({page, baseURL}) => {
-    const {before, originalTop, book} = await openBookHalfwayDown(page, baseURL);
+  test('tapping through the scanner keeps the draft and shelf positions', async ({page}) => {
+    const {before, originalTop, book} = await openBookHalfwayDown(page);
     await page.getByRole('button', {name:'Submit another format'}).tap();
     const draft = page.locator('#dialog');
     const scan = draft.getByRole('button', {name:'Scan barcode'});
@@ -100,7 +99,7 @@ test.describe('phone touch scrolling', () => {
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(before);
   });
 
-  test('a backdrop swipe leaves the shelf still and a swipe inside scrolls a long form', async ({page, context, browserName, baseURL}) => {
+  test('a backdrop swipe leaves the shelf still and a swipe inside scrolls a long form', async ({page, context, browserName}) => {
     test.skip(browserName !== 'chromium','Trusted swipe input is available through Chromium CDP.');
     const session = await context.newCDPSession(page);
     async function swipeUp(x,y) {
@@ -112,7 +111,7 @@ test.describe('phone touch scrolling', () => {
       await session.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       await settleScrolling(page);
     }
-    const {before, originalTop, book} = await openBookHalfwayDown(page, baseURL);
+    const {before, originalTop, book} = await openBookHalfwayDown(page);
     await page.getByRole('button', {name:'Submit another format'}).tap();
     const form = page.getByRole('dialog');
     const top = () => form.evaluate(el => el.scrollTop);
