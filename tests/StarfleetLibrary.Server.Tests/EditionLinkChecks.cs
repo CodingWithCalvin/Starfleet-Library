@@ -30,6 +30,8 @@ internal static class EditionLinkChecks
         var comicWork = new Work { Title = "A comic" };
         db.Add(comicWork);
         var comic = Create(comicWork, BookFormat.Paperback, "9780306406171", BookKind.Comic);
+        var draft = new Definition { WorkId = printWork.Id, Title = "Unapproved related edition" };
+        db.Add(draft);
         await db.SaveChangesAsync();
         var submitter = clients[0];
         var shopper = clients[3];
@@ -54,6 +56,12 @@ internal static class EditionLinkChecks
         Check(before.GetProperty("related").GetArrayLength() == 0, "Different works were already grouped.");
         var proposal = (await Json(Submit(submitter, ebook, print))).GetProperty("id").GetGuid();
         await Expect(Submit(submitter, ebook, print), HttpStatusCode.Conflict);
+        await CheckLinkedGroup(visitor, admin, print, print);
+        await CheckLinkedGroup(visitor, admin, ebook, ebook, sibling);
+        await Expect(visitor.GetAsync($"/api/catalog/{draft.Id}/linked-editions"), HttpStatusCode.NotFound);
+        var draftList = await Json(admin.GetAsync("/api/admin/definitions?q=Unapproved%20related%20edition"));
+        Check(draftList.GetProperty("items")[0].GetProperty("linkedEditionCount").GetInt32() == 0,
+            "The admin list marked an unapproved definition as linked.");
         var link = (await Json(shopper.GetAsync($"/api/proposals/{proposal}"))).GetProperty("workLink");
         Check(link.GetProperty("sourceWorkId").GetGuid() == ebookWork.Id && link.GetProperty("targetWorkId").GetGuid() == printWork.Id &&
             link.GetProperty("targetEdition").GetProperty("metadata").GetProperty("isbn").GetString() == print.Isbn13, "Review lost the target edition.");
@@ -70,6 +78,8 @@ internal static class EditionLinkChecks
         var moved = await Current(ebook);
         Check(moved.WorkId == printWork.Id && moved.Version == 2 && moved.ApprovedMetadata == ebook.ApprovedMetadata &&
             (await Current(print)).Version == 1 && (await Current(sibling)).WorkId == ebookWork.Id, "Approval modified unrelated editions.");
+        await CheckLinkedGroup(visitor, admin, print, print, ebook);
+        await CheckLinkedGroup(visitor, admin, sibling, sibling);
         var after = (await Json(shopper.GetAsync(scanUri))).GetProperty("matches")[0];
         Check(after.GetProperty("owned").GetInt32() == 0 &&
             after.GetProperty("related").EnumerateArray().Single().GetProperty("edition").GetProperty("id").GetGuid() == ebook.Id,
@@ -85,10 +95,38 @@ internal static class EditionLinkChecks
         Check((await Current(sibling)).WorkId == ebookWork.Id, "An administrator approved a stale link.");
         var next = (await Json(Submit(submitter, sibling, ebook, anchorVersion: 2))).GetProperty("id").GetGuid();
         await db.Definitions.Where(d => d.Id == ebook.Id).ExecuteUpdateAsync(set => set.SetProperty(d => d.Withdrawn, true));
+        await CheckLinkedGroup(visitor, admin, print, print);
+        await Expect(visitor.GetAsync($"/api/catalog/{ebook.Id}/linked-editions"), HttpStatusCode.NotFound);
+        var withdrawn = await Json(admin.GetAsync($"/api/admin/definitions/{ebook.Id}"));
+        Check(withdrawn.GetProperty("linkedEditionCount").GetInt32() == 0, "A withdrawn edition retained its indicator.");
         await Expect(Approve(next, true), HttpStatusCode.Conflict);
         await db.Definitions.Where(d => d.Id == ebook.Id).ExecuteUpdateAsync(set => set.SetProperty(d => d.Withdrawn, false));
         await Expect(Approve(next, true), HttpStatusCode.NoContent);
         Check((await Current(sibling)).WorkId == printWork.Id, "An explicitly reviewed administrator decision failed to link the edition.");
+        var lastPage = await Json(visitor.GetAsync("/api/catalog?q=A%20Fury%20Scorned&skip=2"));
+        var lastEdition = lastPage.GetProperty("editions").EnumerateArray().Single();
+        Check(lastEdition.GetProperty("linkedEditionCount").GetInt32() == 3, "The count was limited to the catalog page.");
+    }
+
+    private static async Task CheckLinkedGroup(HttpClient visitor, HttpClient admin, Definition anchor, params Definition[] expected)
+    {
+        var catalog = await Json(visitor.GetAsync($"/api/catalog?q={anchor.Isbn13}"));
+        var adminList = await Json(admin.GetAsync($"/api/admin/definitions?q={anchor.Isbn13}"));
+        var details = await Json(visitor.GetAsync($"/api/catalog/{anchor.Id}"));
+        var adminDetails = await Json(admin.GetAsync($"/api/admin/definitions/{anchor.Id}"));
+        foreach (var row in new[] { catalog.GetProperty("editions").EnumerateArray().Single(),
+            adminList.GetProperty("items").EnumerateArray().Single(), details, adminDetails })
+            Check(row.GetProperty("linkedEditionCount").GetInt32() == expected.Length, "Filtering by one ISBN changed the group count.");
+
+        var linked = await Json(visitor.GetAsync($"/api/catalog/{anchor.Id}/linked-editions"));
+        var editions = linked.GetProperty("editions").EnumerateArray().ToDictionary(row => row.GetProperty("id").GetGuid());
+        Check(editions.Keys.ToHashSet().SetEquals(expected.Select(d => d.Id)), "The public list did not match the approved work group.");
+        foreach (var edition in expected)
+        {
+            var row = editions[edition.Id];
+            Check(row.GetProperty("linkedEditionCount").GetInt32() == expected.Length &&
+                row.GetProperty("metadata").GetProperty("isbn").GetString() == edition.Isbn13, "Linked edition details were incorrect.");
+        }
     }
 
     private static async Task<JsonElement> Json(Task<HttpResponseMessage> request)

@@ -132,6 +132,21 @@ final class EditionLinkTests: XCTestCase {
         XCTAssertNil(selection.submission)
     }
 
+    func testLinkedEditionLabelUsesTheFullCatalogCountEvenWhenOnlyOneEditionIsVisible() throws {
+        let book = edition(id: "paper", work: "work", version: 1, isbn: "9780671527037")
+        var fields = book.fields
+        fields["count"] = .number(4)
+        XCTAssertNil(JSON.object(fields).linkedEditionLabel)
+        for count in [0, 1] {
+            fields["linkedEditionCount"] = .number(Double(count))
+            XCTAssertNil(JSON.object(fields).linkedEditionLabel)
+        }
+        fields["linkedEditionCount"] = .number(2)
+        let visible = [ShelfRow(edition: .object(fields))]
+        let group = try XCTUnwrap(ShelfGroup.group(visible).first)
+        XCTAssertEqual(group.representative.edition.linkedEditionLabel, "2 linked editions")
+    }
+
     func testGroupedCoverCanComeFromAnEditionOutsideTheShelf() throws {
         let owned = edition(id: "owned", work: "work", version: 1, isbn: "9780671527037", cover: "owned-art")
         var fields = owned.fields

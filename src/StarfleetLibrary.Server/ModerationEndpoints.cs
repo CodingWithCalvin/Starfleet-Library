@@ -73,16 +73,19 @@ public static class ModerationEndpoints
             var (total, page) = await CatalogSearch.PageAsync(query, search, skip, ct);
             var rows = await page
                 .Select(x => new { x.Id, x.WorkId, x.Title, x.Isbn13, x.Version, x.Withdrawn,
+                    available = !x.Withdrawn && x.Version > 0 && x.ApprovedMetadata != null,
                     pendingProposalId = db.Proposals.Where(p => !x.Withdrawn && p.EditionId == x.Id && p.BaseVersion == x.Version && p.State == ReviewState.Pending)
                         .OrderByDescending(p => p.SubmittedAt).ThenBy(p => p.Id).Select(p => (Guid?)p.Id).FirstOrDefault() }).ToArrayAsync(ct);
+            var counts = await LinkedEditions.CountsAsync(db, rows.Where(row => row.available).Select(row => row.WorkId), ct);
             var pendingIds = rows.Where(row => row.pendingProposalId.HasValue).Select(row => row.pendingProposalId!.Value).ToArray();
             var pending = await db.Proposals.AsNoTracking().Where(p => pendingIds.Contains(p.Id) && p.State == ReviewState.Pending)
                 .Select(p => new { p.Id, TargetEditionId = p.WorkLink == null ? (Guid?)null : p.WorkLink.TargetEditionId,
                     CoverEditionId = p.WorkCover == null ? (Guid?)null : p.WorkCover.CoverEditionId }).ToDictionaryAsync(p => p.Id, ct);
             return Results.Ok(new { total, items = rows.Select(row => new { row.Id, row.WorkId, row.Title, row.Isbn13, row.Version, row.Withdrawn,
+                linkedEditionCount = row.available ? counts.GetValueOrDefault(row.WorkId) : 0,
                 row.pendingProposalId, pendingProposal = row.pendingProposalId is { } id ? pending.GetValueOrDefault(id) : null }) });
         });
-        admin.MapGet("/definitions/{id:guid}", async (Guid id, LibraryDatabase db) =>
+        admin.MapGet("/definitions/{id:guid}", async (Guid id, LibraryDatabase db, CancellationToken ct) =>
         {
             var definition = await db.Definitions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id); if (definition is null) return Results.NotFound();
             if (definition.ApprovedMetadata is { } approved)
@@ -92,7 +95,9 @@ public static class ModerationEndpoints
                     TargetEditionId = p.WorkLink == null ? (Guid?)null : p.WorkLink.TargetEditionId,
                     CoverEditionId = p.WorkCover == null ? (Guid?)null : p.WorkCover.CoverEditionId }).ToArrayAsync();
             var ids = proposals.Select(x => x.Id).Append(id).ToArray();
-            return Results.Ok(new { definition, proposals, audit = await db.Audit.AsNoTracking().Where(x => ids.Contains(x.SubjectId)).OrderByDescending(x => x.CreatedAt).Take(200).ToArrayAsync() });
+            var linkedEditionCount = definition.Version > 0 && !definition.Withdrawn && definition.ApprovedMetadata != null
+                ? await LinkedEditions.Available(db).CountAsync(d => d.WorkId == definition.WorkId, ct) : 0;
+            return Results.Ok(new { definition, linkedEditionCount, proposals, audit = await db.Audit.AsNoTracking().Where(x => ids.Contains(x.SubjectId)).OrderByDescending(x => x.CreatedAt).Take(200).ToArrayAsync() });
         });
         admin.MapPost("/definitions/{id:guid}/availability", async (Guid id, Availability request, HttpContext context, LibraryDatabase db) =>
         {

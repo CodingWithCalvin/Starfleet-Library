@@ -8,6 +8,7 @@ struct EditionScreen: View {
     let edition: JSON
     var group: [ShelfRow] = []
     var shared = false
+    var catalog = false
     var knownWithdrawn = false
     var selectedCopy: JSON = .null
 
@@ -19,10 +20,11 @@ struct EditionScreen: View {
     @State private var message = ""
     @State private var busy = false
     @State private var addIDs = [Int: String]()
-    init(edition: JSON, group: [ShelfRow] = [], shared: Bool = false, knownWithdrawn: Bool = false, selectedCopy: JSON = .null) {
+    init(edition: JSON, group: [ShelfRow] = [], shared: Bool = false, catalog: Bool = false, knownWithdrawn: Bool = false, selectedCopy: JSON = .null) {
         self.edition = edition
         self.group = group
         self.shared = shared
+        self.catalog = catalog
         self.knownWithdrawn = knownWithdrawn
         self.selectedCopy = selectedCopy
     }
@@ -46,6 +48,11 @@ struct EditionScreen: View {
                         Text(ShelfText.label(CurationLabels.formats, m["format"].int)).font(.caption.bold())
                     }
                     Spacer(minLength: 0)
+                }
+                if catalog, let label = edition.linkedEditionLabel {
+                    NavigationLink {
+                        LinkedEditionsScreen(editionID: id) { linked in EditionScreen(edition: linked, catalog: true) }
+                    } label: { Label(label, systemImage: "link") }
                 }
                 let row = ShelfRow(edition: edition)
                 fact("Series", ShelfText.label(CurationLabels.series, row.series))
@@ -77,7 +84,7 @@ struct EditionScreen: View {
                     }
                 }
             } else {
-                if unique.count > 1 {
+                if unique.count > 1 && (!catalog || edition.linkedEditionLabel == nil) {
                     Section("Other editions") {
                         ForEach(unique.filter { $0["id"].text != id }, id: \.self) { e in
                             NavigationLink { EditionScreen(edition: e) } label: {

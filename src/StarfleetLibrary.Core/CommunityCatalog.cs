@@ -69,7 +69,11 @@ public sealed record EditionMetadata
     }
 }
 
-public sealed record CatalogEdition(Guid Id, Guid WorkId, long Version, EditionMetadata Metadata, string? FeaturedCoverAssetId = null);
+public sealed record CatalogEdition(Guid Id, Guid WorkId, long Version, EditionMetadata Metadata, string? FeaturedCoverAssetId = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? LinkedEditionCount { get; init; }
+}
 public sealed record CatalogProposal(Guid Id, Guid EditionId, Guid SubmitterId, long BaseVersion, EditionMetadata Metadata,
     ReviewState State, int Approvals, int RequiredApprovals, DateTimeOffset SubmittedAt, string? ApprovalSource = null,
     Guid? TargetEditionId = null, Guid? CoverEditionId = null);

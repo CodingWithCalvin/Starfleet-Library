@@ -31,18 +31,19 @@ public static class CatalogEndpoints
         app.MapGet("/api/catalog/incomplete", IncompleteCatalog.List).RequireAuthorization();
         app.MapGet("/api/catalog", async (string? q, int? skip, LibraryDatabase db, CancellationToken ct) =>
         {
-            var query = db.Definitions.AsNoTracking().Where(x => x.Version > 0 && !x.Withdrawn);
+            var query = LinkedEditions.Available(db);
             var text = q?.Trim() ?? "";
             if (text.Length > 200) return Results.BadRequest(new { error = "Search is too long." });
             var (total, page) = await CatalogSearch.PageAsync(query, text, skip, ct);
             var rows = await page.ToArrayAsync(ct);
-            return Results.Ok(new { total, editions = await WorkCovers.EditionsAsync(db, rows, ct) });
+            return Results.Ok(new { total, editions = await LinkedEditions.CatalogPageAsync(db, rows, ct) });
         });
         app.MapGet("/api/catalog/{id:guid}", async (Guid id, LibraryDatabase db, CancellationToken ct) =>
         {
-            var definition = await db.Definitions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Version > 0 && !x.Withdrawn);
-            return definition is null ? Results.NotFound() : Results.Ok((await WorkCovers.EditionsAsync(db, [definition], ct)).Single());
+            var definition = await LinkedEditions.Available(db).SingleOrDefaultAsync(x => x.Id == id, ct);
+            return definition is null ? Results.NotFound() : Results.Ok((await LinkedEditions.CatalogPageAsync(db, [definition], ct)).Single());
         });
+        app.MapGet("/api/catalog/{id:guid}/linked-editions", LinkedEditions.List);
         app.MapGet("/api/catalog/{id:guid}/cover-options", async (Guid id, LibraryDatabase db, CancellationToken ct) =>
         {
             var workId = await db.Definitions.AsNoTracking().Where(d => d.Id == id && d.Version > 0 && !d.Withdrawn)

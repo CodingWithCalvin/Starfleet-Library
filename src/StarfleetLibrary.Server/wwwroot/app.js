@@ -5,7 +5,7 @@ import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
 import {bookScanner} from './book-scanner.js';
 import {chooseFeaturedCover, featuredComparison} from './featured-covers.js';
-import {editionComparison, editionLinkDescription, linkEditions} from './edition-links.js';
+import {editionComparison, editionLinkDescription, linkedEditionButton, linkedEditionList, linkEditions} from './edition-links.js?v=linked-editions';
 import {adminSections, showMembers} from './admin-members.js?v=reports';
 import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js';
 import {escape, memberIdentity} from './member-avatar.js';
@@ -361,6 +361,9 @@ function renderSignIn() {
   const prompt=state.view==='friends'?'Sign in to add friends and manage collection sharing.':state.view==='shared'?'Sign in with the account your friend connected with.':'Use your library email and password to see your collection and wishlist.';
   $('#content').innerHTML=`<section class="account-panel"><h2>Sign in to your library</h2><p>${prompt}</p>${signInButtons()}</section>`;
 }
+function catalogLinkIndicator(e) {
+  return state.view === 'catalog' ? linkedEditionButton(e.id, e.linkedEditionCount) : '';
+}
 function render() {
   if(adminViews.includes(state.view)||['import','friends','profile','incomplete'].includes(state.view))return;
   if(['reviews','submissions'].includes(state.view)){renderReviews();return;}
@@ -380,11 +383,13 @@ function render() {
   if(!rows.length){$('#content').innerHTML=`<div class="empty"><h2>${source.length?'No matching books':'Your next discovery starts here'}</h2><p>${source.length?'Try another search or clear your filters.':state.view==='catalog'?'The community catalog is waiting for its first approved editions.':'Browse the book catalog to add an approved edition.'}</p>${state.view==='catalog'?'':'<button data-go="catalog">Browse book catalog</button>'}</div>`;return;}
   if(pageLayouts[state.view]==='table') {
     const showCondition=state.view==='collection'&&rows.some(r=>physicalFormat(r.book.format));
-    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${showCondition?'<th>Condition</th>':''}${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button></td><td>${escape(r.book.authors)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td>${showCondition?`<td>${physicalFormat(r.book.format)?copyCondition(r.copy,r.book.format)||'Not graded':''}</td>`:''}${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${showCondition?'<th>Condition</th>':''}${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button>${catalogLinkIndicator(r.edition)}</td><td>${escape(r.book.authors)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td>${showCondition?`<td>${physicalFormat(r.book.format)?copyCondition(r.copy,r.book.format)||'Not graded':''}</td>`:''}${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
   } else if(pageLayouts[state.view]==='cards') {
     $('#content').innerHTML=`<div class="card-grid">${rows.map(r=>{
       const condition=copyCondition(r.copy,r.book.format);
-      return `<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${cover(r.book,'thumb')}<span><small>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}${condition?' · '+condition:''}${shared&&r.count>1?' · '+r.count+' copies':''}</small></span></button>`;
+      const card = `<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${cover(r.book,'thumb')}<span><small>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}${condition?' · '+condition:''}${shared&&r.count>1?' · '+r.count+' copies':''}</small></span></button>`;
+      const indicator = catalogLinkIndicator(r.edition);
+      return indicator ? `<div class="catalog-linked-card">${card}${indicator}</div>` : card;
     }).join('')}</div>`;
   } else {
     const groups=new Map();for(const row of rows){const key=row.edition.workId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
@@ -399,7 +404,9 @@ function render() {
         quantity+=copies;
       }
       const units=state.view==='catalog'?(quantity===1?'edition':'editions'):(quantity===1?'copy':'copies');
-      return `<button class="cover-tile" data-edition="${first.edition.id}" data-work="${first.edition.workId}" aria-label="${escape(first.book.title)}; ${quantity} ${units}">${cover({...first.book,coverAssetId}, '', first.book.coverAssetId)}<span class="badges">${[...counts].map(([format,count])=>`<span class="badge">${formats[format]}${count>1?' ×'+count:''}</span>`).join('')}</span></button>`;
+      const tile = `<button class="cover-tile" data-edition="${first.edition.id}" data-work="${first.edition.workId}" aria-label="${escape(first.book.title)}; ${quantity} ${units}">${cover({...first.book,coverAssetId}, '', first.book.coverAssetId)}<span class="badges">${[...counts].map(([format,count])=>`<span class="badge">${formats[format]}${count>1?' ×'+count:''}</span>`).join('')}</span></button>`;
+      const indicator = catalogLinkIndicator(first.edition);
+      return indicator ? `<div class="catalog-linked-cover">${tile}${indicator}</div>` : tile;
     }).join('')}</div>`;
   }
 }
@@ -488,6 +495,7 @@ function showEdition(id,copyId,workId) {
   const e=edition(id);if(!e)return;
   const m=e.metadata, copies=activeCopies().filter(c=>{const d=edition(c.editionId);return d&&(workId?d.workId===workId:d.id===id);});
   modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${escape(m.authors)}</p><dl><dt>Series / number</dt><dd>${escape(seriesNames[m.series])}${m.bookNumber?' · #'+escape(m.bookNumber):''}</dd><dt>Edition</dt><dd>${formats[m.format]} · ${escape(m.publisher)} ${escape(m.publicationYear)}</dd><dt>ISBN / publisher identifier</dt><dd>${escape(m.isbn||m.publisherIdentifier)}</dd><dt>Publication type</dt><dd>${publicationTypes[m.publicationType]}</dd></dl></div></div>
+    ${catalogLinkIndicator(e)}
     ${state.withdrawn.includes(e.id)?'<p class="notice">This definition has been withdrawn. Your existing copies remain in your library.</p>':''}
     <div class="actions">${state.account.member&&!state.withdrawn.includes(e.id)?`<button class="primary" data-add="0" data-id="${e.id}">Add owned copy</button><button data-add="1" data-id="${e.id}">Add to wishlist</button><button data-correct="${e.id}">Propose correction</button><button data-related="${e.id}">Submit another format</button>`:!state.account.member?'<button data-action="signin">Sign in to add this book</button>':''}</div>
     ${copies.length?`<h3 class="form-section">Your copies</h3><div class="copy-list">${copies.map(c=>{
@@ -495,7 +503,6 @@ function showEdition(id,copyId,workId) {
       const labels=[formats[format],c.ownership===1?'Wishlist':readingStates[c.readingStatus],copyCondition(c,format)];
       return `<button data-edit-copy="${c.id}"><span>${labels.filter(Boolean).join(' · ')}</span><small>${escape(c.notes.slice(0,50))} Edit →</small></button>`;
     }).join('')}</div>`:''}
-    ${workId&&state.view==='catalog'?`<h3 class="form-section">Approved editions</h3><div class="copy-list">${state.editions.filter(x=>x.workId===workId&&x.id!==id).map(x=>`<button data-edition="${x.id}">${formats[x.metadata.format]} · ${escape(x.metadata.isbn||x.metadata.publisherIdentifier)}</button>`).join('')}</div>`:''}
     <h3 class="form-section">Definition details</h3>${metadataDetails(m,arcLabel(state.arcs,m))}${publicationSource(m)}
     <p class="muted">Approved revision ${e.version}.</p><div class="actions">${state.account.member&&!state.withdrawn.includes(e.id)?`<button data-link-editions="${e.id}">Link editions</button><button data-featured-cover="${e.id}">Choose featured cover</button>`:''}<button data-history="${e.id}">Revision history</button>${state.account.member?`<button data-report="${e.id}">Report a problem</button>`:''}${state.account.member?.isAdmin?`<button data-admin-definition="${e.id}">Admin details</button>`:''}</div>`);
   if(copyId)editCopy(copyId);
@@ -1178,7 +1185,7 @@ async function adminDefinition(id) {
   const data=await api('/api/admin/definitions/'+id);const d=data.definition;
   const administratorApprovals = new Set(data.audit.filter(entry=>entry.action==='proposal.admin-approved').map(entry=>entry.subjectId));
   const m=d.approvedMetadata?JSON.parse(d.approvedMetadata):null;
-  modal(d.title,`<p class="notice">${d.withdrawn?'Withdrawn':d.version?'Approved revision '+d.version:'Awaiting approval'}</p>${m?metadataDetails(m):'<p>This edition has no approved metadata yet.</p>'}
+  modal(d.title,`<p class="notice">${d.withdrawn?'Withdrawn':d.version?'Approved revision '+d.version:'Awaiting approval'}</p>${linkedEditionButton(d.id,data.linkedEditionCount,true)}${m?metadataDetails(m):'<p>This edition has no approved metadata yet.</p>'}
     ${d.version?`<div class="actions">${d.withdrawn?'':`<button class="primary" data-correct="${d.id}">Propose correction</button><button data-link-editions="${d.id}">Link editions</button><button data-featured-cover="${d.id}">Choose featured cover</button>`}<button id="availability" class="${d.withdrawn?'':'danger'}">${d.withdrawn?'Restore approved definition':'Withdraw definition'}</button></div><p class="muted">Withdrawal removes this definition from the shared catalog and prevents new collection additions. Existing owners keep their records.</p>`:''}
     <h3 class="form-section">Submissions</h3><div class="copy-list">${data.proposals.map(p=>`<button data-proposal="${p.id}">${proposalType(p) ? proposalType(p)+' · ' : ''}${p.state===0 ? 'Review pending revision' : administratorApprovals.has(p.id) ? approvalLabel('administrator') : states[p.state]} · Based on revision ${p.baseVersion} · ${new Date(p.submittedAt).toLocaleDateString()}</button>`).join('')}</div><h3>Audit history</h3>${data.audit.map(a=>`<div class="review-comment"><strong>${escape(a.action)}</strong>${noteParagraph(a.reason)}<small>${new Date(a.createdAt).toLocaleString()}</small></div>`).join('')}`);
   if($('#availability'))$('#availability').onclick=()=>decisionForm(d.withdrawn?'Restore definition':'Withdraw definition','Record the licensing or moderation reason. This does not edit the approved metadata.',async reason=>{await api('/api/admin/definitions/'+id+'/availability','POST',{withdrawn:!d.withdrawn,reason});await loadCatalog();await loadCollection();await adminDefinition(id);if(state.view==='admin')await renderAdmin();else render();});
@@ -1217,7 +1224,7 @@ async function renderAdmin() {
     const data=await api('/api/admin/definitions?q='+encodeURIComponent(query)+'&skip='+skip);
     if(!results.isConnected || query!==page.query || skip!==page.skip)return;
     results.innerHTML=`<div class="table-wrap"><table><thead><tr><th>Definition</th><th>ISBN</th><th>Status</th><th>Action</th></tr></thead>
-      <tbody>${data.items.map(d=>`<tr><td><button class="link" data-admin-definition="${d.id}">${escape(d.title)}</button></td><td>${escape(d.isbn13)}</td><td>${d.withdrawn?'Withdrawn':d.version?'Approved · v'+d.version:'Pending'}</td>
+      <tbody>${data.items.map(d=>`<tr><td><button class="link" data-admin-definition="${d.id}">${escape(d.title)}</button>${linkedEditionButton(d.id,d.linkedEditionCount,true)}</td><td>${escape(d.isbn13)}</td><td>${d.withdrawn?'Withdrawn':d.version?'Approved · v'+d.version:'Pending'}</td>
       <td>${pendingReviewAction(d)}${d.version && !d.withdrawn?`<button data-correct="${d.id}">Propose correction</button>`:''}</td></tr>`).join('')}</tbody></table></div>
       <div class="actions"><button id="admin-prev" ${skip===0?'disabled':''}>Previous</button><span>${data.total} definitions</span><button id="admin-next" ${skip+100>=data.total?'disabled':''}>Next</button></div>`;
     $('#admin-prev').onclick=e=>busy(e.target,()=>{page.skip=Math.max(0,skip-100);return definitions();});
@@ -1319,6 +1326,21 @@ async function start() {
       const path='/api/catalog/'+encodeURIComponent(button.dataset.featuredCover);
       const [source,options]=await Promise.all([api(path),api(path+'/cover-options')]);
       if(button.isConnected)chooseFeaturedCover(source,options,{modal,api,busy,submitted:showSubmittedProposal});
+    }
+    if(button.dataset.linkedEditions) {
+      const id = button.dataset.linkedEditions;
+      const dialog = button.closest('dialog');
+      const group = await api('/api/catalog/' + encodeURIComponent(id) + '/linked-editions');
+      if (!button.isConnected || (dialog && !dialog.open)) return;
+      const admin = button.hasAttribute('data-admin-group');
+      if (!admin) {
+        for (const item of group.editions) {
+          const cached = state.editions.find(e => e.id === item.id);
+          if (cached) Object.assign(cached, item);
+          else state.editions.push(item);
+        }
+      }
+      modal('Linked editions', group.editions.length > 1 ? linkedEditionList(group.editions, admin, button.closest('.catalog-linked-cover') ? null : id) : '<p>This edition currently has no linked editions.</p>');
     }
     if(button.dataset.linkEditions) {
       const source=await api('/api/catalog/'+encodeURIComponent(button.dataset.linkEditions));
