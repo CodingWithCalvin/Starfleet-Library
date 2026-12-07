@@ -13,8 +13,8 @@ struct DefinitionDraft {
     let row: JSON?
     var locked: Bool { existing != nil || proposal != nil }
 
-    var publisherCoverQuery: [String: String] {
-        var query = ["source": "publisher"]
+    var coverSearchQuery: [String: String] {
+        var query = [String: String]()
         let title = self["title"].trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty { query["title"] = title }
         let raw = self["officialSourceUrl"].trimmingCharacters(in: .whitespacesAndNewlines)

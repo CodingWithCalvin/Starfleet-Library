@@ -33,7 +33,7 @@ internal static partial class IsbnCoverLookup
             }
         }
         if (unavailable) throw new CatalogException("A cover provider could not complete the search. Try again or upload a cover.", 503);
-        throw new CatalogException(publisherOnly ? "No publisher cover was found for this ISBN. Try Find cover by ISBN or upload one."
+        throw new CatalogException(publisherOnly ? "No publisher cover was found for this ISBN. Try Find Covers to search other sources, or upload a cover."
             : "No cover was found for this ISBN. You can upload one.", 404);
     }
 

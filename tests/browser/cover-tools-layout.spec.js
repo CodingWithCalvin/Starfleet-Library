@@ -27,7 +27,7 @@ for (const device of [
       await page.route('**/api/collection', route => route.fulfill({json:{copies:[],editions:[],withdrawn:[]}}));
       await page.route('**/api/covers', route => route.fulfill({json:{id:'test-cover-upload'}}));
       await page.route('**/api/covers/test-cover-*', route => route.fulfill({contentType:'image/png',body:png}));
-      await page.route('**/api/covers/isbn/*/choices', route => route.fulfill({json:{covers,incomplete:false}}));
+      await page.route('**/api/covers/isbn/*/choices*', route => route.fulfill({json:{covers,incomplete:false}}));
       await page.goto('/?view=catalog');
       await expect(page.locator('html')).toHaveAttribute('data-theme',device.theme);
       await page.getByRole('button', {name:'Submit a book',exact:true}).click();
@@ -41,13 +41,16 @@ for (const device of [
       await chooser.setFiles({name:filename, mimeType:'image/png', buffer:png});
       await expect(artwork.locator('#cover-preview img')).toHaveAttribute('src','/api/covers/test-cover-upload');
       expect(await upload.evaluate(input => input.files[0].name)).toBe(filename);
-      const lookup = artwork.getByRole('button', {name:'Find cover by ISBN'});
+      const lookup = artwork.getByRole('button', {name:'Find Covers',exact:true});
+      await expect(artwork.locator('.cover-tools button')).toHaveCount(2);
       await lookup.click();
-      const choices = artwork.getByRole('region', {name:'ISBN cover choices'});
+      const choices = artwork.getByRole('region', {name:'Cover choices',exact:true});
       await expect(choices.getByText('3 covers found. Choose a cover to use.')).toBeFocused();
       const buttons = choices.getByRole('button', {name:/^Use cover /});
       await expect(buttons).toHaveCount(covers.length);
-      await expect(buttons.last()).toHaveAccessibleName(/Simon & Schuster, 602 × 902 px/);
+      await expect(artwork.locator('#cover-preview img')).toHaveAttribute('src','/api/covers/test-cover-upload');
+      const publisherChoice = choices.getByRole('button', {name:/Simon & Schuster/});
+      await expect(publisherChoice).toHaveAccessibleName(/Simon & Schuster, 602 × 902 px/);
       await expect.poll(() => buttons.locator('img').evaluateAll(images => images.every(image => image.naturalWidth > 0))).toBe(true);
 
       const geometry = await artwork.evaluate(panel => {
@@ -77,7 +80,7 @@ for (const device of [
       expect(geometry.fileWidth).toBeLessThan(430);
       expect(geometry.buttonsWide).toBeLessThan(200);
       expect(geometry.height).toBeGreaterThanOrEqual(device.touch ? 40 : 32);
-      expect(geometry.actionRows).toBe(device.touch ? 2 : 1);
+      expect(geometry.actionRows).toBe(1);
       expect(geometry.columns).toBe(device.touch ? 2 : 3);
       expect(geometry.buttonColor).toBe(geometry.fileColor);
       expect(geometry.buttonBackground).not.toBe(geometry.fileBackground);
@@ -97,7 +100,7 @@ for (const device of [
         expect(widths.overflow, 'The definition dialog should scroll vertically only').toBeLessThanOrEqual(1);
       }
 
-      await buttons.last().click();
+      await publisherChoice.click();
       await expect(choices).toBeHidden();
       await expect(lookup).toBeFocused();
       await expect(artwork.locator('#cover-preview img')).toHaveAttribute('src','/api/covers/test-cover-2');

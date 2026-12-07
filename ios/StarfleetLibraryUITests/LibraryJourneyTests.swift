@@ -133,7 +133,7 @@ final class LibraryJourneyTests: XCTestCase {
         if app.navigationBars["Wishlist"].exists {
             app.navigationBars["Wishlist"].buttons.element(boundBy: 0).tap()
         }
-        let submitBook = app.buttons["Submit a book"]
+        let submitBook = app.buttons["Submit A Book"]
         for _ in 0..<5 where !submitBook.isHittable { app.swipeUp() }
         submitBook.tap()
         let isbn = app.textFields["definition-isbn"]
@@ -156,8 +156,19 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertTrue(title.isHittable)
         title.tap()
         title.typeText("A Time to Heal")
-        let publisherCover = app.buttons["Find publisher cover"]
-        for _ in 0..<12 where !publisherCover.isHittable { app.swipeUp() }
+        let findCovers = app.buttons["Find Covers"]
+        for _ in 0..<12 where !findCovers.isHittable { app.swipeUp() }
+        XCTAssertTrue(findCovers.isHittable)
+        findCovers.tap()
+        let chooser = app.navigationBars["Choose A Cover"]
+        XCTAssertTrue(chooser.waitForExistence(timeout: 30))
+        chooser.buttons["Cancel"].tap()
+        XCTAssertTrue(findCovers.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Remove cover"].exists)
+        findCovers.tap()
+        XCTAssertTrue(chooser.waitForExistence(timeout: 30))
+        let publisherCover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "cover-choice-", "Simon & Schuster")).firstMatch
+        for _ in 0..<3 where !publisherCover.isHittable { app.swipeUp() }
         XCTAssertTrue(publisherCover.isHittable)
         publisherCover.tap()
         XCTAssertTrue(app.buttons["Remove cover"].waitForExistence(timeout: 15))

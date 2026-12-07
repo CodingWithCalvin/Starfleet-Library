@@ -10,45 +10,61 @@ internal static partial class IsbnCoverLookup
     internal sealed record Choice(UploadedImage Image, string Source);
     internal sealed record Choices(List<Choice> Covers, bool Incomplete);
 
-    internal static async Task<Choices> FindChoicesAsync(HttpClient client, string isbn, CancellationToken ct)
+    internal static async Task<Choices> FindChoicesAsync(HttpClient client, string isbn, string? title, string? publisherPage, CancellationToken ct)
     {
-        var covers = new List<Choice>();
-        var incomplete = false;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(18));
 
-        async Task<T?> Attempt<T>(Func<CancellationToken, Task<T?>> read) where T : class
+        async Task<(T? Value, bool Incomplete)> Attempt<T>(Func<CancellationToken, Task<T?>> read, int seconds = 5) where T : class
         {
-            ct.ThrowIfCancellationRequested();
-            using var provider = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
-            provider.CancelAfter(TimeSpan.FromSeconds(5));
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
             try
             {
-                provider.Token.ThrowIfCancellationRequested();
-                return await read(provider.Token);
+                deadline.Token.ThrowIfCancellationRequested();
+                return (await read(deadline.Token), false);
             }
             catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or TimeoutException or JsonException or CatalogException)
             {
                 ct.ThrowIfCancellationRequested();
-                incomplete = true;
-                return null;
+                return (null, true);
             }
         }
 
-        async Task AddImage(Uri url, string attribution)
+        async Task<(UploadedImage? Value, bool Incomplete)> PenguinRandomHouse()
         {
-            var image = await Attempt(token => FetchAsync(client, url, token));
-            if (image != null && !covers.Any(c => c.Image.Jpeg.AsSpan().SequenceEqual(image.Jpeg)))
+            var large = await Attempt(token => FetchAsync(client, new Uri($"https://images.penguinrandomhouse.com/cover/m/{isbn}?alt=none"),
+                token, CoverStorage.PublisherMaximumEdge));
+            if (large.Value != null) return large;
+            var standard = await Attempt(token => FetchAsync(client, new Uri($"https://images.penguinrandomhouse.com/cover/{isbn}?alt=none"), token));
+            return (standard.Value, large.Incomplete || standard.Incomplete);
+        }
+
+        // Start independent requests together, then merge in publisher-first order even when a library request finishes first.
+        var simon = Attempt(token => SimonSchusterCoverLookup.FindAsync(client, isbn, title, publisherPage, token), seconds: 10);
+        var penguin = PenguinRandomHouse();
+        var library = Attempt(token => FetchAsync(client, new Uri($"https://covers.openlibrary.org/b/isbn/{isbn}-L.jpg?default=false"), token));
+        var editionIds = Attempt<long[]>(token => EditionCoverIdsAsync(client, isbn, token));
+        await Task.WhenAll(simon, penguin, library, editionIds);
+
+        var covers = new List<Choice>();
+        var ids = await editionIds;
+        var incomplete = ids.Incomplete;
+        void Add((UploadedImage? Value, bool Incomplete) result, string attribution)
+        {
+            incomplete |= result.Incomplete;
+            if (result.Value is { } image && !covers.Any(c => c.Image.Jpeg.AsSpan().SequenceEqual(image.Jpeg)))
                 covers.Add(new(image, attribution));
         }
 
-        await AddImage(new Uri($"https://covers.openlibrary.org/b/isbn/{isbn}-L.jpg?default=false"), "Open Library");
-        await AddImage(new Uri($"https://images.penguinrandomhouse.com/cover/{isbn}?alt=none"), "Penguin Random House");
-        var ids = await Attempt<long[]>(token => EditionCoverIdsAsync(client, isbn, token));
-        foreach (var id in ids ?? [])
+        Add(await simon, "Simon & Schuster");
+        Add(await penguin, "Penguin Random House");
+        Add(await library, "Open Library");
+        foreach (var id in ids.Value ?? [])
         {
-            if (covers.Count == 6) break;
-            await AddImage(new Uri($"https://covers.openlibrary.org/b/id/{id}-L.jpg?default=false"), "Open Library");
+            if (covers.Count >= 6) break;
+            var url = new Uri($"https://covers.openlibrary.org/b/id/{id}-L.jpg?default=false");
+            Add(await Attempt(token => FetchAsync(client, url, token)), "Open Library");
         }
         ct.ThrowIfCancellationRequested();
         if (covers.Count != 0) return new(covers, incomplete);

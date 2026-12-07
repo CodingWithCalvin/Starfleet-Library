@@ -803,9 +803,9 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       <div id="cover-preview"></div>
       <label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-file-hint"></label>
       <small id="cover-file-hint">JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small>
-      <div class="cover-tools"><button type="button" id="isbn-cover">Find cover by ISBN</button><button type="button" id="publisher-cover">Find publisher cover</button><button type="button" id="remove-cover">Remove cover</button></div>
+      <div class="cover-tools"><button type="button" id="find-covers">Find Covers</button><button type="button" id="remove-cover">Remove cover</button></div>
       <p id="cover-status" class="muted" role="status" hidden></p>
-      <section id="isbn-cover-choices" aria-label="ISBN cover choices" hidden>
+      <section id="cover-choices" aria-label="Cover choices" hidden>
         <p class="choice-summary" tabindex="-1"></p><div class="isbn-cover-grid"></div>
         <button type="button" class="dismiss-covers">Dismiss choices</button>
       </section>
@@ -866,10 +866,9 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   authorField.addEventListener('blur', formatAuthors);
   const coverPreview = form.querySelector('#cover-preview');
   const coverFile = form.elements.coverAssetId;
-  const coverLookup = form.querySelector('#isbn-cover');
-  const publisherCover = form.querySelector('#publisher-cover');
+  const coverLookup = form.querySelector('#find-covers');
   const coverStatus = form.querySelector('#cover-status');
-  const coverChoices = form.querySelector('#isbn-cover-choices');
+  const coverChoices = form.querySelector('#cover-choices');
   const choiceGrid = coverChoices.querySelector('.isbn-cover-grid');
   const isbn = form.elements.isbn;
   const dialog = form.closest('dialog');
@@ -892,7 +891,6 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     }
     clearFormError(coverFile);
     clearFormError(coverLookup);
-    clearFormError(publisherCover);
   }
   function clearChoices() {
     coverChoices.hidden = true;
@@ -903,7 +901,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     coverLookup.focus();
   }
   coverChoices.querySelector('.dismiss-covers').onclick = dismissChoices;
-  function showChoices(result, searchedIsbn) {
+  function showChoices(result, matchesSearch) {
     const summary = coverChoices.querySelector('.choice-summary');
     const count = result.covers.length;
     summary.textContent = (count === 1 ? '1 cover found.' : `${count} covers found.`) +
@@ -916,7 +914,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       choice.innerHTML = cover({coverAssetId:asset.id, title:form.elements.title.value}, 'candidate-image') +
         `<strong>${escape(asset.source)}</strong><small>${escape(dimensions)}</small>`;
       choice.onclick = () => {
-        if (isbn.value.trim() === searchedIsbn) {
+        if (matchesSearch()) {
           coverFile.value = '';
           setCover(asset);
         }
@@ -931,13 +929,14 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     coverRequest?.abort();
     clearChoices();
     clearFormError(coverLookup);
-    clearFormError(publisherCover);
     const request = new AbortController();
     coverRequest = request;
     const {signal} = request;
     const cancel = () => request.abort();
     dialog.addEventListener('close', cancel, {once:true, signal});
-    if (control !== coverFile) isbn.addEventListener('input', cancel, {once:true, signal});
+    if (control === coverLookup) {
+      for (const field of searchFields) field.addEventListener('input', cancel, {once:true, signal});
+    }
     const current = () => !signal.aborted && form.isConnected && dialog.open && stillSelected();
     coverStatus.hidden = false;
     coverStatus.textContent = status;
@@ -960,38 +959,31 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     const file = coverFile.files[0];
     if (file) loadCover(coverFile, '/api/covers', file, 'Uploading cover…', () => file === coverFile.files[0]);
   };
-  isbn.addEventListener('input', () => { clearChoices(); clearFormError(coverLookup); clearFormError(publisherCover); });
-  function findCover(control) {
-    const value = isbn.value.trim();
+  const searchFields = [isbn, form.elements.title, form.elements.officialSourceUrl];
+  for (const field of searchFields) {
+    field.addEventListener('input', () => { clearChoices(); clearFormError(coverLookup); });
+  }
+  coverLookup.onclick = () => {
+    const [value, title, source] = searchFields.map(field => field.value.trim());
     if (!value) {
-      showFormError(isbn, 'Enter an ISBN to find a cover.', {invalid:true});
+      showFormError(isbn, 'Enter an ISBN to find covers.', {invalid:true});
       return;
     }
-    const publisherOnly = control === publisherCover;
     const query = new URLSearchParams();
-    if (publisherOnly) {
-      query.set('source', 'publisher');
-      const title = form.elements.title.value.trim();
-      if (title) query.set('title', title);
-      const source = form.elements.officialSourceUrl.value.trim();
-      if (URL.canParse(source)) {
-        const page = new URL(source);
-        if (page.protocol === 'https:' && !page.username && !page.password && !page.port &&
-            ['www.simonandschuster.com', 'simonandschuster.com'].includes(page.hostname) &&
-            /^\/books\/(?:[^/]+\/)*[0-9]{13}\/?$/.test(page.pathname)) {
-          query.set('page', page.origin + page.pathname);
-        }
+    if (title) query.set('title', title);
+    if (URL.canParse(source)) {
+      const page = new URL(source);
+      if (page.protocol === 'https:' && !page.username && !page.password && !page.port &&
+          ['www.simonandschuster.com', 'simonandschuster.com'].includes(page.hostname) &&
+          /^\/books\/(?:[^/]+\/)*[0-9]{13}\/?$/.test(page.pathname)) {
+        query.set('page', page.origin + page.pathname);
       }
     }
-    const path = '/api/covers/isbn/' + encodeURIComponent(value) + (publisherOnly ? '?' + query : '/choices');
-    loadCover(control, path, undefined, publisherOnly ? 'Finding publisher cover…' : 'Finding covers…',
-      () => isbn.value.trim() === value, result => {
-        if (publisherOnly) { coverFile.value = ''; setCover(result); }
-        else showChoices(result, value);
-      });
-  }
-  coverLookup.onclick = () => findCover(coverLookup);
-  publisherCover.onclick = () => findCover(publisherCover);
+    const path = '/api/covers/isbn/' + encodeURIComponent(value) + '/choices' + (query.size ? '?' + query : '');
+    const matchesSearch = () => isbn.value.trim() === value && form.elements.title.value.trim() === title &&
+      form.elements.officialSourceUrl.value.trim() === source;
+    loadCover(coverLookup, path, undefined, 'Finding covers…', matchesSearch, result => showChoices(result, matchesSearch));
+  };
   $('#remove-cover').onclick = () => { coverRequest?.abort(); clearChoices(); coverFile.value = ''; setCover(null); };
   form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{
     if (!await publishers.validate()) return;

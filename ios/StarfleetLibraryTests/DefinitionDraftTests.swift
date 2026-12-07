@@ -87,18 +87,18 @@ final class DefinitionDraftTests: XCTestCase {
         XCTAssertEqual(revision.submission["metadata"]["publisher"], .string("DK"))
     }
 
-    func testPublisherCoverQueryOnlySharesTheOfficialBookPath() {
+    func testCoverSearchQueryOnlySharesTheTitleAndOfficialBookPath() {
         var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
-        XCTAssertEqual(draft.publisherCoverQuery, ["source": "publisher"])
+        XCTAssertEqual(draft.coverSearchQuery, [:])
         draft.edit("title", "  A Time to Heal ")
         let path = "/books/A-Time-to-Heal/David-Mack/9780743499927"
         let product = "https://www.simonandschuster.com" + path
         draft.edit("officialSourceUrl", product + "?campaign=abc#reviews")
-        XCTAssertEqual(draft.publisherCoverQuery, ["source": "publisher", "title": "A Time to Heal", "page": product])
+        XCTAssertEqual(draft.coverSearchQuery, ["title": "A Time to Heal", "page": product])
         for unrelated in ["https://example.org" + path, "https://www.simonandschuster.com/account",
                           "http://www.simonandschuster.com" + path, "https://reading@www.simonandschuster.com" + path] {
             draft.edit("officialSourceUrl", unrelated)
-            XCTAssertNil(draft.publisherCoverQuery["page"])
+            XCTAssertNil(draft.coverSearchQuery["page"])
         }
     }
 

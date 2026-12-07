@@ -142,12 +142,13 @@ public sealed class CoverStorage
             var asset = await storage.SaveAsync(image, AccountAuthentication.UserId(context.User), db, context.RequestAborted);
             return Results.Ok(new { asset.Id, asset.Width, asset.Height, asset.Bytes, source = provider });
         }).RequireAuthorization().RequireRateLimiting("write");
-        app.MapPost("/api/covers/isbn/{isbn}/choices", async (string isbn, HttpContext context, IHttpClientFactory clients,
+        app.MapPost("/api/covers/isbn/{isbn}/choices", async (string isbn, string? title, string? page, HttpContext context, IHttpClientFactory clients,
             CoverStorage storage, LibraryDatabase db, CancellationToken ct) =>
         {
             var canonical = IsbnUtility.Canonical(isbn) ?? throw new CatalogException("Enter a valid ISBN first.", field: "isbn");
+            if (title?.Length > 500) throw new CatalogException("Use a title of 500 characters or fewer.", field: "title");
             using var client = clients.CreateClient("coverLookup");
-            var result = await IsbnCoverLookup.FindChoicesAsync(client, canonical, ct);
+            var result = await IsbnCoverLookup.FindChoicesAsync(client, canonical, title, page, ct);
             var covers = new List<CoverChoice>();
             foreach (var choice in result.Covers)
             {

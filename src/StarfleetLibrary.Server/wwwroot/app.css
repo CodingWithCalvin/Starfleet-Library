@@ -265,7 +265,7 @@ input[type=file]:hover::file-selector-button, input[type=file]:focus-visible::fi
 .cover-tools button, .dismiss-covers { width:auto; min-height:32px; padding:4px 10px; font-size:.83rem; }
 .cover-tools .form-error { flex-basis:100%; }
 #remove-cover { color:var(--danger); }
-#cover-status, #isbn-cover-choices { margin:12px 0 0; }
+#cover-status, #cover-choices { margin:12px 0 0; }
 .choice-summary { margin-bottom:8px; font-size:.9rem; }
 .isbn-cover-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,120px),1fr)); gap:8px; }
 .isbn-cover-grid button { display:grid; align-content:start; justify-content:stretch; gap:2px; max-width:160px; padding:8px; text-align:left; }

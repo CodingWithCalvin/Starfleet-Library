@@ -460,7 +460,7 @@ test('ISBN lookup leaves a publisher title editable alongside the catalog naming
   await expect(dialog.getByLabel('ISBN', {exact:true})).toHaveValue(isbn);
 });
 
-test('ISBN cover choices preserve artwork until selection and discard stale results', async ({page, context, baseURL}) => {
+test('Find Covers keeps the current artwork through searches, incomplete results and dismissed choices', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
@@ -470,9 +470,12 @@ test('ISBN cover choices preserve artwork until selection and discard stale resu
   const dialog = page.getByRole('dialog');
   const isbn = dialog.getByLabel('ISBN', {exact:true});
   const artwork = dialog.getByRole('group', {name:'Cover artwork'});
-  const lookup = artwork.getByRole('button', {name:'Find cover by ISBN'});
+  const lookup = artwork.getByRole('button', {name:'Find Covers', exact:true});
+  await expect(artwork.locator('.cover-tools button')).toHaveCount(2);
+  await lookup.click();
+  await expect(isbn).toHaveAccessibleDescription(/Enter an ISBN/);
   let captureRequest;
-  await page.route('**/api/covers/isbn/*/choices', route => captureRequest(route));
+  await page.route('**/api/covers/isbn/*/choices*', route => captureRequest(route));
   const search = async () => {
     const request = new Promise(resolve => { captureRequest = resolve; });
     await lookup.click();
@@ -490,7 +493,7 @@ test('ISBN cover choices preserve artwork until selection and discard stale resu
   const retry = await search();
   const candidate = {id:assetId, source:'Open Library', width:300, height:480};
   const preview = artwork.locator('#cover-preview img');
-  const choices = artwork.getByRole('region', {name:'ISBN cover choices'});
+  const choices = artwork.getByRole('region', {name:'Cover choices', exact:true});
   await retry.fulfill({json:{covers:[candidate], incomplete:false}});
   await expect(choices.getByText('1 cover found. Choose a cover to use.')).toBeVisible();
   await expect(preview).toHaveCount(0);
@@ -505,11 +508,12 @@ test('ISBN cover choices preserve artwork until selection and discard stale resu
   await (await search()).fulfill({json:multiple});
   await expect(choices.getByText(/2 covers found.*Some sources could not be reached/)).toBeVisible();
   await expect(choices.getByRole('img')).toHaveCount(2);
+  await expect(preview).toHaveAttribute('src', coverUrl);
   await choices.getByRole('button', {name:'Dismiss choices'}).click();
   await expect(preview).toHaveAttribute('src', coverUrl);
   await expect(lookup).toBeFocused();
   await (await search()).fulfill({json:multiple});
-  await choices.getByRole('button', {name:'Use cover 2 from Penguin Random House, 600 × 960 px'}).click();
+  await choices.getByRole('button', {name:/Penguin Random House, 600 × 960 px/}).click();
   const alternateUrl = '/api/covers/' + alternate.id;
   await expect(preview).toHaveAttribute('src', alternateUrl);
   await (await search()).fulfill({status:404, json:{error:'No cover was found for this ISBN.'}});
@@ -524,6 +528,17 @@ test('ISBN cover choices preserve artwork until selection and discard stale resu
   await expect(artwork.getByRole('alert')).toHaveCount(0);
   await expect(preview).toHaveAttribute('src', alternateUrl);
 
+  const retitled = await search();
+  await dialog.getByLabel('Title', {exact:true}).fill('Updated publisher search title');
+  await retitled.fulfill({json:multiple});
+  await expect(lookup).toBeEnabled();
+  await expect(choices).toBeHidden();
+  await (await search()).fulfill({json:multiple});
+  await expect(choices).toBeVisible();
+  await dialog.getByLabel('Publisher or license-holder page').fill('https://example.org/source');
+  await expect(choices).toBeHidden();
+  await expect(preview).toHaveAttribute('src', alternateUrl);
+
   const closed = await search();
   await dialog.getByRole('button', {name:'Close and return to the list'}).click();
   await page.getByRole('button', {name:'Submit a book', exact:true}).click();
@@ -533,7 +548,7 @@ test('ISBN cover choices preserve artwork until selection and discard stale resu
   await expect(artwork.getByRole('status')).toBeHidden();
 });
 
-test('publisher cover lookup previews the official image, its source and pixel dimensions', async ({page, context, baseURL}) => {
+test('Find Covers includes the official publisher image with its source and dimensions', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
@@ -549,16 +564,21 @@ test('publisher cover lookup previews the official image, its source and pixel d
   const artwork = dialog.getByRole('group', {name:'Cover artwork'});
   const search = () => Promise.all([
     page.waitForRequest(req => req.method() === 'POST' && req.url().includes('/api/covers/isbn/')),
-    artwork.getByRole('button', {name:'Find publisher cover'}).click()
+    artwork.getByRole('button', {name:'Find Covers', exact:true}).click()
   ]);
   const [request] = await search();
   const url = new URL(request.url());
-  expect(url.pathname).toBe('/api/covers/isbn/' + isbn);
-  expect(url.searchParams.get('source')).toBe('publisher');
+  expect(url.pathname).toBe('/api/covers/isbn/' + isbn + '/choices');
+  expect(url.searchParams.has('source')).toBe(false);
   expect(url.searchParams.get('title')).toBe(title);
   expect(url.searchParams.get('page')).toBe(product);
+  const choices = artwork.getByRole('region', {name:'Cover choices',exact:true});
+  const publisher = choices.getByRole('button', {name:/Simon & Schuster, 600 × 900 px/});
+  await expect(publisher).toBeVisible();
+  const preview = artwork.locator('#cover-preview').getByRole('img', {name:'Cover of ' + title});
+  await expect(preview).toHaveCount(0);
+  await publisher.click();
   await expect(artwork.getByText('Simon & Schuster · 600 × 900 px', {exact:true})).toBeVisible();
-  const preview = artwork.getByRole('img', {name:'Cover of ' + title});
   await expect.poll(() => preview.evaluate(image => [image.naturalWidth, image.naturalHeight])).toEqual([600, 900]);
   await artwork.getByRole('button', {name:'Remove cover'}).click();
   await expect(preview).toHaveCount(0);

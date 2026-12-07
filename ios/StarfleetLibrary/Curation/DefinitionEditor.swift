@@ -83,15 +83,14 @@ struct DefinitionEditor: View {
             PublisherSelectionSheet(value: binding("publisher"), directory: draft.publishers,
                                     loadError: publisherLoadError, retry: loadPublishers)
         }
-        .onChange(of: draft["isbn"]) { _, _ in endCoverLookup() }
-        .onChange(of: draft["coverAssetId"]) { _, _ in endCoverLookup() }
+        .onChange(of: coverSearchContext) { _, _ in endCoverLookup() }
         .onDisappear {
             if coverSearch != nil { endCoverLookup() }
         }
         .sheet(item: $coverChoices) { choices in
             ISBNCoverChooser(choices: choices, title: draft["title"]) { id in
                 if coverChoices?.id == choices.id,
-                   let asset = choices.choice(id, forISBN: draft["isbn"], currentCoverID: draft["coverAssetId"]) {
+                   let asset = choices.choice(id, for: coverSearchContext) {
                     selectCover(asset)
                 }
             }
@@ -316,10 +315,8 @@ struct DefinitionEditor: View {
     }
 
     @ViewBuilder private var coverActions: some View {
-        Button("ISBN covers") { findCover(publisherOnly: false) }
-            .accessibilityLabel("Find cover by ISBN")
-        Button("Publisher cover") { findCover(publisherOnly: true) }
-            .accessibilityLabel("Find publisher cover")
+        Button("Find Covers") { findCovers() }
+            .disabled(coverSearch != nil)
         if !draft["coverAssetId"].isEmpty {
             Button("Remove", role: .destructive) {
                 endCoverLookup()
@@ -413,37 +410,36 @@ struct DefinitionEditor: View {
         return normalized
     }
 
-    private func findCover(publisherOnly: Bool) {
-        guard !busy else { return }
-        endCoverLookup()
-        let isbn = draft["isbn"]
-        let currentCoverID = draft["coverAssetId"]
-        guard !isbn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { setError("isbn", "Enter an ISBN to find a cover."); return }
-        guard let path = isbnPath(isbn) else { setError("isbn", "Enter a valid ISBN."); return }
-        let query = publisherOnly ? draft.publisherCoverQuery : [:]
+    private var coverSearchContext: CoverSearchContext {
+        CoverSearchContext(isbn: draft["isbn"], query: draft.coverSearchQuery, currentCoverID: draft["coverAssetId"])
+    }
+
+    private func findCovers() {
+        guard !busy && coverSearch == nil else { return }
+        let context = coverSearchContext
+        guard !context.isbn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            setError("isbn", "Enter an ISBN to find covers.")
+            return
+        }
+        guard let path = isbnPath(context.isbn) else { setError("isbn", "Enter a valid ISBN."); return }
         errorText = ""
-        coverActivity = publisherOnly ? "Finding publisher cover…" : "Finding covers…"
+        coverActivity = "Finding covers…"
         coverSearch = Task {
             defer { if !Task.isCancelled { coverActivity = ""; coverSearch = nil } }
             do {
-                let endpoint = "/api/covers/isbn/" + path + (publisherOnly ? "" : "/choices")
-                let response = try await session.post(endpoint, query: query)
-                guard !Task.isCancelled, isbn == draft["isbn"], currentCoverID == draft["coverAssetId"] else { return }
-                if publisherOnly {
-                    selectCover(response)
+                let response = try await session.post("/api/covers/isbn/" + path + "/choices", query: context.query)
+                guard !Task.isCancelled, context == coverSearchContext else { return }
+                let choices = try ISBNCoverChoices(response: response, context: context)
+                if choices.covers.isEmpty {
+                    setError("coverAssetId", choices.incomplete
+                        ? "No covers were returned. Some sources could not be reached. Try again."
+                        : "No covers found for this ISBN.")
                 } else {
-                    let choices = try ISBNCoverChoices(response: response, isbn: isbn, currentCoverID: currentCoverID)
-                    if choices.covers.isEmpty {
-                        setError("coverAssetId", choices.incomplete
-                            ? "No covers were returned. Some sources could not be reached. Try again."
-                            : "No covers found for this ISBN.")
-                    } else {
-                        coverChoices = choices
-                    }
+                    coverChoices = choices
                 }
             } catch {
-                if !Task.isCancelled, isbn == draft["isbn"], currentCoverID == draft["coverAssetId"] {
-                    setError("coverAssetId", error.localizedDescription)
+                if !Task.isCancelled, context == coverSearchContext {
+                    setError((error as? APIError)?.field ?? "coverAssetId", error.localizedDescription)
                 }
             }
         }
@@ -547,6 +543,7 @@ struct DefinitionEditor: View {
     private func submit() async {
         draft.finishAuthorEntry()
         if let (key, problem) = draft.issue { setError(key, problem); return }
+        endCoverLookup()
         await run("submit") {
             let path = draft.row.map { "/api/spreadsheet-imports/validation/" + $0["id"].text + "/submit" } ?? "/api/proposals"
             _ = try await session.post(path, draft.submission)

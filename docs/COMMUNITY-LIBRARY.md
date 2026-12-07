@@ -41,7 +41,7 @@ List authors in credit order with a comma and a space between names. You can pas
 
 Enter the ISBN printed on your edition. The lookup starts with Open Library. If it misses, the site checks Google Books when configured, the Penguin Random House distributor catalog, and the K10plus library catalog. You can search an ISBN from any publisher. The form names the source of a match and leaves the format for you to choose when the source cannot confirm it. If every source misses, you can still enter the book by hand and submit it for review.
 
-Under **Cover artwork**, choose **Find publisher cover** to look for Simon & Schuster’s high-resolution front cover or artwork from Penguin Random House for that ISBN. Enter the book’s title to help locate the file. If the title on Simon & Schuster’s site is different, the edition’s optional publisher link can help identify the image. Check the preview, source, and dimensions before submitting. **Find cover by ISBN** also checks Open Library.
+Under **Cover artwork**, choose **Find Covers** to search Simon & Schuster, Penguin Random House, and Open Library for the edition’s ISBN. The book’s title and an optional Simon & Schuster product link can help locate the high-resolution publisher artwork. Compare each image’s source and dimensions, then select the cover you want to submit for review. Dismissing the choices keeps the current cover.
 
 Scanning checks for approved editions first. If an ISBN already has a catalog entry, you can open it. For a comic with a retail UPC, include the small issue barcode in the frame. The scanner puts both codes in **Publisher / issue identifier** when it reads them. Compare any matches with the issue and variant you have in hand.
 
