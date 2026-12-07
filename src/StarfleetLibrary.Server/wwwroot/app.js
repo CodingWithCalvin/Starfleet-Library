@@ -404,11 +404,11 @@ function renderGuide() {
   $('#page-description').textContent = `Your wishlist plus gaps in ${run} and ${arc?.name ?? 'story arcs you’ve started'}. ${scope}`;
   $('#result-count').textContent = `${rows.length} ${rows.length === 1 ? 'title' : 'titles'} to look for`;
   const items = rows.map(item => `<article class="guide-item"><span class="tick" aria-hidden="true"></span>
-    <div><h3>${escape(item.title)}</h3><p class="guide-identifiers">${escape(item.formats.join(', '))}${item.isbn ? ` · ${item.isbnIsReference ? 'Reference ISBN' : 'ISBN'} ${escape(item.isbn)}` : ''}</p>
+    <div><h3>${escape(item.title)}</h3><p class="guide-identifiers"><span>${escape(item.formats.join(', '))}</span>${item.isbn ? ` <span>${item.isbnIsReference ? 'Reference ISBN' : 'ISBN'} ${escape(item.isbn)}</span>` : ''}</p>
       <ul class="guide-reasons" aria-label="Why this title is listed">${item.reasons.map(reason=>`<li>${escape(reason)}</li>`).join('')}</ul>
       ${item.ownedFormats.length ? `<p>Already owned as ${escape(item.ownedFormats.join(', '))}</p>` : ''}
     </div></article>`).join('');
-  $('#content').innerHTML = (items || '<p class="empty">No titles match this selection.</p>') +
+  $('#content').innerHTML = (items ? `<div class="guide-grid">${items}</div>` : '<p class="empty">No titles match this selection.</p>') +
     report.warnings.map(warning=>`<p class="muted">${escape(warning)}</p>`).join('');
 }
 

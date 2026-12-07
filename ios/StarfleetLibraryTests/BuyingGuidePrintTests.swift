@@ -1,0 +1,81 @@
+import XCTest
+import PDFKit
+import UIKit
+@testable import StarfleetLibrary
+
+@MainActor
+final class BuyingGuidePrintTests: XCTestCase {
+    private final class TestRenderer: BuyingGuidePrintRenderer {
+        override var paperRect: CGRect { CGRect(x: 0, y: 0, width: 612, height: 792) }
+        // One hardware margin exceeds half an inch.
+        override var printableRect: CGRect { CGRect(x: 52, y: 12, width: 532, height: 767) }
+    }
+
+    private func document(_ items: [GuideItem]) throws -> PDFDocument {
+        let renderer = TestRenderer(items: items)
+        let data = UIGraphicsPDFRenderer(bounds: renderer.paperRect).pdfData { pdf in
+            for page in 0..<renderer.numberOfPages {
+                pdf.beginPage()
+                renderer.drawPage(at: page, in: renderer.paperRect)
+            }
+        }
+        return try XCTUnwrap(PDFDocument(data: data))
+    }
+
+    private func position(_ token: String, in document: PDFDocument) throws -> (page: Int, bounds: CGRect) {
+        let matches = document.findString(token, withOptions: [])
+        XCTAssertEqual(matches.count, 1, token)
+        let match = try XCTUnwrap(matches.first)
+        let page = try XCTUnwrap(match.pages.first)
+        return (document.index(for: page), match.bounds(for: page))
+    }
+
+    func testAirPrintPagesHaveThreeEntriesPerRowAndKeepFilteredOrderAndDetails() throws {
+        let items = (0..<53).map { n in
+            var item = GuideItem(id: String(n), title: String(format: "BOOK%03d", n))
+            item.isbn = "9780671527037"
+            item.targetFormats = ["Paperback"]
+            item.held = ["E-book"]
+            item.reasons = ["Missing TNG #43"]
+            return item
+        }
+        let pdf = try document(items)
+        XCTAssertGreaterThan(pdf.pageCount, 1)
+        let positions = try items.map { try position($0.title, in: pdf) }
+        for i in positions.indices {
+            let current = positions[i]
+            XCTAssertGreaterThanOrEqual(current.bounds.minX, 52)
+            XCTAssertLessThanOrEqual(current.bounds.maxX, 577)
+            XCTAssertGreaterThanOrEqual(current.bounds.minY, 35)
+            if i % 3 != 0 {
+                let previous = positions[i - 1]
+                XCTAssertEqual(previous.page, current.page)
+                XCTAssertEqual(previous.bounds.midY, current.bounds.midY, accuracy: 1)
+                XCTAssertGreaterThan(current.bounds.minX, previous.bounds.maxX)
+            } else if i > 0 {
+                let previous = positions[i - 3]
+                XCTAssertEqual(previous.bounds.minX, current.bounds.minX, accuracy: 1)
+                if previous.page == current.page { XCTAssertGreaterThan(previous.bounds.midY, current.bounds.midY) }
+                else { XCTAssertEqual(current.page, previous.page + 1) }
+            }
+        }
+        for text in ["Look for: Paperback", "Already owned as E-book", "Missing TNG #43", "9780671527037"] {
+            XCTAssertEqual(pdf.findString(text, withOptions: []).count, items.count, text)
+        }
+    }
+
+    func testOversizeEntryWrapsIntactAndEmptyGuideCanPrint() throws {
+        var item = GuideItem(id: "long", title: "LONGTITLE " + String(repeating: "multipart adventure ", count: 23))
+        item.reasons = (0..<90).map { "Missing story arc volume \($0)" }
+        item.held = ["LASTDETAIL"]
+        let pdf = try document([item])
+        let title = try position("LONGTITLE", in: pdf)
+        let end = try position("LASTDETAIL", in: pdf)
+        XCTAssertEqual(pdf.pageCount, 1)
+        XCTAssertEqual(title.page, end.page)
+        XCTAssertGreaterThanOrEqual(end.bounds.minY, 35)
+        let empty = try document([])
+        XCTAssertEqual(empty.pageCount, 1)
+        XCTAssertTrue(empty.page(at: 0)?.string?.contains("No titles match this selection.") == true)
+    }
+}

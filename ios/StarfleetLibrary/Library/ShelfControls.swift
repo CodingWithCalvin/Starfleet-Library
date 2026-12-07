@@ -45,18 +45,26 @@ struct ShelfFilterFields: View {
 @MainActor
 enum ShelfPrint {
     static func present(title: String, text: String) {
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
-              let window = scene.keyWindow else { return }
         let formatter = UISimpleTextPrintFormatter(text: title + "\n\n" + text)
         formatter.color = .black
         formatter.font = .systemFont(ofSize: 11)
         formatter.perPageContentInsets = UIEdgeInsets(top: 36, left: 36, bottom: 36, right: 36)
+        present(title: title) { $0.printFormatter = formatter }
+    }
+
+    static func buyingGuide(_ items: [GuideItem]) {
+        present(title: BuyingGuidePrintRenderer.title) { $0.printPageRenderer = BuyingGuidePrintRenderer(items: items) }
+    }
+
+    private static func present(title: String, configure: (UIPrintInteractionController) -> Void) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              let window = scene.keyWindow else { return }
         let info = UIPrintInfo(dictionary: nil)
         info.jobName = title
         info.outputType = .general
         let printer = UIPrintInteractionController.shared
         printer.printInfo = info
-        printer.printFormatter = formatter
+        configure(printer)
         printer.present(from: CGRect(x: window.bounds.midX, y: window.bounds.midY, width: 1, height: 1), in: window, animated: true, completionHandler: nil)
     }
 }
