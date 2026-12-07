@@ -59,6 +59,12 @@ body[data-view=shared] .book-card>span,.shared-editions li{min-width:0;overflow-
 .people-list li:last-child,.shared-editions li:last-child{padding-bottom:0}
 body[data-view=friends] .result-bar{display:none}
 @media(max-width:500px){.sharing-row>label{flex-basis:100%}.sharing-section{padding:16px}.sharing-actions{gap:7px}}
+@media screen {
+  html { scrollbar-gutter: stable; }
+  html:has(dialog:modal) { overflow: hidden; overscroll-behavior: none; }
+  dialog:modal { overflow: auto; overscroll-behavior: contain; }
+  dialog::backdrop { touch-action: none; }
+}
 #book-scanner{width:min(540px,calc(100% - 24px))}
 #book-scanner .dialog-header{margin-bottom:14px}
 #scan-preview{background:#101a2b;border-radius:8px;overflow:hidden}
