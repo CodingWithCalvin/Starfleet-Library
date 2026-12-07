@@ -127,6 +127,7 @@ struct EditionScreen: View {
                 NavigationLink("Propose a correction") { DefinitionEditor(edition: edition) }
                 NavigationLink("Submit another format") { DefinitionEditor(related: edition) }
                 NavigationLink("Link editions") { EditionLinkScreen(edition: edition) }
+                NavigationLink("Choose featured cover") { FeaturedCoverScreen(edition: edition) }
             }
             NavigationLink("Definition history") { HistoryScreen(editionID: id) }
             NavigationLink("Report a problem") { ReportScreen(subjectID: id, isProposal: false) }

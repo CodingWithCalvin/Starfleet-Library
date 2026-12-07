@@ -2,7 +2,15 @@ import SwiftUI
 
 struct EditionLinkSelection {
     let source: JSON
-    var target: JSON?
+    var target: JSON? {
+        didSet { if oldValue != target { coverEditionID = nil } }
+    }
+    var coverEditionID: String?
+
+    var coverChoices: [JSON] {
+        guard let target else { return [] }
+        return [source, target].filter { !$0["metadata"]["coverAssetId"].text.isEmpty }
+    }
 
     func accepts(_ candidate: JSON) -> Bool {
         !candidate["id"].text.isEmpty && candidate["id"] != source["id"] &&
@@ -13,7 +21,12 @@ struct EditionLinkSelection {
     var submission: JSON? {
         guard !source["id"].text.isEmpty, !source["workId"].text.isEmpty, source["version"].int > 0,
               let target, accepts(target) else { return nil }
-        return .object(["baseVersion": source["version"], "targetEditionId": target["id"], "targetVersion": target["version"]])
+        var body: [String: JSON] = ["baseVersion": source["version"], "targetEditionId": target["id"], "targetVersion": target["version"]]
+        if let coverEditionID {
+            guard coverChoices.contains(where: { $0["id"].text == coverEditionID }) else { return nil }
+            body["coverEditionId"] = .string(coverEditionID)
+        }
+        return .object(body)
     }
 }
 
@@ -87,6 +100,30 @@ struct EditionLinkScreen: View {
                 } header: { Text("Find the other edition") }
                 if let target = selection.target {
                     Section("Edition whose work this will join") { EditionLinkFacts(metadata: target["metadata"]) }
+                    if !selection.coverChoices.isEmpty {
+                        Section("Featured cover") {
+                            Button { selection.coverEditionID = nil } label: {
+                                HStack {
+                                    Text("Keep current cover")
+                                    Spacer()
+                                    if selection.coverEditionID == nil { Image(systemName: "checkmark") }
+                                }
+                            }.accessibilityAddTraits(selection.coverEditionID == nil ? .isSelected : [])
+                            ForEach(selection.coverChoices, id: \.recordID) { item in
+                                let id = item["id"].text
+                                let current = item["metadata"]["coverAssetId"].text == target["featuredCoverAssetId"].text
+                                Button { selection.coverEditionID = id } label: {
+                                    HStack {
+                                        EditionCoverRow(edition: item, current: current)
+                                        Spacer()
+                                        if selection.coverEditionID == id { Image(systemName: "checkmark") }
+                                    }
+                                }
+                                .disabled(current)
+                                .accessibilityAddTraits(selection.coverEditionID == id ? .isSelected : [])
+                            }
+                        }
+                    }
                     Section {
                         Button("Propose edition link") { Task { await submit() } }
                         CurationNotice(message: submitError)

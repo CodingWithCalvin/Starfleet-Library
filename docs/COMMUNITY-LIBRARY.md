@@ -47,6 +47,8 @@ When two approved editions appear on separate covers, open one edition and choos
 
 Reviewers can inspect both editions and confirm that they represent the same book. The link takes effect after the usual community or administrator approval. Each copy keeps its ISBN, notes, ownership and reading progress. Titles with similar names, omnibus volumes and individual installments can remain separate works.
 
+To choose the image shown on the grouped cover, open an edition and select **Choose featured cover**. Compare the available artwork and propose the cover you prefer. You can also propose a cover while linking two editions. After review, the shared choice is used in Cover view, including on members’ shelves. Opening an individual edition still shows that edition’s own artwork.
+
 ### Catalog title standard
 
 Use the published title a reader would recognize on the shelf. Apply this standard to every series. Check the edition’s title page or comic publication credits, then its cover and the publisher’s listing for that ISBN or issue. Retailer and ISBN lookup headings often include series labels for discovery. Copy the words that name the publication, including a genuine subtitle. Shared wording can belong to the title itself, as it does in *A Time to Die*, *A Time to Heal* and *A Time to Love*. Keep leading articles and use normal capitalization for cover lettering printed in all capitals.

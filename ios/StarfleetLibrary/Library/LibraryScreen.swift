@@ -144,7 +144,7 @@ struct LibraryScreen: View {
                 NavigationLink {
                     destination(row, group: group.rows)
                 } label: {
-                    CoverImage(assetID: row.metadata["coverAssetId"].text, title: row.title)
+                    CoverImage(assetID: group.coverAssetID, title: row.title)
                         .overlay(alignment: .bottomLeading) {
                             VStack(alignment: .leading, spacing: 2) {
                                 ForEach(group.formatBadges, id: \.self) { badge in

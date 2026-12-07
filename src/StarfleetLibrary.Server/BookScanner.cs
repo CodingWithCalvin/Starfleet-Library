@@ -37,13 +37,15 @@ internal static class BookScanner
         }
 
         var signedIn = user.Identity?.IsAuthenticated == true;
+        var covers = await WorkCovers.ResolveAsync(db, exact.Select(d => d.WorkId), ct);
+        CatalogEdition EditionWithCover(Definition d) => CatalogEndpoints.Edition(d) with { FeaturedCoverAssetId = covers.GetValueOrDefault(d.WorkId) };
         var shelf = new List<ShelfEdition>();
         if (signedIn && exact.Length != 0)
         {
             var member = AccountAuthentication.UserId(user);
             var works = exact.Select(d => d.WorkId).Distinct().ToArray();
             var relatedEditions = await MemberEditions(db, member).Where(d => works.Contains(d.WorkId)).ToArrayAsync(ct);
-            shelf = await CountCopies(db, member, relatedEditions.Select(CatalogEndpoints.Edition), ct);
+            shelf = await CountCopies(db, member, relatedEditions.Select(EditionWithCover), ct);
         }
         var byEdition = shelf.ToDictionary(s => s.Edition.Id);
         var byWork = shelf.ToLookup(s => s.Edition.WorkId);
@@ -51,7 +53,7 @@ internal static class BookScanner
             matches = exact.Select(d =>
             {
                 var own = byEdition.GetValueOrDefault(d.Id);
-                return new { edition = own?.Edition ?? CatalogEndpoints.Edition(d), owned = own?.Owned ?? 0, wishlist = own?.Wishlist ?? 0,
+                return new { edition = own?.Edition ?? EditionWithCover(d), owned = own?.Owned ?? 0, wishlist = own?.Wishlist ?? 0,
                     related = byWork[d.WorkId].Where(s => s.Edition.Id != d.Id) };
             }) });
     }
@@ -66,7 +68,7 @@ internal static class BookScanner
 
         var member = AccountAuthentication.UserId(user);
         var definitions = await MemberEditions(db, member).ToArrayAsync(ct);
-        var editions = definitions.Select(CatalogEndpoints.Edition).ToDictionary(e => e.Id);
+        var editions = (await WorkCovers.EditionsAsync(db, definitions, ct)).ToDictionary(e => e.Id);
         var candidates = editions.Values.Select(e => new Book
         {
             Id = e.Id, WorkId = e.WorkId, Title = e.Metadata.Title, Authors = e.Metadata.Authors, Isbn = e.Metadata.Isbn,

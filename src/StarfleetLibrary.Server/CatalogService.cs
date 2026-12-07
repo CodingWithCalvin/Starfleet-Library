@@ -76,10 +76,11 @@ public sealed class CatalogService(LibraryDatabase db)
         }
         if (supersedes is { } replacedId)
         {
-            var replaced = await db.Proposals.Include(x => x.WorkLink).SingleOrDefaultAsync(x => x.Id == replacedId && x.SubmitterId == memberId && x.EditionId == definition.Id, ct)
+            var replaced = await db.Proposals.Include(x => x.WorkLink).Include(x => x.WorkCover).SingleOrDefaultAsync(x => x.Id == replacedId && x.SubmitterId == memberId && x.EditionId == definition.Id, ct)
                 ?? throw new CatalogException("Submission not found.", 404);
             if (replaced.State != ReviewState.Pending) throw new CatalogException("Only a pending submission can be replaced.", 409);
             if (replaced.WorkLink is not null) throw new CatalogException("An edition link cannot be replaced with a metadata correction.", 409);
+            if (replaced.WorkCover is not null) throw new CatalogException("A group cover choice cannot be replaced with a metadata correction.", 409);
             previous = JsonSerializer.Deserialize<EditionMetadata>(replaced.Metadata, Json);
             replaced.State = ReviewState.Superseded;
         }
@@ -91,7 +92,7 @@ public sealed class CatalogService(LibraryDatabase db)
     }
 
     public async Task<Proposal> ProposeLinkAsync(Guid memberId, Guid sourceId, long sourceVersion, Guid targetId,
-        long targetVersion, CancellationToken ct)
+        long targetVersion, Guid? coverEditionId, long? coverVersion, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         await MemberAsync(memberId, ct);
@@ -105,11 +106,13 @@ public sealed class CatalogService(LibraryDatabase db)
         if (source.WorkId == target.WorkId) throw new CatalogException("These editions already share a work.", 409, "targetEditionId");
         if (CatalogEndpoints.Edition(source).Metadata.Kind != CatalogEndpoints.Edition(target).Metadata.Kind)
             throw new CatalogException("Books and comics must belong to separate works.", field: "targetEditionId");
-        var duplicate = await db.Proposals.AnyAsync(p => p.EditionId == sourceId && p.BaseVersion == sourceVersion &&
+        var duplicates = await db.Proposals.AsNoTracking().Include(p => p.WorkLink).Include(p => p.WorkCover).Where(p => p.EditionId == sourceId && p.BaseVersion == sourceVersion &&
             p.State == ReviewState.Pending && p.WorkLink != null && p.WorkLink.TargetWorkId == target.WorkId &&
             db.Definitions.Any(d => d.Id == p.WorkLink.TargetEditionId && d.WorkId == target.WorkId &&
-                d.Version == p.WorkLink.TargetVersion && !d.Withdrawn), ct);
-        if (duplicate) throw new CatalogException("A link to this work is already awaiting review.", 409);
+                d.Version == p.WorkLink.TargetVersion && !d.Withdrawn)).ToArrayAsync(ct);
+        foreach (var other in duplicates)
+            if (other.WorkCover is null || await WorkCovers.IsCurrentAsync(db, other, source, ct))
+                throw new CatalogException("A link to this work is already awaiting review.", 409);
         var proposal = new Proposal
         {
             EditionId = source.Id, SubmitterId = memberId, BaseVersion = source.Version, Metadata = source.ApprovedMetadata,
@@ -119,6 +122,14 @@ public sealed class CatalogService(LibraryDatabase db)
                 TargetVersion = target.Version, TargetMetadata = target.ApprovedMetadata
             }
         };
+        if (coverEditionId is { } selected)
+        {
+            if (selected != source.Id && selected != target.Id)
+                throw new CatalogException("Choose the source or target edition's cover for this link.", field: "coverEditionId");
+            var candidate = selected == source.Id ? source : target;
+            proposal.WorkCover = await WorkCovers.SnapshotAsync(db, target.WorkId, candidate, coverVersion ?? candidate.Version, false, ct);
+        }
+        else if (coverVersion.HasValue) throw new CatalogException("Choose a cover edition.", field: "coverEditionId");
         db.Proposals.Add(proposal);
         Audit(memberId, proposal.Id, "proposal.submitted", "Submitted an edition link for independent review.");
         await db.SaveChangesAsync(ct);
@@ -126,8 +137,34 @@ public sealed class CatalogService(LibraryDatabase db)
         return proposal;
     }
 
+    public async Task<Proposal> ProposeCoverAsync(Guid memberId, Guid sourceId, long baseVersion, Guid coverEditionId, long coverVersion, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await MemberAsync(memberId, ct);
+        var source = await db.Definitions.FindAsync([sourceId], ct) ?? throw new CatalogException("Source edition not found.", 404);
+        if (source.Withdrawn || source.Version != baseVersion || source.Version == 0 || source.ApprovedMetadata is null)
+            throw new CatalogException("This edition changed or is unavailable. Reload it before choosing a cover.", 409);
+        var candidate = await db.Definitions.FindAsync([coverEditionId], ct) ?? throw new CatalogException("Cover edition not found.", 404, "coverEditionId");
+        if (candidate.WorkId != source.WorkId)
+            throw new CatalogException("Choose a cover from an edition of the same work.", field: "coverEditionId");
+        var choice = await WorkCovers.SnapshotAsync(db, source.WorkId, candidate, coverVersion, true, ct);
+        if (await db.Proposals.AnyAsync(p => p.State == ReviewState.Pending && p.WorkLink == null && p.WorkCover != null &&
+            p.WorkCover.WorkId == choice.WorkId && p.WorkCover.CoverEditionId == candidate.Id &&
+            p.WorkCover.CoverVersion == coverVersion && p.WorkCover.PreferenceVersion == choice.PreferenceVersion &&
+            p.WorkCover.PreviousAssetId == choice.PreviousAssetId &&
+            db.Definitions.Any(d => d.Id == p.EditionId && d.Version == p.BaseVersion && d.WorkId == choice.WorkId && !d.Withdrawn), ct))
+            throw new CatalogException("This group cover is already awaiting review.", 409);
+        var proposal = new Proposal { EditionId = source.Id, SubmitterId = memberId, BaseVersion = source.Version,
+            Metadata = source.ApprovedMetadata, CoverAssetId = source.CoverAssetId, WorkCover = choice };
+        db.Proposals.Add(proposal);
+        Audit(memberId, proposal.Id, "proposal.submitted", "Submitted a group cover choice for independent review.");
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return proposal;
+    }
+
     public async Task<Proposal> ReviewAsync(Guid memberId, Guid proposalId, bool approve, bool confirmsLicense,
-        bool confirmsMetadata, string? comment, bool confirmsWorkLink, CancellationToken ct)
+        bool confirmsMetadata, string? comment, bool confirmsWorkLink, bool confirmsWorkCover, CancellationToken ct)
     {
         await MemberAsync(memberId, ct);
         if (comment is { Length: > 2000 }) throw new CatalogException("Keep the review comment within 2,000 characters.", field: "comment");
@@ -135,18 +172,18 @@ public sealed class CatalogService(LibraryDatabase db)
             throw new CatalogException("Explain the requested correction (up to 2,000 characters).", field: "comment");
         if (approve && (!confirmsLicense || !confirmsMetadata)) throw new CatalogException("Verify the official Star Trek license evidence and edition metadata before approving.", field: !confirmsLicense ? "confirmsLicense" : "confirmsMetadata");
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-        var proposal = await db.Proposals.Include(p => p.WorkLink).SingleOrDefaultAsync(p => p.Id == proposalId, ct)
+        var proposal = await db.Proposals.Include(p => p.WorkLink).Include(p => p.WorkCover).SingleOrDefaultAsync(p => p.Id == proposalId, ct)
             ?? throw new CatalogException("Submission not found.", 404);
         if (proposal.SubmitterId == memberId) throw new CatalogException("You cannot approve your own submission.", 403);
         var definition = await PendingDefinitionAsync(proposal, ct);
-        if (approve) CheckLinkConfirmation(proposal, confirmsWorkLink);
+        if (approve) CheckWorkConfirmations(proposal, confirmsWorkLink, confirmsWorkCover);
         var review = await db.Reviews.FindAsync([proposalId, memberId], ct);
         if (review is null) { review = new Review { ProposalId = proposalId, MemberId = memberId }; db.Reviews.Add(review); }
         review.Approve = approve; review.Comment = comment?.Trim() ?? ""; review.ReviewedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         await db.SaveChangesAsync(ct);
         var approvals = await db.Reviews.CountAsync(x => x.ProposalId == proposalId && x.Approve && !db.Members.Any(m => m.Id == x.MemberId && m.Suspended), ct);
         if (approve && approvals >= RequiredApprovals)
-            await PublishAsync(definition, proposal, ct, proposal.WorkLink is null ? null : memberId);
+            await PublishAsync(definition, proposal, ct, proposal.WorkLink is null && proposal.WorkCover is null ? null : memberId);
         Audit(memberId, proposalId, approve ? "review.approved" : "review.correction-requested", review.Comment);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -154,16 +191,16 @@ public sealed class CatalogService(LibraryDatabase db)
     }
 
     public async Task ApproveAsAdminAsync(Guid memberId, Guid proposalId, string? reason, bool confirmsLicense,
-        bool confirmsMetadata, bool confirmsWorkLink, CancellationToken ct)
+        bool confirmsMetadata, bool confirmsWorkLink, bool confirmsWorkCover, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         await AdminAsync(memberId, ct);
         if (!confirmsLicense || !confirmsMetadata) throw new CatalogException("Verify the official Star Trek license evidence and edition metadata before approving.", field: !confirmsLicense ? "confirmsLicense" : "confirmsMetadata");
         if (reason is { Length: > 2000 }) throw new CatalogException("Keep the approval note within 2,000 characters.", field: "reason");
-        var proposal = await db.Proposals.Include(p => p.WorkLink).SingleOrDefaultAsync(p => p.Id == proposalId, ct)
+        var proposal = await db.Proposals.Include(p => p.WorkLink).Include(p => p.WorkCover).SingleOrDefaultAsync(p => p.Id == proposalId, ct)
             ?? throw new CatalogException("Submission not found.", 404);
         var definition = await PendingDefinitionAsync(proposal, ct);
-        CheckLinkConfirmation(proposal, confirmsWorkLink);
+        CheckWorkConfirmations(proposal, confirmsWorkLink, confirmsWorkCover);
         Audit(memberId, proposalId, AdminApprovalEvent, reason?.Trim() ?? "");
         await PublishAsync(definition, proposal, ct, memberId,
             $"Revision {definition.Version + 1} approved by an administrator who confirmed the license evidence and edition metadata.");
@@ -179,6 +216,8 @@ public sealed class CatalogService(LibraryDatabase db)
             throw new CatalogException("This submission is stale. Submit a new revision for review.", 409);
         if (proposal.WorkLink is { } link && !await LinkIsCurrentAsync(db, definition, proposal.BaseVersion, link, ct))
             throw new CatalogException("An edition in this link has changed or is unavailable. Propose a new link.", 409);
+        if (proposal.WorkCover is not null && !await WorkCovers.IsCurrentAsync(db, proposal, definition, ct))
+            throw new CatalogException("The group cover or edition has changed. Propose a new cover choice.", 409);
         return definition;
     }
 
@@ -189,10 +228,12 @@ public sealed class CatalogService(LibraryDatabase db)
             d.Version == link.TargetVersion && !d.Withdrawn, ct);
     }
 
-    private static void CheckLinkConfirmation(Proposal proposal, bool confirmed)
+    private static void CheckWorkConfirmations(Proposal proposal, bool confirmsLink, bool confirmsCover)
     {
-        if (proposal.WorkLink is not null && !confirmed)
+        if (proposal.WorkLink is not null && !confirmsLink)
             throw new CatalogException("Confirm that both editions contain the same work.", field: "confirmsWorkLink");
+        if (proposal.WorkCover is not null && !confirmsCover)
+            throw new CatalogException("Confirm the proposed group cover.", field: "confirmsWorkCover");
     }
 
     public async Task<CollectionCopy> SaveCopyAsync(Guid memberId, CollectionCopy copy, CancellationToken ct = default)
@@ -278,11 +319,21 @@ public sealed class CatalogService(LibraryDatabase db)
     {
         if (proposal.WorkLink is { } link)
         {
+            await WorkCovers.LeaveWorkAsync(db, definition, ct);
             definition.WorkId = link.TargetWorkId;
-            definition.Version++;
-            proposal.State = ReviewState.Approved;
             Audit(actor ?? proposal.SubmitterId, proposal.Id, "definition.work-linked",
                 $"Edition {definition.Id} moved from work {link.SourceWorkId} to work {link.TargetWorkId} with edition {link.TargetEditionId} (version {link.TargetVersion}).");
+        }
+        if (proposal.WorkCover is { } cover)
+        {
+            await WorkCovers.ApplyAsync(db, cover, ct);
+            Audit(actor ?? proposal.SubmitterId, proposal.Id, "work.cover-selected",
+                $"Work {cover.WorkId} now features the cover of edition {cover.CoverEditionId} (version {cover.CoverVersion}).");
+        }
+        if (proposal.WorkLink is not null || proposal.WorkCover is not null)
+        {
+            definition.Version++;
+            proposal.State = ReviewState.Approved;
             return;
         }
         EditionMetadata? metadata;

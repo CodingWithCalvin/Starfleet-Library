@@ -13,6 +13,7 @@ struct ReviewScreen: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(row["metadata"]["title"].text).font(.headline)
                                 if !row["targetEditionId"].isNull { Label("Edition link", systemImage: "link").font(.caption) }
+                                if !row["coverEditionId"].isNull { Label("Featured cover", systemImage: "photo").font(.caption) }
                                 Text([CurationLabels.display("format", row["metadata"]["format"]), CurationLabels.choice(CurationLabels.states, row["state"])].joined(separator: " · "))
                                 Text(row["state"].int == 1 ? CurationLabels.approval(row["approvalSource"].text) : "\(row["approvals"].int) of \(row["requiredApprovals"].int) approvals")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -66,6 +67,7 @@ private struct ProposalDetail: View {
     @State private var license = false
     @State private var verified = false
     @State private var confirmsLink = false
+    @State private var confirmsCover = false
     @State private var comment = ""
     @StateObject private var reviewFeedback = AccountFeedback()
     private var id: String { proposal["id"].text }
@@ -75,6 +77,14 @@ private struct ProposalDetail: View {
     private var workLink: JSON { proposal["workLink"] }
     private var isLink: Bool { !workLink.isNull }
     private var staleLink: Bool { isLink && (workLink["stale"].flag || workLink["targetEdition"].isNull) }
+    private var workCover: JSON { proposal["workCover"] }
+    private var changesCover: Bool { !workCover.isNull }
+    private var staleCover: Bool { changesCover && (workCover["stale"].flag || workCover["edition"].isNull) }
+    private var approvalLabel: String {
+        if isLink && changesCover { return "Approve link and cover" }
+        if isLink { return "Approve edition link" }
+        return changesCover ? "Approve featured cover" : "Approve this revision"
+    }
 
     var body: some View {
         List {
@@ -99,11 +109,17 @@ private struct ProposalDetail: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-            } else {
+            } else if !changesCover {
                 Section("Submitted metadata") { MetadataRows(metadata: metadata) }
             }
+            if changesCover {
+                FeaturedCoverComparison(change: workCover)
+                if pending && staleCover {
+                    Text("The cover or edition changed. Submit a new proposal with the current artwork.").foregroundStyle(.secondary)
+                }
+            }
             let current = proposal["current"]["metadata"]
-            if pending && !isLink && !current.isNull {
+            if pending && !isLink && !changesCover && !current.isNull {
                 Section("Proposed changes") {
                     ForEach(metadata.fields.keys.filter { metadata[$0] != current[$0] }.sorted(), id: \.self) { key in
                         VStack(alignment: .leading) {
@@ -129,19 +145,21 @@ private struct ProposalDetail: View {
                 }
             }
             if pending && !mine { communitySection }
-            if pending && mine && !isLink {
+            if pending && mine && !isLink && !changesCover {
                 Section {
                     NavigationLink("Revise submission") { DefinitionEditor(proposal: proposal) }
                 } footer: { Text("Submitting a revision restarts community voting.") }
             }
             if pending && session.isAdmin {
                 Section("Administrator decision") {
-                    if !proposal["withdrawn"].flag && !staleLink && proposal["baseVersion"].int == proposal["current"]["version"].int {
+                    if !proposal["withdrawn"].flag && !staleLink && !staleCover && proposal["baseVersion"].int == proposal["current"]["version"].int {
                         NavigationLink("Approve as administrator") {
                             ReasonScreen(title: "Approve as administrator",
-                                         detail: isLink ? "Group these catalog editions as one work." : "Publish \(metadata["title"].text) in the shared catalog.",
+                                         detail: changesCover ? "Review the featured cover for \(metadata["title"].text)." :
+                                            (isLink ? "Group these catalog editions as one work." : "Publish \(metadata["title"].text) in the shared catalog."),
                                          path: "/api/admin/proposals/\(id)/approve", verifies: true, requiresReason: false,
-                                         linkEditions: isLink ? (source: metadata, target: workLink["targetEdition"]["metadata"]) : nil)
+                                         linkEditions: isLink ? (source: metadata, target: workLink["targetEdition"]["metadata"]) : nil,
+                                         workCover: workCover)
                         }
                     }
                     NavigationLink("Reject submission") {
@@ -183,11 +201,17 @@ private struct ProposalDetail: View {
                     .onChange(of: confirmsLink) { _, _ in reviewFeedback.clear("confirmsWorkLink") }
                 reviewFeedback.feedback("confirmsWorkLink")
             }
+            if changesCover {
+                Toggle("I verified this artwork should be the featured cover for this work.", isOn: $confirmsCover)
+                    .onChange(of: confirmsCover) { _, _ in reviewFeedback.clear("confirmsWorkCover") }
+                reviewFeedback.feedback("confirmsWorkCover")
+            }
             TextField("Review notes (optional for approval)", text: $comment, axis: .vertical).lineLimit(2...6)
                 .onChange(of: comment) { _, _ in reviewFeedback.clear("comment") }
             reviewFeedback.feedback("comment")
-            Button(isLink ? "Approve edition link" : "Approve this revision") { reviewFeedback.run("vote") { try await vote(true) } }
-                .disabled(!license || !verified || (isLink && !confirmsLink) || staleLink || reviewFeedback.active != nil)
+            Button(approvalLabel) { reviewFeedback.run("vote") { try await vote(true) } }
+                .disabled(!license || !verified || (isLink && !confirmsLink) || (changesCover && !confirmsCover)
+                    || staleLink || staleCover || reviewFeedback.active != nil)
             Button("Request a correction") { reviewFeedback.run("vote") { try await vote(false) } }
                 .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reviewFeedback.active != nil)
             reviewFeedback.feedback("vote")
@@ -199,6 +223,7 @@ private struct ProposalDetail: View {
             "confirmsMetadata": .bool(verified), "comment": .string(comment)
         ]
         if isLink && approve { fields["confirmsWorkLink"] = .bool(confirmsLink) }
+        if changesCover && approve { fields["confirmsWorkCover"] = .bool(confirmsCover) }
         _ = try await session.post("/api/proposals/\(id)/review", .object(fields))
         session.changed()
         comment = ""
@@ -222,6 +247,7 @@ struct HistoryScreen: View {
                 if revisions.items.isEmpty { Text("No published revisions.") }
                 ForEach(revisions.items, id: \.recordID) { row in
                     Section("Revision \(row["version"].int)") {
+                        if !row["coverEditionId"].isNull { Label("Featured cover", systemImage: "photo") }
                         CurationPerson(name: row["contributor"].text, avatar: row["avatarUrl"].text)
                         Text(CurationLabels.approval(row["approvalSource"].text)).font(.subheadline)
                         Text(CurationLabels.date(row["submittedAt"])).font(.caption)

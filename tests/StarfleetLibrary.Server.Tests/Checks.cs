@@ -257,6 +257,8 @@ try
         await using var linkScope = factory.Services.CreateAsyncScope();
         await EditionLinkChecks.Run(linkScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients);
         Pass("reviewed edition links preserve exact ISBNs and copies, and surface other owned formats after approval");
+        await FeaturedCoverChecks.Run(linkScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients);
+        Pass("reviewed cover choices preserve edition artwork, handle unowned formats and reject stale proposals");
     }
     await TitleLookupChecks.Run(anonymous, clients[7]);
     Pass("title lookup finds and ranks external editions, handles missing sources, and requires a signed-in member");

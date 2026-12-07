@@ -113,6 +113,7 @@ private struct AdminDefinition: View {
                                 DefinitionEditor(edition: edition)
                             }
                             NavigationLink("Link editions") { EditionLinkScreen(edition: edition) }
+                            NavigationLink("Choose featured cover") { FeaturedCoverScreen(edition: edition) }
                         }
                         NavigationLink(withdrawn ? "Restore approved definition" : "Withdraw definition") {
                             ReasonScreen(title: withdrawn ? "Restore definition" : "Withdraw definition",
@@ -129,6 +130,7 @@ private struct AdminDefinition: View {
                             VStack(alignment: .leading) {
                                 Text(CurationLabels.choice(CurationLabels.states, row["state"]))
                                 if !row["targetEditionId"].isNull { Label("Edition link", systemImage: "link").font(.caption) }
+                                if !row["coverEditionId"].isNull { Label("Featured cover", systemImage: "photo").font(.caption) }
                                 Text("Based on revision \(row["baseVersion"].int) · \(CurationLabels.date(row["submittedAt"]))").font(.caption)
                             }
                         }

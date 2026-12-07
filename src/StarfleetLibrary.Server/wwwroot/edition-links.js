@@ -1,5 +1,6 @@
 import {compareLabels, formats, seriesNames} from './shared/catalog.js';
 import {escape} from './member-avatar.js';
+import {coverChoices} from './featured-covers.js';
 
 export function editionComparison(source, target) {
   const rows = [
@@ -58,19 +59,22 @@ export function linkEditions(source, {modal, api, busy, submitted}) {
   };
   select.onchange = () => {
     const target = matches.get(select.value);
-    compare.innerHTML = target ? editionComparison(source.metadata, target.metadata) : '';
+    compare.innerHTML = target ? editionComparison(source.metadata, target.metadata) +
+      coverChoices([source, target], target.featuredCoverAssetId, true) : '';
     submit.disabled = !target;
   };
   proposal.onsubmit = event => {
     event.preventDefault();
     const target = matches.get(select.value);
     if (!target) return;
+    const coverEditionId = new FormData(proposal).get('coverEditionId');
     busy(event.submitter, async () => {
       const find = search.querySelector('button');
       query.disabled = find.disabled = select.disabled = true;
       try {
         const saved = await api('/api/catalog/' + encodeURIComponent(source.id) + '/link-proposals', 'POST', {
-          baseVersion:source.version, targetEditionId:target.id, targetVersion:target.version
+          baseVersion:source.version, targetEditionId:target.id, targetVersion:target.version,
+          ...(coverEditionId ? {coverEditionId} : {})
         });
         if (proposal.isConnected) await submitted(saved);
       } finally {

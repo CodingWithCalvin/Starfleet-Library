@@ -309,6 +309,7 @@ public static class SharingEndpoints
         if (ownerId is null) return MissingCollection();
         var editions = await ShareableEditions(db, ownerId.Value).OrderBy(x => x.Edition.Title).ThenBy(x => x.Edition.Id)
             .Select(x => new { x.Edition.Id, x.Edition.WorkId, x.Edition.ApprovedMetadata, x.CopyCount }).ToArrayAsync(ct);
+        var covers = await WorkCovers.ResolveAsync(db, editions.Select(e => e.WorkId), ct);
         // Recheck access and project the member's current disclosure choices immediately before returning the shelf.
         var owner = await (from m in accessibleOwner
                            join p in db.MemberProfiles on m.Id equals p.MemberId into profiles
@@ -326,7 +327,7 @@ public static class SharingEndpoints
             editions = editions.Select(e =>
         {
             var m = JsonSerializer.Deserialize<EditionMetadata>(e.ApprovedMetadata!, CatalogService.Json)!;
-            return new { e.Id, e.WorkId, count = e.CopyCount, metadata = new { m.Title, m.Authors, m.Isbn, m.Format, m.Kind,
+            return new { e.Id, e.WorkId, featuredCoverAssetId = covers.GetValueOrDefault(e.WorkId), count = e.CopyCount, metadata = new { m.Title, m.Authors, m.Isbn, m.Format, m.Kind,
                 m.Series, m.PublicationYear, m.BookNumber, m.CoverAssetId, m.StoryArcId, m.StoryArcPart, m.Publisher } };
         }) });
     }

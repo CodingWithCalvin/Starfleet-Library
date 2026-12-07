@@ -673,6 +673,65 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.ToTable("Works");
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.WorkCoverChoice", b =>
+                {
+                    b.Property<Guid>("ProposalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AssetId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("CoverEditionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("CoverMetadata")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("CoverVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("CoverWorkId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("PreferenceVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PreviousAssetId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<Guid>("WorkId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ProposalId");
+
+                    b.HasIndex("CoverEditionId");
+
+                    b.ToTable("WorkCoverChoices");
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.WorkCoverPreference", b =>
+                {
+                    b.Property<Guid>("WorkId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("EditionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("WorkId");
+
+                    b.HasIndex("EditionId");
+
+                    b.ToTable("WorkCoverPreferences");
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.CatalogReport", b =>
                 {
                     b.HasOne("StarfleetLibrary.Server.Data.Member", null)
@@ -877,8 +936,39 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.WorkCoverChoice", b =>
+                {
+                    b.HasOne("StarfleetLibrary.Server.Data.Definition", null)
+                        .WithMany()
+                        .HasForeignKey("CoverEditionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StarfleetLibrary.Server.Data.Proposal", null)
+                        .WithOne("WorkCover")
+                        .HasForeignKey("StarfleetLibrary.Server.Data.WorkCoverChoice", "ProposalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.WorkCoverPreference", b =>
+                {
+                    b.HasOne("StarfleetLibrary.Server.Data.Definition", null)
+                        .WithMany()
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("StarfleetLibrary.Server.Data.Work", null)
+                        .WithOne()
+                        .HasForeignKey("StarfleetLibrary.Server.Data.WorkCoverPreference", "WorkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.Proposal", b =>
                 {
+                    b.Navigation("WorkCover");
+
                     b.Navigation("WorkLink");
                 });
 #pragma warning restore 612, 618
