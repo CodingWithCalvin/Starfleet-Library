@@ -12,7 +12,7 @@ internal static class IncompleteCatalogChecks
     private sealed record Item(CatalogEdition Edition, string[] Reasons);
     private sealed record Page(int Total, Item[] Items);
 
-    public static async Task Run(LibraryDatabase db, HttpClient guest, HttpClient member, HttpClient owner)
+    public static async Task Run(LibraryDatabase db, HttpClient guest, HttpClient member, HttpClient owner, string coverId)
     {
         async Task<Page> PageAsync(string query = "") => (await member.GetFromJsonAsync<Page>(Url + query))!;
         static void Check(bool value, string message)
@@ -30,10 +30,9 @@ internal static class IncompleteCatalogChecks
         var original = await PageAsync("?take=100");
         var originalIdentifiers = await PageAsync("?reason=identifier&take=100");
         var work = new Work { Title = "!! Review fixture" };
-        var asset = new CoverAsset { Id = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"), Bytes = 1, Width = 1, Height = 1 };
-        db.AddRange(work, asset);
+        db.Add(work);
         var complete = new EditionMetadata { Title = work.Title, Authors = "Credited author", Publisher = "Pocket Books",
-            PublicationYear = "1994", PublisherIdentifier = "local edition identifier", CoverAssetId = asset.Id, Format = BookFormat.Paperback, PageCount = 224 };
+            PublicationYear = "1994", PublisherIdentifier = "local edition identifier", CoverAssetId = coverId, Format = BookFormat.Paperback, PageCount = 224 };
         Definition Add(EditionMetadata metadata, bool withdrawn = false, long version = 1)
         {
             var definition = new Definition { WorkId = work.Id, Title = metadata.Title, Version = version, Withdrawn = withdrawn,
@@ -59,7 +58,7 @@ internal static class IncompleteCatalogChecks
         var fixtures = all.Items.Where(i => i.Edition.WorkId == work.Id).ToDictionary(i => i.Edition.Id);
         Check(new[] { ebook, audiobook, withdrawn, pending }.All(d => !fixtures.ContainsKey(d.Id)), "Excluded editions were returned.");
         Check(fixtures[first.Id].Reasons.SequenceEqual(["authors", "cover", "identifier", "pageCount", "publicationYear", "publisher"]) &&
-            fixtures[second.Id].Edition.FeaturedCoverAssetId == asset.Id && fixtures[year.Id].Reasons.SequenceEqual(["publicationYear"]) &&
+            fixtures[second.Id].Edition.FeaturedCoverAssetId == coverId && fixtures[year.Id].Reasons.SequenceEqual(["publicationYear"]) &&
             fixtures[comic.Id].Reasons.SequenceEqual(["pageCount"]), "Field applicability or the edition-specific cover check was incorrect.");
         foreach (var key in fixtures[first.Id].Reasons)
         {

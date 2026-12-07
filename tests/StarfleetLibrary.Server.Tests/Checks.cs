@@ -327,9 +327,12 @@ try
     await using (var scope = factory.Services.CreateAsyncScope())
         await MemberChecks.CheckArchivedImports(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), clients[5], archivedMembers);
     Pass("upgraded databases delete only the selected member's archived import and selections");
-    await using (var scope = factory.Services.CreateAsyncScope())
-        await IncompleteCatalogChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[2], clients[5]);
-    Pass("incomplete metadata lists approved editions by applicable fields and tracks corrections through publication");
+    if (!browserTests)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        await IncompleteCatalogChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[2], clients[5], coverId);
+        Pass("incomplete metadata lists approved editions by applicable fields and tracks corrections through publication");
+    }
     Console.WriteLine($"{checks}/{checks} server checks passed.");
     if (browserTests)
     {
@@ -338,14 +341,16 @@ try
             .Single(pair => pair.StartsWith("Starfleet.Session=", StringComparison.Ordinal))["Starfleet.Session=".Length..];
         var cookie = SessionCookie(clients[5]);
         var shopper = new Member { DisplayName = "Bookstore reader" };
+        var titleLookupMember = new Member { DisplayName = "Title lookup contributor" };
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
             var directoryReader = new Member { DisplayName = "Directory test reader" };
-            db.Members.AddRange(shopper, directoryReader);
+            db.Members.AddRange(shopper, directoryReader, titleLookupMember);
             db.PasswordAccounts.Add(new PasswordAccount { MemberId = directoryReader.Id, Email = "directory.reader@example.test" });
             await db.SaveChangesAsync();
         }
+        using var titleLookupClient = await SignIn(titleLookupMember);
         using var shoppingClient = await SignIn(shopper);
         await Status(await shoppingClient.PostAsJsonAsync("/api/collection", new CollectionCopy { EditionId = editionId, Ownership = OwnershipStatus.Wishlist }), HttpStatusCode.OK);
         await Status(await shoppingClient.PostAsJsonAsync("/api/collection", new CollectionCopy { EditionId = seed.GetProperty("editionId").GetGuid() }), HttpStatusCode.OK);
@@ -368,8 +373,8 @@ try
         var fixture = Path.Combine(checkout!.FullName, "work", "browser-fixture.json"); Directory.CreateDirectory(Path.GetDirectoryName(fixture)!);
         var importWorkbook = Convert.ToBase64String(SpreadsheetChecks.Workbook(["ISBN","Title","Author"], [metadata.Isbn,"",""],
             ["","Browser spreadsheet candidate","Fixture Author"], ["","Browser off-topic candidate","Fixture Author"]));
-        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, profileSignups, collectionProfileCookies, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook,
-            sharingOwnerCookie = SessionCookie(clients[6]), sharingFriendCookie = SessionCookie(clients[7]), scannerCookie = SessionCookie(shoppingClient) }));
+        await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, profileSignups, collectionProfileCookies, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, coverId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook,
+            titleLookupCookie = SessionCookie(titleLookupClient), sharingOwnerCookie = SessionCookie(clients[6]), sharingFriendCookie = SessionCookie(clients[7]), scannerCookie = SessionCookie(shoppingClient) }));
         Console.WriteLine("BROWSER_FIXTURE_READY");
         await Task.Delay(Timeout.Infinite);
     }
