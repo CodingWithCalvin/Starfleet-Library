@@ -25,9 +25,15 @@ class BuyingGuidePrintRenderer: UIPrintPageRenderer {
                                                     .paragraphStyle: paragraph]
         let details: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 9.5), .foregroundColor: UIColor.black,
                                                       .paragraphStyle: paragraph]
+        var reasonHeading = details
+        reasonHeading[.font] = UIFont.boldSystemFont(ofSize: 9.5)
         entries = items.map { item in
             let text = NSMutableAttributedString(string: item.title, attributes: title)
-            text.append(NSAttributedString(string: "\n" + item.lines.dropFirst().joined(separator: "\n"), attributes: details))
+            text.append(NSAttributedString(string: "\n" + item.identityLines.joined(separator: "\n"), attributes: details))
+            text.append(NSAttributedString(string: "\n" + GuideItem.explanationHeading, attributes: reasonHeading))
+            for reason in item.explanationLines {
+                text.append(NSAttributedString(string: "\n" + reason, attributes: details))
+            }
             return text
         }
         super.init()

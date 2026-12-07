@@ -37,6 +37,7 @@ final class BuyingGuidePrintTests: XCTestCase {
             item.targetFormats = ["Paperback"]
             item.held = ["E-book"]
             item.reasons = ["Missing TNG #43"]
+            item.formatExplanation = "No paperback copy in your collection."
             return item
         }
         let pdf = try document(items)
@@ -59,7 +60,8 @@ final class BuyingGuidePrintTests: XCTestCase {
                 else { XCTAssertEqual(current.page, previous.page + 1) }
             }
         }
-        for text in ["Look for: Paperback", "Already owned as E-book", "Missing TNG #43", "9780671527037"] {
+        for text in ["Look for: Paperback", "Why is this here?", "Already owned as E-book", "Missing TNG #43",
+                     "No paperback copy", "9780671527037"] {
             XCTAssertEqual(pdf.findString(text, withOptions: []).count, items.count, text)
         }
     }
@@ -82,7 +84,7 @@ final class BuyingGuidePrintTests: XCTestCase {
     func testNextCardRowStartsAfterTheTallestCardAndRespectsPrinterInset() throws {
         var tall = GuideItem(id: "tall", title: "FIRSTCARD")
         tall.reasons = ["Part of a missing story arc", "Missing volume in a numbered series",
-                        "This longer note wraps onto several lines on the printed shopping card."]
+                        "This longer note wraps onto several lines on the printed shopping card. LASTREASON"]
         tall.isbn = "9780671527037"
         tall.referenceISBN = true
         let items = [tall, GuideItem(id: "second", title: "SECONDCARD"), GuideItem(id: "third", title: "THIRDCARD"),
@@ -90,7 +92,7 @@ final class BuyingGuidePrintTests: XCTestCase {
         let pdf = try document(items)
         let first = try position("FIRSTCARD", in: pdf)
         let third = try position("THIRDCARD", in: pdf)
-        let lastDetail = try position("9780671527037", in: pdf)
+        let lastDetail = try position("LASTREASON", in: pdf)
         let next = try position("NEXTROW", in: pdf)
         XCTAssertEqual(first.bounds.midY, third.bounds.midY, accuracy: 1)
         XCTAssertGreaterThanOrEqual(first.bounds.minX, 70)

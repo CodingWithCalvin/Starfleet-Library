@@ -16,11 +16,15 @@ struct GuideItem: Identifiable {
     var wishes = Set<Int>()
     var targetFormats = Set<String>()
     var reasons = [String]()
+    var gapContexts = [String: String]()
     var held = [String]()
+    var hasPrintGap = false
+    var formatExplanation: String?
 
     var why: [String] {
         let formats = wishes.sorted().map { ShelfText.label(CurationLabels.formats, $0) }.joined(separator: ", ")
-        return (wishes.isEmpty ? [] : ["On your wishlist (\(formats))"]) + reasons
+        let gaps = reasons.map { reason in gapContexts[reason].map { "\(reason). \($0)" } ?? reason }
+        return (wishes.isEmpty ? [] : ["On your wishlist (\(formats))"]) + gaps
     }
 
     var formats: [String] {
@@ -32,18 +36,27 @@ struct GuideItem: Identifiable {
         return targets.sorted()
     }
 
-    var lines: [String] {
-        var lines = ["☐ \(title)", "Look for: " + formats.joined(separator: ", ")] + why
-        if !held.isEmpty { lines.append("Already owned as " + held.joined(separator: ", ")) }
+    var identityLines: [String] {
+        var lines = ["Look for: " + formats.joined(separator: ", ")]
         if !isbn.isEmpty { lines.append((referenceISBN ? "Reference ISBN " : "ISBN ") + isbn) }
         return lines
     }
+
+    var explanationLines: [String] {
+        var lines = why
+        if let formatExplanation { lines.append(formatExplanation) }
+        if !held.isEmpty { lines.append("Already owned as " + held.joined(separator: ", ")) }
+        return lines
+    }
+
+    static let explanationHeading = "Why is this here?"
+    var lines: [String] { ["☐ \(title)"] + identityLines + [Self.explanationHeading] + explanationLines }
 
     func matches(_ text: String, kind: Int) -> Bool {
         guard kind < 0 || self.kind == kind else { return false }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         let key = ShelfText.searchable(text)
-        return !key.isEmpty && ([title, isbn] + why + formats).contains { ShelfText.searchable($0).contains(key) }
+        return !key.isEmpty && ([title, isbn] + explanationLines + formats).contains { ShelfText.searchable($0).contains(key) }
     }
 }
 
@@ -126,11 +139,14 @@ struct GuideProjection {
         var results = [String: GuideItem]()
         var warnings = Set<String>()
 
-        func addGap(_ key: String, title: String, isbn: String, reason: String, scope: GuideScope, formats: [Int]? = nil) {
+        func addGap(_ key: String, title: String, isbn: String, reason: String, context: String, started: Bool,
+                    scope: GuideScope, formats: [Int]? = nil) {
             if let present = owned[key], present.individual.union(present.omnibus).contains(where: scope.contains) { return }
             var item = results[key] ?? GuideItem(id: key, title: title)
+            if scope.format == -2 { item.hasPrintGap = true }
             if item.isbn.isEmpty { item.isbn = isbn }
             if !item.reasons.contains(reason) { item.reasons.append(reason) }
+            if started || item.gapContexts[reason] == nil { item.gapContexts[reason] = context }
             if let formats, !formats.isEmpty {
                 for format in formats where scope.contains(format) { item.targetFormats.insert(ShelfText.label(CurationLabels.formats, format)) }
             } else { item.targetFormats.insert(scope.label) }
@@ -149,8 +165,12 @@ struct GuideProjection {
         }
         let collection = entries.filter { $0.row.copy["ownership"].int == 0 }
         for scope in scopes {
-            let runs: Set<Int> = series < 0 ? Set(collection.filter { scope.contains($0.row.format) }.compactMap { $0.numbered?.series }) : [series]
+            let startedRuns = Set(collection.filter { scope.contains($0.row.format) }.compactMap { $0.numbered?.series })
+            let runs: Set<Int> = series < 0 ? startedRuns : [series]
             for run in runs.sorted() {
+                let code = ShelfText.label(ShelfText.seriesCodes, run)
+                let started = startedRuns.contains(run)
+                let context = started ? "You own other numbered \(code) books." : "You selected the \(code) numbered range."
                 let from = series < 0 ? 1 : f.first, to = series < 0 ? suggestedLast(run) : f.last
                 guard from >= 1 && from <= to && to <= 1000 else {
                     if arcFilter.isEmpty { warnings.insert("Choose a valid first and last number to include numbered gaps. Some series have no numbered run.") }
@@ -164,8 +184,9 @@ struct GuideProjection {
                         let m: JSON = .object(["title": .string(novel.title), "isbn": .string(novel.isbn), "series": .number(Double(run))])
                         guard reference.memberships(m, series: run).arcs.contains(arcFilter) else { continue }
                     }
-                    let label = "\(ShelfText.label(ShelfText.seriesCodes, run)) #\(n)"
-                    addGap(key, title: novel?.title ?? "\(label) (title unknown)", isbn: novel?.isbn ?? "", reason: "Missing \(label)", scope: scope)
+                    let label = "\(code) #\(n)"
+                    addGap(key, title: novel?.title ?? "\(label) (title unknown)", isbn: novel?.isbn ?? "",
+                           reason: "Missing \(label)", context: context, started: started, scope: scope)
                 }
             }
             for arc in reference.arcs where (series < 0 || arc.series.contains(series)) && (arcFilter.isEmpty || arcFilter == arc.id) {
@@ -180,7 +201,9 @@ struct GuideProjection {
                 for p in inFormat where series < 0 || (p.series ?? arc.series).contains(series) {
                     guard let slot = slots[PartID(arc: arc.id, number: p.number)] else { continue }
                     let detail = p.label ?? "part \(p.number) of \(arc.parts.count)"
-                    addGap(slot.id, title: p.title, isbn: slot.isbn, reason: "Missing \(arc.name) · \(detail)", scope: scope, formats: p.formats)
+                    addGap(slot.id, title: p.title, isbn: slot.isbn, reason: "Missing \(arc.name) · \(detail)",
+                           context: started ? "You started this arc." : "You selected this arc.",
+                           started: started, scope: scope, formats: p.formats)
                 }
             }
         }
@@ -198,6 +221,15 @@ struct GuideProjection {
             if let have = owned[item.id] {
                 item.held = CurationLabels.formats.indices.compactMap { n in
                     have.individual.contains(n) ? CurationLabels.formats[n] : have.omnibus.contains(n) ? CurationLabels.formats[n] + " (omnibus)" : nil
+                }
+                let heldFormats = have.individual.union(have.omnibus)
+                let ownsPrint = heldFormats.contains(0) || heldFormats.contains(1)
+                if selected.format >= 0 && !heldFormats.contains(selected.format) {
+                    item.formatExplanation = "No \(selected.label.lowercased()) copy in your collection."
+                } else if !ownsPrint && selected.format == -2 {
+                    item.formatExplanation = "Print editions only is on. You have no print copy."
+                } else if !ownsPrint && item.hasPrintGap && selected.format == -1 {
+                    item.formatExplanation = "Missing a print copy for this run."
                 }
             }
             return item

@@ -48,32 +48,45 @@ struct GuideScreen: View {
         if !error.isEmpty { ShelfLoadError(message: error) { Task { await load() } } }
         else if !loaded { ProgressView("Preparing buying guide…") }
         else {
-            let items = visible
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(summary).font(.subheadline).foregroundStyle(.secondary)
-                    Text(items.count == 1 ? "1 title to look for" : "\(items.count) titles to look for")
-                        .font(.headline).accessibilityAddTraits(.isHeader)
-                    if items.isEmpty {
-                        Text("No titles match this selection.").foregroundStyle(.secondary)
-                    } else {
-                        let columns = [GridItem(typeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 256),
-                                                spacing: 10, alignment: .topLeading)]
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                            ForEach(items) { item in GuideItemCard(item: item) }
+            GeometryReader { geometry in
+                guideList(visible, width: geometry.size.width)
+            }
+        }
+    }
+
+    private func guideList(_ items: [GuideItem], width: CGFloat) -> some View {
+        let inset: CGFloat = 16
+        let spacing: CGFloat = 10
+        let twoColumnCardWidth: CGFloat = 480
+        let usableWidth = max(0, width - 2 * inset)
+        let accessible = typeSize.isAccessibilitySize
+        let count = accessible ? 1 : max(1, Int((usableWidth + spacing) / (twoColumnCardWidth + spacing)))
+        let cardWidth = (usableWidth - CGFloat(count - 1) * spacing) / CGFloat(count)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .topLeading), count: count)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(summary).font(.subheadline).foregroundStyle(.secondary)
+                Text(items.count == 1 ? "1 title to look for" : "\(items.count) titles to look for")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                if items.isEmpty {
+                    Text("No titles match this selection.").foregroundStyle(.secondary)
+                } else {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: spacing) {
+                        ForEach(items) { item in
+                            GuideItemCard(item: item, reasonsBeside: !accessible && cardWidth >= twoColumnCardWidth)
                         }
                     }
-                    if !report.warnings.isEmpty {
-                        Text("Numbering notes").font(.headline).accessibilityAddTraits(.isHeader)
-                        ForEach(report.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
-                    }
                 }
-                .padding()
-                .frame(maxWidth: .infinity, alignment: .leading)
+                if !report.warnings.isEmpty {
+                    Text("Numbering notes").font(.headline).accessibilityAddTraits(.isHeader)
+                    ForEach(report.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
+                }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .refreshable { await load() }
+            .padding(inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .refreshable { await load() }
     }
 
     private var summary: String {
@@ -144,20 +157,22 @@ struct GuideScreen: View {
 
 private struct GuideItemCard: View {
     let item: GuideItem
+    let reasonsBeside: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(item.title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text(item.formats.joined(separator: ", ")).font(.subheadline.weight(.medium))
-            if !item.isbn.isEmpty {
-                Text((item.referenceISBN ? "Reference ISBN " : "ISBN ") + item.isbn)
-                    .font(.caption.monospacedDigit()).textSelection(.enabled)
-            }
-            ForEach(item.why, id: \.self) { reason in
-                Text(reason).font(.footnote).foregroundStyle(.secondary)
-            }
-            if !item.held.isEmpty {
-                Text("Already owned as " + item.held.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary)
+        Group {
+            if reasonsBeside {
+                HStack(alignment: .top, spacing: 12) {
+                    identity.frame(maxWidth: .infinity, alignment: .leading)
+                    Divider()
+                    explanation.frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    identity
+                    Divider()
+                    explanation
+                }
             }
         }
         .padding(12)
@@ -165,5 +180,25 @@ private struct GuideItemCard: View {
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color(uiColor: .separator), lineWidth: 1) }
         .accessibilityElement(children: .contain)
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(item.title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text("Look for: " + item.formats.joined(separator: ", ")).font(.subheadline.weight(.medium))
+            if !item.isbn.isEmpty {
+                Text((item.referenceISBN ? "Reference ISBN " : "ISBN ") + item.isbn)
+                    .font(.caption.monospacedDigit()).textSelection(.enabled)
+            }
+        }
+    }
+
+    private var explanation: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(GuideItem.explanationHeading).font(.subheadline.weight(.semibold))
+            ForEach(item.explanationLines, id: \.self) { reason in
+                Text(reason).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
     }
 }

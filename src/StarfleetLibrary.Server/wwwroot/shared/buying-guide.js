@@ -78,15 +78,16 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   const warnings = new Set();
   const inSeries = book => series == null || book.series === series;
   function itemFor(key, title, kind = 0) {
-    if (!items.has(key)) items.set(key, {key, title, isbn:'', kind, isbnIsReference:true, wishlistFormats:new Set(), gaps:new Set(), gapFormats:new Set()});
+    if (!items.has(key)) items.set(key, {key, title, isbn:'', kind, isbnIsReference:true, wishlistFormats:new Set(), gaps:new Map(), gapFormats:new Set()});
     return items.get(key);
   }
-  function addGap(key, title, isbn, reason, scope, allowedFormats) {
+  function addGap(key, title, isbn, reason, context, started, scope, allowedFormats) {
     const held = ownership.get(key);
     if (held && [...held.individual, ...held.omnibus].some(scope.matches)) return;
     const item = itemFor(key, title);
     item.isbn ||= isbn;
-    item.gaps.add(reason);
+    // Print and all-format runs can identify the same gap. Prefer the scope where the member owns a book.
+    if (started || !item.gaps.has(reason)) item.gaps.set(reason, context);
     if (allowedFormats?.length) {
       for (const value of allowedFormats.filter(scope.matches)) item.gapFormats.add(formats[value]);
     } else item.gapFormats.add(scope.label);
@@ -105,19 +106,22 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   }
   const owned = books.filter(({book}) => book.ownership === 0);
   for (const scope of scopes) {
-    const seriesToCheck = series == null ? new Set(owned.filter(({book, number}) => number && scope.matches(book.format)).map(({number}) => number.series)) : [series];
+    const startedSeries = new Set(owned.filter(({book, number}) => number && scope.matches(book.format)).map(({number}) => number.series));
+    const seriesToCheck = series == null ? startedSeries : [series];
     for (const run of seriesToCheck) {
       const start = series == null ? 1 : first, end = series == null ? suggestedNumberEnd(entries, run) : last;
       if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > 1000) {
         if (!arcId) warnings.add('Numbered gaps omitted: choose a valid first and last number. Some series have no standard numbered run.');
         continue;
       }
+      const started = startedSeries.has(run);
+      const context = started ? `You own other numbered ${seriesCodes[run]} books.` : `You selected the ${seriesCodes[run]} numbered range.`;
       for (let number = start; number <= end; number++) {
         const key = numberKey(run, number);
         const novel = numbers.byNumber.get(key);
         if (arcId && (!novel || !inArc(arcs, novel, arcId))) continue;
         const label = `${seriesCodes[run]} #${number}`;
-        addGap(key, novel?.title ?? label + ' (title unknown)', novel?.isbn ?? '', 'Missing ' + label, scope);
+        addGap(key, novel?.title ?? label + ' (title unknown)', novel?.isbn ?? '', 'Missing ' + label, context, started, scope);
       }
     }
     for (const {arc, slots, unmatched} of reports) {
@@ -126,10 +130,11 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       const started = available.some(slot => slot.owned.some(({book}) => scope.matches(book.format))) ||
         unmatched.some(({book}) => scope.matches(book.format));
       if (!arcId && startedArcsOnly && !started) continue;
+      const context = started ? 'You started this arc.' : arcId ? 'You selected this arc.' : 'You included unstarted arcs.';
       for (const {part, key, isbn} of available) {
         if (!includesSeries(arc, part, series)) continue;
         const detail = part.label ?? `part ${part.number} of ${arc.parts.length}`;
-        addGap(key, part.title, isbn, `Missing ${arc.name} · ${detail}`, scope, part.formats);
+        addGap(key, part.title, isbn, `Missing ${arc.name} · ${detail}`, context, started, scope, part.formats);
       }
     }
   }
@@ -148,18 +153,30 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     const needed = new Set([...wishlistFormats, ...gapFormats]);
     if (needed.size > 1) needed.delete(any.label);
     if (wishlistFormats.some(label => label === formats[0] || label === formats[1])) needed.delete(print.label);
-    const reasons = [...gaps];
+    const reasons = [...gaps].map(([gap, context]) => `${gap}. ${context}`);
     if (onWishlist) reasons.unshift(`On your wishlist (${wishlistFormats.join(', ')})`);
     const held = ownership.get(key);
     const ownedFormats = formats.flatMap((label, value) => held?.individual.has(value) ? [label] :
       held?.omnibus.has(value) ? [label + ' (omnibus)'] : []);
-    return {key, title, isbn, isbnIsReference, kind, onWishlist, wishlistFormats, gapFormats, formats:[...needed], reasons, ownedFormats};
+    const heldFormats = new Set([...(held?.individual ?? []), ...(held?.omnibus ?? [])]);
+    let formatReason = '';
+    if (heldFormats.size) {
+      if (format != null && !heldFormats.has(format)) {
+        formatReason = `No ${formats[format].toLowerCase()} copy in your collection.`;
+      } else if (format == null && ![...heldFormats].some(printFormat)) {
+        if (physicalOnly) formatReason = 'Print editions only is on. You have no print copy.';
+        else if (gapFormats.some(label => [print.label, formats[0], formats[1]].includes(label))) {
+          formatReason = 'Missing a print copy for this run.';
+        }
+      }
+    }
+    return {key, title, isbn, isbnIsReference, kind, onWishlist, wishlistFormats, gapFormats, formats:[...needed], reasons, formatReason, ownedFormats};
   });
   return {items:rows.sort((a,b) => Number(b.onWishlist) - Number(a.onWishlist) || a.title.localeCompare(b.title)), warnings:[...warnings]};
 }
 
 export const shoppingList = report => report.items.map(item => [
-  `☐ ${item.title}`, ...item.reasons, 'Look for: ' + item.formats.join(', '),
+  `☐ ${item.title}`, ...item.reasons, ...(item.formatReason ? [item.formatReason] : []), 'Look for: ' + item.formats.join(', '),
   ...(item.ownedFormats.length ? ['Already own: ' + item.ownedFormats.join(', ')] : []),
   ...(item.isbn ? [(item.isbnIsReference ? 'Reference ISBN ' : 'ISBN ') + item.isbn] : [])
 ].join(' · ')).join('\n');
