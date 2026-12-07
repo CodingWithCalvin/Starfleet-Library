@@ -327,6 +327,9 @@ try
     await using (var scope = factory.Services.CreateAsyncScope())
         await MemberChecks.CheckArchivedImports(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), clients[5], archivedMembers);
     Pass("upgraded databases delete only the selected member's archived import and selections");
+    await using (var scope = factory.Services.CreateAsyncScope())
+        await IncompleteCatalogChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[2], clients[5]);
+    Pass("incomplete metadata lists approved editions by applicable fields and tracks corrections through publication");
     Console.WriteLine($"{checks}/{checks} server checks passed.");
     if (browserTests)
     {

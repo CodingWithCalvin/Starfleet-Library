@@ -28,6 +28,7 @@ public static class CatalogEndpoints
         app.MapGet("/api/catalog/publishers", async (LibraryDatabase db, CancellationToken ct) =>
             Results.Ok(new { publishers = await PublisherDirectory.ApprovedNamesAsync(db, ct), aliases = PublisherNames.Aliases,
                 labels = PublisherNames.PickerLabels }));
+        app.MapGet("/api/catalog/incomplete", IncompleteCatalog.List).RequireAuthorization();
         app.MapGet("/api/catalog", async (string? q, int? skip, LibraryDatabase db, CancellationToken ct) =>
         {
             var query = db.Definitions.AsNoTracking().Where(x => x.Version > 0 && !x.Withdrawn);
@@ -165,7 +166,7 @@ public static class CatalogEndpoints
     internal static EditionMetadata ApprovedMetadata(string json)
     {
         var metadata = JsonSerializer.Deserialize<EditionMetadata>(json, CatalogService.Json)!;
-        return metadata with { Publisher = PublisherNames.Standardize(metadata.Publisher) };
+        return metadata with { Publisher = PublisherNames.Standardize(metadata.Publisher ?? "") };
     }
     public sealed record Submission(EditionMetadata Metadata, Guid? EditionId, long BaseVersion, Guid? WorkId, Guid? Supersedes);
     public sealed record ReviewRequest(bool Approve, bool ConfirmsLicense, bool ConfirmsMetadata, string? Comment, bool ConfirmsWorkLink = false, bool ConfirmsWorkCover = false);

@@ -195,6 +195,17 @@ body[data-view=profile] .result-bar{display:none}
 #publisher-options :is(li:hover,[aria-selected=true]){background:var(--raised);outline:1px solid var(--accent);outline-offset:-1px}
 #publisher-hint{display:block;margin-top:5px}
 #publisher-mode{color:var(--accent);background:transparent;border:none;text-decoration:underline;padding:3px 0;min-height:32px}
+.metadata-review > label { max-width:20rem; }
+.metadata-results { margin-top:18px; }
+.metadata-results article { display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:14px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.metadata-results article h2 { margin:0; font-size:1.05rem; }
+.metadata-results article p { margin:4px 0 0; font-size:.9rem; }
+.metadata-results article button { flex-shrink:0; }
+@media (max-width:600px) {
+  .metadata-results article { flex-direction:column; align-items:flex-start; }
+}
+
 .edition-comparison{table-layout:fixed}
 .edition-comparison :is(th,td){white-space:normal;overflow-wrap:anywhere;vertical-align:top}
 .edition-comparison th:first-child{width:22%}

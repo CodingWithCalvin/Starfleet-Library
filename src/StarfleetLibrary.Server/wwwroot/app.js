@@ -10,6 +10,7 @@ import {adminSections, showMembers} from './admin-members.js?v=reports';
 import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js';
 import {escape, memberIdentity} from './member-avatar.js';
 import {publisherDirectory, publisherField, publisherPicker} from './publisher-picker.js';
+import {showIncompleteMetadata} from './incomplete-metadata.js';
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
 
 const $ = selector => document.querySelector(selector);
@@ -30,6 +31,7 @@ titles.members='Members';
 titles.reports='Reports';
 titles.friends='Friends';
 titles.shared='Shared collection';
+titles.incomplete='Incomplete metadata';
 const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the licensing and edition details of proposed books and corrections.',submissions:'Track your definitions and proposed corrections.',profile:''};
 descriptions.admin='Review book definitions, resolve reports and manage members.';
 descriptions.members='Find library members and review their account access.';
@@ -37,6 +39,7 @@ descriptions.reports='Review problems reported on book definitions and submissio
 descriptions.import='Import your collection and wishlist from an Excel workbook.';
 descriptions.friends='Manage your friends and choose who can see your collection.';
 descriptions.shared='';
+descriptions.incomplete='Find approved editions with missing details and propose a correction for community review.';
 const defaults = () => ({search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',first:1,last:97,physical:true});
 const pageLayouts = {catalog:'table', collection:'covers', wishlist:'covers', shared:'covers'};
 const layoutValues = ['cards','covers','table'];
@@ -198,8 +201,8 @@ async function navigate(view, push=true) {
   document.body.dataset.view=view;$('#page-title').textContent=titles[view];$('#page-description').textContent=descriptions[view];
   const navView=sharedRoute?.type==='friend'?'friends':adminViews.includes(view)?'admin':view;
   document.querySelectorAll('nav [data-view]').forEach(b => b.setAttribute('aria-current',b.dataset.view===navView?'page':'false'));
-  $('#controls').hidden=adminViews.includes(view)||['profile','reviews','submissions','import','friends','shared'].includes(view);
-  $('#submit-book').hidden=['reports','members','profile','import','friends','shared'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
+  $('#controls').hidden=adminViews.includes(view)||['profile','reviews','submissions','import','friends','shared','incomplete'].includes(view);
+  $('#submit-book').hidden=['reports','members','profile','import','friends','shared','incomplete'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
   $('#share-collection').hidden=view!=='collection'||!state.account?.member;
   $('#scan-button').hidden=!['collection','wishlist','guide','catalog'].includes(view)||(view!=='catalog'&&!state.account?.member);
   $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog','shared'].includes(view);
@@ -235,6 +238,10 @@ async function navigate(view, push=true) {
     }
     if(view==='friends'){
       await showFriends({api,busy,escape,message,current:()=>generation===state.generation});return;
+    }
+    if(view==='incomplete'){
+      await showIncompleteMetadata($('#content'), $('#result-count'), api, () => generation===state.generation);
+      return;
     }
     if(view==='shared'){
       if(!sharedRoute){sharedUnavailable();return;}
@@ -355,7 +362,7 @@ function renderSignIn() {
   $('#content').innerHTML=`<section class="account-panel"><h2>Sign in to your library</h2><p>${prompt}</p>${signInButtons()}</section>`;
 }
 function render() {
-  if(adminViews.includes(state.view)||['import','friends','profile'].includes(state.view))return;
+  if(adminViews.includes(state.view)||['import','friends','profile','incomplete'].includes(state.view))return;
   if(['reviews','submissions'].includes(state.view)){renderReviews();return;}
   if(state.view==='guide'){renderGuide();return;}
   const f=filters(),ownership=state.view==='wishlist'?1:0;

@@ -1,0 +1,50 @@
+using Microsoft.EntityFrameworkCore;
+using StarfleetLibrary.Core;
+using StarfleetLibrary.Server.Data;
+
+namespace StarfleetLibrary.Server;
+
+internal static class IncompleteCatalog
+{
+    private sealed record ReviewItem(CatalogEdition Edition, List<string> Reasons);
+
+    internal static async Task<IResult> List(string? reason, int? skip, int? take, LibraryDatabase db, CancellationToken ct)
+    {
+        if (reason is not (null or "" or "authors" or "cover" or "identifier" or "pageCount" or "publicationYear" or "publisher"))
+            return Results.BadRequest(new { field = "reason", error = "Choose a known missing field." });
+        if (skip < 0) return Results.BadRequest(new { field = "skip", error = "The page offset must be zero or greater." });
+        if (take is < 1 or > 100) return Results.BadRequest(new { field = "take", error = "Request between 1 and 100 editions." });
+
+        var offset = skip ?? 0;
+        var limit = take ?? 50;
+        var total = 0;
+        var page = new List<ReviewItem>(limit);
+        // Evaluate the approved metadata in one ordered stream on both providers. Only the requested page is retained.
+        var active = db.Definitions.AsNoTracking().Where(d => d.Version > 0 && !d.Withdrawn && d.ApprovedMetadata != null)
+            .OrderBy(d => d.Title).ThenBy(d => d.Id).Select(d => new { d.Id, d.WorkId, d.Version, d.ApprovedMetadata });
+        await foreach (var row in active.AsAsyncEnumerable().WithCancellation(ct))
+        {
+            var metadata = CatalogEndpoints.ApprovedMetadata(row.ApprovedMetadata!);
+            var reasons = Missing(metadata);
+            if (reasons.Count == 0 || !string.IsNullOrEmpty(reason) && !reasons.Contains(reason)) continue;
+            if (total >= offset && page.Count < limit)
+                page.Add(new(new CatalogEdition(row.Id, row.WorkId, row.Version, metadata), reasons));
+            total++;
+        }
+        var covers = await WorkCovers.ResolveAsync(db, page.Select(item => item.Edition.WorkId), ct);
+        return Results.Ok(new { total, items = page.Select(item => item with {
+            Edition = item.Edition with { FeaturedCoverAssetId = covers.GetValueOrDefault(item.Edition.WorkId) } }) });
+    }
+
+    private static List<string> Missing(EditionMetadata metadata)
+    {
+        var reasons = new List<string>();
+        if (string.IsNullOrWhiteSpace(metadata.Authors)) reasons.Add("authors");
+        if (string.IsNullOrWhiteSpace(metadata.CoverAssetId)) reasons.Add("cover");
+        if (string.IsNullOrWhiteSpace(metadata.Isbn) && string.IsNullOrWhiteSpace(metadata.PublisherIdentifier)) reasons.Add("identifier");
+        if (metadata.Format is BookFormat.Paperback or BookFormat.Hardcover && metadata.PageCount <= 0) reasons.Add("pageCount");
+        if (string.IsNullOrWhiteSpace(metadata.PublicationYear)) reasons.Add("publicationYear");
+        if (string.IsNullOrWhiteSpace(metadata.Publisher)) reasons.Add("publisher");
+        return reasons;
+    }
+}

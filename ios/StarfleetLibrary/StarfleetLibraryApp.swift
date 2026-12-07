@@ -125,6 +125,7 @@ private struct MoreScreen: View {
                     NavigationLink { DefinitionEditor() } label: { Label("Submit a book", systemImage: "plus.rectangle.on.rectangle") }
                     NavigationLink { ReviewScreen(mine: true) } label: { Label("My submissions", systemImage: "tray") }
                     NavigationLink { ReviewScreen(mine: false) } label: { Label("Review submissions", systemImage: "checklist") }
+                    NavigationLink { IncompleteMetadataScreen() } label: { Label("Incomplete metadata", systemImage: "text.magnifyingglass") }
                     if session.isAdmin {
                         NavigationLink { AdminScreen() } label: { Label("Administration", systemImage: "person.badge.key") }
                     }
