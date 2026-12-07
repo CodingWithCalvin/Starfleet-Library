@@ -66,7 +66,7 @@ struct ProposalMetadataReview {
             fields = []
             return
         }
-        let keys = ["title", "authors", "format", "isbn", "publisherIdentifier", "publicationType", "kind",
+        let keys = ["title", "authors", "format", "isbn", "publisherIdentifier", "publicationType",
                     "series", "bookNumber", "storyArcId", "storyArcPart", "publisher", "publicationYear", "edition",
                     "pageCount", "coverAssetId", "officialSourceUrl", "eligibilityNotes"]
         fields = keys.compactMap { key in
@@ -129,6 +129,9 @@ struct ProposalMetadataRows: View {
     @ViewBuilder private func fieldValue(_ key: String, _ value: JSON) -> some View {
         if key == "coverAssetId" && !value.text.isEmpty {
             CoverImage(assetID: value.text, title: title).frame(height: 130)
+        } else if key == "officialSourceUrl", let url = URL(string: value.text),
+                  url.scheme?.lowercased() == "https", let host = url.host, url.user == nil, url.password == nil {
+            Link(host + url.path, destination: url)
         } else {
             Text(ProposalMetadataReview.display(key, value))
         }

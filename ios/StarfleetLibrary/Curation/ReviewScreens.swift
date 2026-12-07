@@ -129,7 +129,7 @@ private struct ProposalDetail: View {
                     Text("The cover or edition changed. Submit a new proposal with the current artwork.").foregroundStyle(.secondary)
                 }
             }
-            if !isLink && !changesCover && !proposal["relatedEditions"].items.isEmpty {
+            if proposal["baseVersion"].int == 0 && !isLink && !changesCover && !proposal["relatedEditions"].items.isEmpty {
                 Section("Other editions of this work") {
                     ForEach(proposal["relatedEditions"].items, id: \.recordID) { edition in
                         NavigationLink {
@@ -242,6 +242,7 @@ struct ReportScreen: View {
 }
 
 struct HistoryScreen: View {
+    @EnvironmentObject private var session: LibrarySession
     let editionID: String
     var body: some View {
         CurationContent(path: "/api/catalog/\(editionID)/history") { revisions in
@@ -254,12 +255,12 @@ struct HistoryScreen: View {
                         CurationPerson(name: row["contributor"].text, avatar: row["avatarUrl"].text)
                         Text(CurationLabels.approval(row["approvalSource"].text)).font(.subheadline)
                         Text(CurationLabels.date(row["submittedAt"])).font(.caption)
-                        if row["targetEditionId"].isNull && row["coverEditionId"].isNull {
-                            let base = row["version"].int - 1
-                            let previous = revisions.items.first { $0["version"].int == base }?["metadata"]
-                            let comparison = ProposalMetadataReview(metadata: row["metadata"], baseVersion: base, baseline: previous)
-                            DisclosureGroup(comparison.heading) {
-                                ProposalMetadataRows(review: comparison, title: row["metadata"]["title"].text)
+                        if session.isSignedIn {
+                            NavigationLink("View reviewed changes") { ProposalScreen(id: row.recordID) }
+                        } else if row["targetEditionId"].isNull && row["coverEditionId"].isNull {
+                            DisclosureGroup("Published edition details") {
+                                ProposalMetadataRows(review: ProposalMetadataReview(metadata: row["metadata"], baseVersion: 0, baseline: nil),
+                                                     title: row["metadata"]["title"].text)
                             }
                         }
                     }
