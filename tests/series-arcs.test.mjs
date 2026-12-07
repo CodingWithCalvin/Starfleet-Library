@@ -71,12 +71,12 @@ test('explicitly selected arcs show unstarted gaps and intersect the main series
   assert.deepEqual(guide([],1,'section-31').items.map(i=>i.title),['Control','Rogue']);
   assert.equal(guide([entry('Rogue: Section 31')],null,'section-31').items.length,5);
   assert.equal(guide([entry('Rogue: Section 31',{format:2})],null,'section-31').items.length,6);
-  assert.ok(guide([],null,'section-31').items.every(i=>i.reasons.includes('Missing Section 31 · Novel')));
+  assert.ok(guide([],null,'section-31').items.every(i=>i.reasons.includes('Missing Section 31 · Novel. You selected this arc.')));
   const print=guide([],null,'typhon-pact'), ebooks=guide([],null,'typhon-pact',2,false);
   assert.equal(print.items.length,7); assert.equal(ebooks.items.length,8);
   assert.ok(!print.items.some(i=>i.title==='The Struggle Within'));
   const novella=ebooks.items.find(i=>i.title==='The Struggle Within');
-  assert.deepEqual(novella.reasons,['Missing Typhon Pact · Ebook novella']);
+  assert.deepEqual(novella.reasons,['Missing Typhon Pact · Ebook novella. You selected this arc.']);
   assert.deepEqual(novella.formats,['E-book']);
   assert.deepEqual(guide([],null,'typhon-pact',null,false).items.find(i=>i.title===novella.title).formats,['E-book']);
   assert.equal(guide([],null,'destiny').items.length,3);

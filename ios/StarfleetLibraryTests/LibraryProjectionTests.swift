@@ -63,7 +63,8 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertEqual(report.items.count, 1)
         let item = try XCTUnwrap(report.items.first)
         XCTAssertEqual(item.title, "The First Virtue")
-        XCTAssertEqual(item.why, ["On your wishlist (Paperback)", "Missing TNG #56", "Missing Double Helix · part 6 of 6"])
+        XCTAssertEqual(item.why, ["On your wishlist (Paperback)", "Missing TNG #56. You own other numbered TNG books.",
+                                  "Missing Double Helix · part 6 of 6. You started this arc."])
         XCTAssertEqual(item.formats, ["Paperback"])
         XCTAssertFalse(item.referenceISBN)
     }
@@ -121,14 +122,60 @@ final class LibraryProjectionTests: XCTestCase {
         filter.shelf.series = 1; filter.first = 1; filter.last = 1
         let projection = GuideProjection(rows: [owned])
         let print = projection.report(filter)
+        XCTAssertEqual(print.items.first?.formatExplanation, "Print editions only is on. You have no print copy.")
         filter.printOnly = false
         let broad = projection.report(filter)
         let missing = try XCTUnwrap(broad.items.first)
         XCTAssertEqual(print.items.map(\.id), broad.items.map(\.id))
         XCTAssertEqual(missing.formats, ["Print"])
-        XCTAssertEqual(missing.held, ["E-book"])
+        XCTAssertEqual(missing.explanationLines, ["Missing TNG #1. You selected the TNG numbered range.",
+                                                  "Missing a print copy for this run.", "Already owned as E-book"])
+        XCTAssertTrue(missing.matches("Already owned as E-book", kind: -1))
+        XCTAssertEqual(missing.lines.filter { $0 == "Why is this here?" }.count, 1)
+        filter.shelf.format = 0
+        XCTAssertEqual(projection.report(filter).items.first?.formatExplanation, "No paperback copy in your collection.")
         filter.shelf.format = 2
         XCTAssertTrue(projection.report(filter).items.isEmpty)
+    }
+
+    func testStartedContextWinsWhenBothFormatsGenerateTheSameGap() throws {
+        let other = try XCTUnwrap(ShelfReference.shared.numbers["number:1:2"])
+        let projection = GuideProjection(rows: [row(other.title, format: 2, isbn: other.isbn)])
+        var filter = GuideFilter()
+        filter.printOnly = false
+        filter.shelf.series = 1
+        filter.first = 1
+        filter.last = 1
+        let item = try XCTUnwrap(projection.report(filter).items.first { $0.id == "number:1:1" })
+        XCTAssertEqual(item.why, ["Missing TNG #1. You own other numbered TNG books."])
+
+        filter.shelf.arc = "double-helix"
+        let arcGap = try XCTUnwrap(projection.report(filter).items.first)
+        XCTAssertTrue(arcGap.why.contains { $0.hasSuffix("You selected this arc.") })
+    }
+
+    func testWishlistAloneDoesNotImplyMissingPrintRun() throws {
+        let projection = GuideProjection(rows: [row("Unnumbered test novel", format: 2), row("Unnumbered test novel", wish: true)])
+        var filter = GuideFilter()
+        filter.printOnly = false
+        let broad = try XCTUnwrap(projection.report(filter).items.first)
+        XCTAssertEqual(broad.explanationLines, ["On your wishlist (Paperback)", "Already owned as E-book"])
+        filter.printOnly = true
+        XCTAssertEqual(projection.report(filter).items.first?.formatExplanation, "Print editions only is on. You have no print copy.")
+    }
+
+    func testWishlistForStandaloneIncludesOmnibusWithoutClaimingTheFormatIsMissing() throws {
+        let arc = try XCTUnwrap(ShelfReference.shared.arcs.first { $0.id == "day-of-honor" })
+        let part = try XCTUnwrap(arc.parts.first)
+        let referenceISBN = try XCTUnwrap(part.isbns.first)
+        let series = try XCTUnwrap((part.series ?? arc.series).first)
+        let omnibus = row("Day of Honor Omnibus", series: 1)
+        let wish = row(part.title, series: series, wish: true, isbn: referenceISBN)
+        var filter = GuideFilter()
+        filter.shelf.arc = arc.id
+        filter.shelf.format = 0
+        let item = try XCTUnwrap(GuideProjection(rows: [omnibus, wish]).report(filter).items.first { !$0.wishes.isEmpty })
+        XCTAssertEqual(item.explanationLines, ["On your wishlist (Paperback)", "Already owned as Paperback (omnibus)"])
     }
 
     func testFilterAndGroupSixHundredShelfRows() {

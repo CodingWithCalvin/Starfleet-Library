@@ -1,5 +1,5 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
-import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js';
+import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js?v=guide-reasons';
 import {arcLabel} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
@@ -411,7 +411,8 @@ function renderGuide() {
   const matches = bookSearch(f.search);
   const rows = report.items.filter(item =>
     (f.kind === '' || item.kind === Number(f.kind)) &&
-    (matches(item.title) || matches(item.isbn) || item.reasons.some(matches) || item.formats.some(matches)));
+    (matches(item.title) || matches(item.isbn) || item.reasons.some(matches) || matches(item.formatReason) ||
+      item.formats.some(matches) || item.ownedFormats.some(matches)));
 
   $('#first').disabled = $('#last').disabled = series === null;
   const run = series === null ? 'numbered series you’ve started' : `${seriesCodes[series]} #${f.first}–${f.last}`;
@@ -420,10 +421,14 @@ function renderGuide() {
     f.physical ? 'Looking for paperbacks and hardcovers.' : 'Print gaps stay on the list. Other formats can add entries.';
   $('#page-description').textContent = `Your wishlist plus gaps in ${run} and ${arc?.name ?? 'story arcs you’ve started'}. ${scope}`;
   $('#result-count').textContent = `${rows.length} ${rows.length === 1 ? 'title' : 'titles'} to look for`;
-  const items = rows.map(item => `<article class="guide-item"><span class="tick" aria-hidden="true"></span>
-    <div><h3>${escape(item.title)}</h3><p class="guide-identifiers"><span>${escape(item.formats.join(', '))}</span>${item.isbn ? ` <span>${item.isbnIsReference ? 'Reference ISBN' : 'ISBN'} ${escape(item.isbn)}</span>` : ''}</p>
-      <ul class="guide-reasons" aria-label="Why this title is listed">${item.reasons.map(reason=>`<li>${escape(reason)}</li>`).join('')}</ul>
-      ${item.ownedFormats.length ? `<p>Already owned as ${escape(item.ownedFormats.join(', '))}</p>` : ''}
+  const items = rows.map((item, index) => `<article class="guide-item"><span class="tick" aria-hidden="true"></span>
+    <div class="guide-card-body">
+      <div class="guide-book"><h3>${escape(item.title)}</h3><p class="guide-identifiers"><span>Look for: ${escape(item.formats.join(', '))}</span>${item.isbn ? `<span>${item.isbnIsReference ? 'Reference ISBN' : 'ISBN'} ${escape(item.isbn)}</span>` : ''}</p></div>
+      <div class="guide-context"><h4 id="guide-why-${index}">Why is this here?</h4>
+        <ul class="guide-reasons" aria-labelledby="guide-why-${index}">${item.reasons.map(reason=>`<li>${escape(reason)}</li>`).join('')}</ul>
+        ${item.ownedFormats.length ? `<p class="guide-owned">Already owned as ${escape(item.ownedFormats.join(', '))}</p>` : ''}
+        ${item.formatReason ? `<p>${escape(item.formatReason)}</p>` : ''}
+      </div>
     </div></article>`).join('');
   $('#content').innerHTML = (items ? `<div class="guide-grid">${items}</div>` : '<p class="empty">No titles match this selection.</p>') +
     report.warnings.map(warning=>`<p class="muted">${escape(warning)}</p>`).join('');

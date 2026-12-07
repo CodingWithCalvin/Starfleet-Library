@@ -28,6 +28,24 @@ test('a full crossover omnibus filed under one franchise covers the other instal
   assert.equal(arcLabel(arcs, individual.book), 'Day of Honor · Book 2 of 4');
   assert.equal(report(entry(omnibus.book.title, {storyArcId:'none'})).ownedCount, 0);
 });
+test('gap explanations distinguish collection evidence from explicit filters', () => {
+  const arc = arcs.find(a => a.id === 'double-helix');
+  const scopedGuide = (entries, startedOnly, arcId) => buyingGuide(entries,novels,[arc],1,null,51,52,false,startedOnly,arcId);
+  const reasons = result => result.items.find(i => i.key==='number:1:52').reasons;
+  const number = 'Missing TNG #52. ';
+  const part = 'Missing Double Helix · part 2 of 6. ';
+  assert.deepEqual(reasons(scopedGuide([],true,arc.id)),[
+    number+'You selected the TNG numbered range.',part+'You selected this arc.'
+  ]);
+  assert.deepEqual(reasons(scopedGuide([],false,'')),[
+    number+'You selected the TNG numbered range.',part+'You included unstarted arcs.'
+  ]);
+  // Both scopes generate the same gaps, but only the broader scope has a matching owned book.
+  const firstDigital = entry(arc.parts[0].title,{isbn:arc.parts[0].isbns[0], format:2});
+  assert.deepEqual(reasons(scopedGuide([firstDigital],true,arc.id)),[
+    number+'You own other numbered TNG books.',part+'You started this arc.'
+  ]);
+});
 test('buying guide merges wishes, numbered gaps and arcs; ISBNs fill blank numbers', () => {
   assert.equal(novels.length,208);
   const helix = arcs.find(a => a.id === 'double-helix');
@@ -37,7 +55,7 @@ test('buying guide merges wishes, numbered gaps and arcs; ISBNs fill blank numbe
   const before = JSON.stringify(books), result = guide(books,51,56);
   assert.equal(result.items.length,1); assert.equal(result.items[0].reasons.length,3);
   assert.deepEqual(result.items[0].formats,['Paperback']);
-  assert.deepEqual(result.items[0].reasons,['On your wishlist (Paperback)','Missing TNG #56','Missing Double Helix · part 6 of 6']);
+  assert.deepEqual(result.items[0].reasons,['On your wishlist (Paperback)','Missing TNG #56. You own other numbered TNG books.','Missing Double Helix · part 6 of 6. You started this arc.']);
   assert.match(shoppingList(result),/Missing TNG #56/);
   assert.equal(JSON.stringify(books),before);
   books.push(entry('The First Virtue'));
@@ -54,12 +72,16 @@ test('hardcover wishes survive paperback ownership; ebooks do not fill print gap
   assert.equal(stillNeeded.length,1);
   assert.deepEqual(stillNeeded[0].formats,['Print']);
   assert.deepEqual(stillNeeded[0].ownedFormats,['E-book']);
-  assert.deepEqual(stillNeeded[0].reasons,['Missing TNG #1']);
+  assert.deepEqual(stillNeeded[0].reasons,['Missing TNG #1. You selected the TNG numbered range.']);
+  assert.equal(stillNeeded[0].formatReason,'Missing a print copy for this run.');
+  assert.equal(guide([digital],1,1).items[0].formatReason,'Print editions only is on. You have no print copy.');
+  assert.equal(guide([digital],1,1,1).items[0].formatReason,'No hardcover copy in your collection.');
   assert.equal(guide([digital],1,1,2,false).items.length,0);
   const omnibus = entry('Double Helix Omnibus',{format:2});
   const omnibusNeeds = guide([omnibus],51,56,null,false);
   assert.equal(omnibusNeeds.items.length,6);
   assert.ok(omnibusNeeds.items.every(item => item.ownedFormats.join() === 'E-book (omnibus)'));
+  assert.ok(omnibusNeeds.items.every(item => item.formatReason === 'Missing a print copy for this run.'));
   assert.match(shoppingList(omnibusNeeds), /Already own: E-book \(omnibus\)/);
   assert.equal(guide([omnibus],51,56,2,false).items.length,0);
   assert.equal(guide([omnibus],51,56).items.length,6);
@@ -93,9 +115,9 @@ test('broadening a shopping list keeps every print need and includes digitally s
   assert.ok(broad.items.some(i=>i.title==='A digital-only wish' && !printKeys.has(i.key)));
   const infection = broad.items.find(i=>i.key==='number:1:51');
   assert.deepEqual(infection.ownedFormats,['E-book']);
-  assert.deepEqual(infection.reasons,['Missing TNG #51']);
+  assert.deepEqual(infection.reasons,['Missing TNG #51. You own other numbered TNG books.']);
   const remaining = broad.items.find(i=>i.key==='number:1:52');
-  assert.deepEqual(remaining.reasons,['Missing TNG #52','Missing Double Helix · part 2 of 6']);
+  assert.deepEqual(remaining.reasons,['Missing TNG #52. You own other numbered TNG books.','Missing Double Helix · part 2 of 6. You started this arc.']);
   const explicitDigital = guide(entries,1,1,2,false,1);
   assert.ok(explicitDigital.items.every(i=>i.formats.every(f=>f==='E-book')));
   const logicalKeys = report => report.items.map(i=>i.key).sort();
@@ -109,12 +131,13 @@ test('wishlist and arc identification do not turn a filled or out-of-range numbe
   const audioWish = entry(last.title,{isbn:last.isbns[0], ownership:1,format:3});
   const outOfRange = guide([first, paperWish, audioWish, structuredClone(paperWish)],51,51,null,false);
   const part = outOfRange.items.find(i=>i.key==='number:1:56');
-  assert.deepEqual(part.reasons,['On your wishlist (Paperback, Audiobook)','Missing Double Helix · part 6 of 6']);
+  assert.deepEqual(part.reasons,['On your wishlist (Paperback, Audiobook)','Missing Double Helix · part 6 of 6. You started this arc.']);
   assert.deepEqual(part.formats,['Paperback','Audiobook']);
   const hardcover = entry(last.title,{isbn:last.isbns[0],format:1});
   const exactWish = guide([first,hardcover,paperWish],56,56).items.find(i=>i.key==='number:1:56');
   assert.deepEqual(exactWish.reasons,['On your wishlist (Paperback)']);
   assert.deepEqual(exactWish.ownedFormats,['Hardcover']);
+  assert.equal(exactWish.formatReason,'');
   assert.deepEqual(exactWish.gapFormats,[]);
   const alreadyOwned = guide([hardcover, entry(last.title,{isbn:last.isbns[0],format:1,ownership:1})],56,56);
   assert.ok(!alreadyOwned.items.some(i=>i.key==='number:1:56' || i.onWishlist));
@@ -128,7 +151,8 @@ test('an electronic wishlist target does not hide a separate print gap for the s
   assert.deepEqual(item.wishlistFormats,['E-book']);
   assert.deepEqual(item.gapFormats,['Print']);
   assert.deepEqual(item.formats,['E-book','Print']);
-  assert.deepEqual(item.reasons,['On your wishlist (E-book)','Missing TNG #10']);
+  assert.deepEqual(item.reasons,['On your wishlist (E-book)','Missing TNG #10. You selected the TNG numbered range.']);
+  assert.equal(item.formatReason,'');
   assert.equal(shoppingList(report).split('\n').length,1);
 });
 
