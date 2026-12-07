@@ -29,7 +29,7 @@ public sealed record EditionMetadata
     public EditionMetadata Normalize(EditionMetadata? previous = null) => this with
     {
         Title = Title.Trim(), Authors = Authors.Trim(), Isbn = IsbnUtility.Canonical(Isbn) ?? Isbn.Trim(),
-        PublisherIdentifier = PublisherIdentifier.Trim(), Publisher = Publisher.Trim(), PublicationYear = PublicationYear.Trim(),
+        PublisherIdentifier = PublisherIdentifier.Trim(), Publisher = PublisherNames.Standardize(Publisher), PublicationYear = PublicationYear.Trim(),
         Edition = Edition.Trim(), BookNumber = BookNumber.Trim(),
         OfficialSourceUrl = OfficialSourceUrl?.Trim() ?? previous?.OfficialSourceUrl ?? "",
         EligibilityNotes = EligibilityNotes?.Trim() ?? previous?.EligibilityNotes ?? ""

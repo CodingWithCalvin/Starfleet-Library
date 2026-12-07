@@ -20,11 +20,14 @@ public static class CatalogEndpoints
             {
                 var result = await lookup.FindEditionAsync(isbn, context.RequestAborted);
                 var book = result.Book;
-                return Results.Ok(new { book.Title, book.Authors, book.Isbn, book.Publisher, book.PublicationYear, book.PageCount,
+                return Results.Ok(new { book.Title, book.Authors, book.Isbn, publisher = PublisherNames.Standardize(book.Publisher), book.PublicationYear, book.PageCount,
                     book.Series, book.BookNumber, book.CoverUrl, result.SuggestedFormat, result.OfficialSourceUrl, result.MetadataSource });
             }
             catch (IsbnNotFoundException error) { return Results.NotFound(new { error = error.Message }); }
         }).RequireAuthorization().RequireRateLimiting("write");
+        app.MapGet("/api/catalog/publishers", async (LibraryDatabase db, CancellationToken ct) =>
+            Results.Ok(new { publishers = await PublisherDirectory.ApprovedNamesAsync(db, ct), aliases = PublisherNames.Aliases,
+                labels = PublisherNames.PickerLabels }));
         app.MapGet("/api/catalog", async (string? q, int? skip, LibraryDatabase db, CancellationToken ct) =>
         {
             var query = db.Definitions.AsNoTracking().Where(x => x.Version > 0 && !x.Withdrawn);
@@ -157,7 +160,13 @@ public static class CatalogEndpoints
     }
 
     public static CatalogEdition Edition(Definition definition) => new(definition.Id, definition.WorkId, definition.Version,
-        JsonSerializer.Deserialize<EditionMetadata>(definition.ApprovedMetadata!, CatalogService.Json)!);
+        ApprovedMetadata(definition.ApprovedMetadata!));
+
+    internal static EditionMetadata ApprovedMetadata(string json)
+    {
+        var metadata = JsonSerializer.Deserialize<EditionMetadata>(json, CatalogService.Json)!;
+        return metadata with { Publisher = PublisherNames.Standardize(metadata.Publisher) };
+    }
     public sealed record Submission(EditionMetadata Metadata, Guid? EditionId, long BaseVersion, Guid? WorkId, Guid? Supersedes);
     public sealed record ReviewRequest(bool Approve, bool ConfirmsLicense, bool ConfirmsMetadata, string? Comment, bool ConfirmsWorkLink = false, bool ConfirmsWorkCover = false);
     public sealed record LinkRequest(long BaseVersion, Guid TargetEditionId, long TargetVersion, Guid? CoverEditionId = null, long? CoverVersion = null);

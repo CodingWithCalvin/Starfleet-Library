@@ -186,6 +186,15 @@ body[data-view=profile] .result-bar{display:none}
   #guest-preferences{padding:8px;font-size:12px}
   .profile-card{padding:16px}
 }
+.publisher-picker{position:relative;min-width:0}
+.publisher-input{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 4px;margin-top:5px}
+.publisher-input .form-error{grid-column:1/-1;grid-row:2}
+#publisher-browse{grid-column:2;grid-row:1}
+#publisher-options{position:absolute;z-index:2;left:0;right:0;max-height:13rem;overflow:auto;list-style:none;background:var(--surface);color:var(--text);border:1px solid var(--line);box-shadow:var(--shadow);margin:2px 0;padding:3px}
+#publisher-options li{padding:8px;cursor:pointer;overflow-wrap:anywhere}
+#publisher-options :is(li:hover,[aria-selected=true]){background:var(--raised);outline:1px solid var(--accent);outline-offset:-1px}
+#publisher-hint{display:block;margin-top:5px}
+#publisher-mode{color:var(--accent);background:transparent;border:none;text-decoration:underline;padding:3px 0;min-height:32px}
 .edition-comparison{table-layout:fixed}
 .edition-comparison :is(th,td){white-space:normal;overflow-wrap:anywhere;vertical-align:top}
 .edition-comparison th:first-child{width:22%}

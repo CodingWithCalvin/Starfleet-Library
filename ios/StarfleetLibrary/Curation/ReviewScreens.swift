@@ -70,6 +70,7 @@ private struct ProposalDetail: View {
     @State private var confirmsCover = false
     @State private var comment = ""
     @StateObject private var reviewFeedback = AccountFeedback()
+    @State private var publisherDirectory: CatalogPublishers?
     private var id: String { proposal["id"].text }
     private var metadata: JSON { proposal["metadata"] }
     private var mine: Bool { proposal["submitterId"].text == session.member["id"].text }
@@ -110,7 +111,17 @@ private struct ProposalDetail: View {
                     }
                 }
             } else if !changesCover {
-                Section("Submitted metadata") { MetadataRows(metadata: metadata) }
+                Section("Submitted metadata") {
+                    if pending, let directory = publisherDirectory, !metadata["publisher"].text.isEmpty,
+                       !directory.isApproved(metadata["publisher"].text) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Label("Proposed publisher", systemImage: "building.2").font(.headline)
+                            Text("Approval adds “\(directory.preferredName(for: metadata["publisher"].text))” to the publisher list.")
+                                .font(.subheadline)
+                        }
+                    }
+                    MetadataRows(metadata: metadata)
+                }
             }
             if changesCover {
                 FeaturedCoverComparison(change: workCover)
@@ -185,6 +196,12 @@ private struct ProposalDetail: View {
                 }
             }
             NavigationLink("Report a problem") { ReportScreen(subjectID: id, isProposal: true) }
+        }
+        .task(id: pending) {
+            guard pending, !isLink, !changesCover, !metadata["publisher"].text.isEmpty else { return }
+            if let response = try? await session.get("/api/catalog/publishers"), !Task.isCancelled {
+                publisherDirectory = try? CatalogPublishers(response)
+            }
         }
     }
 

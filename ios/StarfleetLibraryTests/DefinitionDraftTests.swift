@@ -8,6 +8,50 @@ final class DefinitionDraftTests: XCTestCase {
         "storyArcId": .string("a-time-to"), "storyArcPart": .number(2), "coverAssetId": .string("test-cover")
     ])
 
+    private func publisherDirectory() throws -> CatalogPublishers {
+        try CatalogPublishers(.object([
+            "publishers": .array(["Pioneer Books", "Pocket Books", "DK"].map(JSON.string)),
+            "aliases": .object(["Dorling Kindersley": .string("DK"), "Legacy Pocket": .string("Pocket Books")]),
+            "labels": .object(["DK": .string("DK (Dorling Kindersley)")])
+        ]))
+    }
+
+    func testPublisherPickerSearchesAliasesAndDisplaysOfficialLabelsInOrder() throws {
+        let publishers = try publisherDirectory()
+        XCTAssertEqual(publishers.names.map { publishers.displayName(for: $0) }, ["DK (Dorling Kindersley)", "Pioneer Books", "Pocket Books"])
+        XCTAssertEqual(publishers.matching(" Dorling  Kindersley "), ["DK"])
+        XCTAssertEqual(publishers.matching("kinders"), ["DK"])
+        XCTAssertEqual(publishers.matching("pocket"), ["Pocket Books"])
+        XCTAssertTrue(publishers.isApproved("dk (dorling kindersley)"))
+        XCTAssertEqual(publishers.preferredName(for: "DK (Dorling Kindersley)"), "DK")
+        XCTAssertEqual(publishers.preferredName(for: "LEGACY  Pocket"), "Pocket Books")
+        XCTAssertFalse(publishers.isApproved("Pocket Books UK"))
+        XCTAssertThrowsError(try CatalogPublishers(.null))
+    }
+
+    func testPublisherLookupsAndExistingRevisionsKeepTheCanonicalPayloadAndManualChoice() throws {
+        let publishers = try publisherDirectory()
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        draft.applyLookup(.object(["publisher": .string("Dorling Kindersley")]))
+        draft.publishers = publishers
+        XCTAssertEqual(publishers.displayName(for: draft["publisher"]), "DK (Dorling Kindersley)")
+        XCTAssertEqual(draft.submission["metadata"]["publisher"], .string("DK"))
+        draft.edit("isbn", "new search")
+        XCTAssertEqual(draft["publisher"], "")
+        draft.edit("publisher", " New   Imprint ")
+        draft.applyLookup(.object(["publisher": .string("DK")]))
+        XCTAssertFalse(publishers.isApproved(draft["publisher"]))
+        XCTAssertEqual(draft.submission["metadata"]["publisher"], .string("New Imprint"))
+
+        let existing: JSON = .object(["id": .string("edition"), "version": .number(1),
+                                      "metadata": .object(["publisher": .string("legacy pocket")])])
+        var revision = DefinitionDraft(edition: existing, proposal: nil, related: nil, row: nil)
+        revision.publishers = publishers
+        XCTAssertEqual(revision.submission["metadata"]["publisher"], .string("Pocket Books"))
+        revision.edit("publisher", "Dorling Kindersley")
+        XCTAssertEqual(revision.submission["metadata"]["publisher"], .string("DK"))
+    }
+
     func testPublisherCoverQueryOnlySharesTheOfficialBookPath() {
         var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
         XCTAssertEqual(draft.publisherCoverQuery, ["source": "publisher"])

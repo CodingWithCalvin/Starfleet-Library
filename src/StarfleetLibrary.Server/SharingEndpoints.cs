@@ -326,7 +326,7 @@ public static class SharingEndpoints
             profile = new { owner.Bio, owner.Location, owner.FavoriteSeries, avatarUrl },
             editions = editions.Select(e =>
         {
-            var m = JsonSerializer.Deserialize<EditionMetadata>(e.ApprovedMetadata!, CatalogService.Json)!;
+            var m = CatalogEndpoints.ApprovedMetadata(e.ApprovedMetadata!);
             return new { e.Id, e.WorkId, featuredCoverAssetId = covers.GetValueOrDefault(e.WorkId), count = e.CopyCount, metadata = new { m.Title, m.Authors, m.Isbn, m.Format, m.Kind,
                 m.Series, m.PublicationYear, m.BookNumber, m.CoverAssetId, m.StoryArcId, m.StoryArcPart, m.Publisher } };
         }) });

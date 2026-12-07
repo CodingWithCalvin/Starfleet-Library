@@ -79,6 +79,8 @@ public static class ModerationEndpoints
         admin.MapGet("/definitions/{id:guid}", async (Guid id, LibraryDatabase db) =>
         {
             var definition = await db.Definitions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id); if (definition is null) return Results.NotFound();
+            if (definition.ApprovedMetadata is { } approved)
+                definition.ApprovedMetadata = JsonSerializer.Serialize(CatalogEndpoints.ApprovedMetadata(approved), CatalogService.Json);
             var proposals = await db.Proposals.AsNoTracking().Where(x => x.EditionId == id).OrderByDescending(x => x.SubmittedAt)
                 .Select(p => new { p.Id, p.EditionId, p.SubmitterId, p.BaseVersion, p.Metadata, p.State, p.SubmittedAt, p.BootstrapImportId, p.CoverAssetId,
                     TargetEditionId = p.WorkLink == null ? (Guid?)null : p.WorkLink.TargetEditionId,
