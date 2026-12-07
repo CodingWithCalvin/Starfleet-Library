@@ -134,7 +134,7 @@ struct LibraryScreen: View {
     }
 
     private func destination(_ row: ShelfRow, group: [ShelfRow] = []) -> some View {
-        EditionScreen(edition: row.edition, group: group, shared: kind == .shared, knownWithdrawn: snapshot.withdrawn.contains(row.edition["id"].text), selectedCopy: row.copy)
+        EditionScreen(edition: row.edition, group: group, shared: kind == .shared, catalog: kind == .catalog, knownWithdrawn: snapshot.withdrawn.contains(row.edition["id"].text), selectedCopy: row.copy)
     }
 
     private func coverGrid(_ rows: [ShelfRow]) -> some View {
@@ -153,9 +153,16 @@ struct LibraryScreen: View {
                                 }
                             }.padding(5)
                         }
+                        .overlay(alignment: .topTrailing) {
+                            if kind == .catalog, row.edition.linkedEditionLabel != nil {
+                                Label(String(row.edition["linkedEditionCount"].int), systemImage: "link")
+                                    .font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 3)
+                                    .background(.black.opacity(0.8), in: Capsule()).foregroundStyle(.white).padding(5)
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(([row.title] + group.formatBadges).joined(separator: ", "))
+                .accessibilityLabel(([row.title] + group.formatBadges + [kind == .catalog ? row.edition.linkedEditionLabel : nil].compactMap { $0 }).joined(separator: ", "))
             }
         }
     }
@@ -169,6 +176,7 @@ struct LibraryScreen: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.typeLabel).font(.caption.bold()).foregroundStyle(.secondary)
                             Text(row.title).font(.headline)
+                            if kind == .catalog, let label = row.edition.linkedEditionLabel { LinkedEditionBadge(text: label) }
                             Text(row.authors).font(.subheadline)
                             let format = row.formatLabel + (row.count > 1 ? " ×\(row.count)" : "")
                             Text([format, row.condition?.label].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
@@ -190,19 +198,23 @@ struct LibraryScreen: View {
                     Divider()
                     NavigationLink { destination(row) } label: {
                         tableRow([row.title, row.authors, row.typeLabel, row.formatLabel, row.metadata["isbn"].text, String(row.count)] +
-                            (kind == .collection ? [row.condition?.label ?? ""] : []))
+                            (kind == .collection ? [row.condition?.label ?? ""] : []),
+                            linkedEditionLabel: kind == .catalog ? row.edition.linkedEditionLabel : nil)
                     }.buttonStyle(.plain)
                 }
             }
         }
     }
 
-    private func tableRow(_ values: [String]) -> some View {
+    private func tableRow(_ values: [String], linkedEditionLabel: String? = nil) -> some View {
         let widths: [CGFloat] = [184, 138, 95, 85, 125, 55, 90]
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             ForEach(values.indices, id: \.self) { index in
-                Text(values[index]).font(index == 0 ? .subheadline.weight(.semibold) : .subheadline)
-                    .frame(width: widths[index], alignment: .leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(values[index]).font(index == 0 ? .subheadline.weight(.semibold) : .subheadline)
+                    if index == 0, let linkedEditionLabel { LinkedEditionBadge(text: linkedEditionLabel) }
+                }
+                .frame(width: widths[index], alignment: .leading)
             }
         }.padding(.vertical, 9).contentShape(Rectangle())
     }

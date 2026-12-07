@@ -2,6 +2,23 @@ import {compareLabels, formats, seriesNames} from './shared/catalog.js';
 import {escape} from './member-avatar.js';
 import {coverChoices} from './featured-covers.js';
 
+export function linkedEditionButton(id, count, admin = false) {
+  if (!Number.isInteger(count) || count < 2) return '';
+  const label = count + ' linked editions';
+  return `<button type="button" class="linked-edition-count" data-linked-editions="${escape(id)}"${admin ? ' data-admin-group' : ''} aria-label="${label}" title="${label}" aria-haspopup="dialog">
+    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a4 4 0 0 0 6 1l4-4a4 4 0 0 0-6-6l-2 2m2 5a4 4 0 0 0-6-1l-4 4a4 4 0 0 0 6 6l2-2"/></svg>
+    <span>${count}<span class="linked-edition-words"> linked editions</span></span></button>`;
+}
+
+export function linkedEditionList(editions, admin, selectedId) {
+  const attribute = admin ? 'data-admin-definition' : 'data-edition';
+  return `<ul class="linked-edition-list">${editions.map(({id, metadata:m}) => {
+    const identifier = m.isbn ? 'ISBN ' + m.isbn : m.publisherIdentifier && 'Publisher ID ' + m.publisherIdentifier;
+    const details = [formats[m.format], identifier, m.publisher, m.publicationYear].filter(Boolean).join(' · ');
+    return `<li><button type="button" ${attribute}="${escape(id)}"><strong>${escape(m.title)}</strong><small>${escape(details)}</small>${id === selectedId ? '<small class="linked-edition-current">This edition</small>' : ''}</button></li>`;
+  }).join('')}</ul>`;
+}
+
 export function editionLinkDescription(source, target, state = 0) {
   const first = formats[source.format]?.toLowerCase();
   const second = formats[target.format]?.toLowerCase();

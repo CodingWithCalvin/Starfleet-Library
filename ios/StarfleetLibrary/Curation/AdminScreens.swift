@@ -64,6 +64,7 @@ private struct AdminDirectory: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item["title"].text).font(.headline)
                                 Text([item["isbn13"].text, definitionStatus(item)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption)
+                                if let label = item.linkedEditionLabel { LinkedEditionBadge(text: label) }
                                 if !item["pendingProposalId"].isNull { Text("Revision awaiting review").font(.caption).foregroundStyle(.tint) }
                             }
                         }
@@ -108,6 +109,11 @@ private struct AdminDefinition: View {
             List {
                 Section(definition["title"].text) {
                     Text(definitionStatus(definition))
+                    if let label = response.linkedEditionLabel {
+                        NavigationLink {
+                            LinkedEditionsScreen(editionID: id) { linked in AdminDefinition(id: linked["id"].text) }
+                        } label: { LinkedEditionBadge(text: label) }
+                    }
                     if published { MetadataRows(metadata: metadata) }
                 }
                 if published {

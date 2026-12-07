@@ -12,6 +12,7 @@ test('public cover view uses the featured artwork even when the contributing edi
   await page.getByRole('combobox', {name:'Format',exact:true}).selectOption({label:'Hardcover'});
   await expect(page.locator('.cover-tile img')).toHaveAttribute('src', '/api/covers/chosen-artwork');
   await expect(page.locator('.cover-tile')).toContainText('Hardcover ×2');
+  await expect(page.locator('#content [data-linked-editions]')).toHaveCount(0);
   await page.getByRole('combobox', {name:'Layout',exact:true}).selectOption('cards');
   await expect(page.locator('.book-card img')).toHaveAttribute('src', '/api/covers/edition-artwork');
   edition.featuredCoverAssetId = 'missing-artwork';
@@ -142,7 +143,17 @@ test('members compare existing editions and explicitly review a link before the 
     await page.getByLabel('Search all definitions').fill(source.metadata.isbn);
     await page.locator('#admin-search').getByRole('button', {name:'Search',exact:true}).click();
     const row = page.locator('#admin-definitions tbody tr').filter({hasText:source.metadata.isbn});
+    // Only the approved paperback/hardcover link is visible until the ebook link passes review.
+    await row.getByRole('button', {name:'2 linked editions',exact:true}).click();
+    await expect(dialog.getByRole('heading', {name:'Linked editions',exact:true})).toBeVisible();
+    await expect(dialog).toContainText(source.metadata.isbn);
+    await expect(dialog).toContainText(sibling.metadata.isbn);
+    await expect(dialog).not.toContainText(target.metadata.isbn);
+    await dialog.getByRole('button').filter({hasText:sibling.metadata.isbn}).click();
+    await expect(dialog.locator(`[data-correct="${sibling.id}"]`)).toBeVisible();
+    await page.locator('#close-dialog').click();
     await row.getByRole('button', {name:title,exact:true}).click();
+    await expect(dialog.getByRole('button', {name:'2 linked editions',exact:true})).toBeVisible();
     await dialog.locator(`[data-proposal="${proposal.id}"]`).click();
     await expect(dialog.getByRole('heading', {name:'Link these editions',exact:true})).toBeVisible();
     await expect(dialog.getByRole('table', {name:'Compare editions'})).toContainText(target.metadata.isbn);
@@ -177,6 +188,35 @@ test('members compare existing editions and explicitly review a link before the 
     await expect(dialog).toContainText('Approval linked the paperback and e-book editions');
     await expect(dialog.getByRole('heading', {name:'Featured cover',exact:true})).toBeVisible();
     await expect(dialog.getByRole('button', {name:'Approve as administrator'})).toHaveCount(0);
+
+    await reader.context().clearCookies();
+    await reader.goto('/?view=catalog');
+    const catalog = reader.locator('#content');
+    const layout = reader.getByRole('combobox', {name:'Layout',exact:true});
+    const search = reader.getByRole('searchbox');
+    const linkedEditions = catalog.getByRole('button', {name:'2 linked editions',exact:true});
+    await search.fill(source.metadata.isbn);
+    for (const view of ['table','cards','covers']) {
+      await layout.selectOption(view);
+      await expect(linkedEditions).toBeVisible();
+    }
+    await linkedEditions.click();
+    await expect(review.getByRole('heading', {name:'Linked editions',exact:true})).toBeVisible();
+    await expect(review).toContainText(source.metadata.isbn);
+    await expect(review).toContainText('Paperback');
+    await expect(review).toContainText('E-book');
+    await expect(review).not.toContainText(sibling.metadata.isbn);
+    const ebook = review.getByRole('button').filter({hasText:target.metadata.isbn});
+    await expect(ebook).toContainText(title);
+    await ebook.click();
+    await expect(review.getByRole('heading', {name:title,exact:true})).toBeVisible();
+    await expect(review).toContainText(target.metadata.isbn);
+    await expect(review.getByRole('button', {name:'2 linked editions',exact:true})).toBeVisible();
+    await reader.locator('#close-dialog').click();
+    await expect(search).toHaveValue(source.metadata.isbn);
+    await search.fill(sibling.metadata.isbn);
+    await expect(catalog.locator('.cover-tile')).toContainText('Hardcover');
+    await expect(catalog.locator('[data-linked-editions]')).toHaveCount(0);
 
     await page.goto('/?view=catalog');
     await page.getByRole('searchbox').fill(title);
