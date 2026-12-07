@@ -59,7 +59,20 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 15))
         result.tap()
         XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 10))
+        let link = app.buttons["Link editions"]
+        for _ in 0..<8 where !link.isHittable { app.swipeUp() }
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Link editions"].waitForExistence(timeout: 10))
+        let query = app.textFields["Title or ISBN"]
+        XCTAssertEqual(query.value as? String, "Scanner print")
+        let findEditions = app.buttons["Find editions"]
+        for _ in 0..<4 where !findEditions.isHittable { app.swipeUp() }
+        findEditions.tap()
+        XCTAssertTrue(app.staticTexts["No matching editions in a different work."].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["Propose edition link"].exists)
+        app.navigationBars["Link editions"].buttons.element(boundBy: 0).tap()
         let add = app.buttons["Add to wishlist"]
+        for _ in 0..<5 where !add.isHittable { app.swipeDown() }
         for _ in 0..<6 where !add.isHittable { app.swipeUp() }
         XCTAssertTrue(add.isHittable)
         add.tap()

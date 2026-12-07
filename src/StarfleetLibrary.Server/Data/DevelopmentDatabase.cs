@@ -21,7 +21,7 @@ internal static class DevelopmentDatabase
         var missing = new HashSet<string>
         {
             nameof(db.PasswordAccounts), nameof(db.EmailTickets), nameof(db.SpreadsheetCandidates), nameof(db.SpreadsheetCopies),
-            nameof(db.SharingProfiles), nameof(db.Friendships), nameof(db.MemberProfiles)
+            nameof(db.SharingProfiles), nameof(db.Friendships), nameof(db.MemberProfiles), nameof(db.EditionWorkLinks)
         };
         missing.ExceptWith(tables);
         if (missing.Count != 0)

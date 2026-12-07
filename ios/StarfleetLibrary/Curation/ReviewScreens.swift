@@ -12,6 +12,7 @@ struct ReviewScreen: View {
                         NavigationLink { ProposalScreen(id: row["id"].text) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(row["metadata"]["title"].text).font(.headline)
+                                if !row["targetEditionId"].isNull { Label("Edition link", systemImage: "link").font(.caption) }
                                 Text([CurationLabels.display("format", row["metadata"]["format"]), CurationLabels.choice(CurationLabels.states, row["state"])].joined(separator: " · "))
                                 Text(row["state"].int == 1 ? CurationLabels.approval(row["approvalSource"].text) : "\(row["approvals"].int) of \(row["requiredApprovals"].int) approvals")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -64,12 +65,16 @@ private struct ProposalDetail: View {
     let proposal: JSON
     @State private var license = false
     @State private var verified = false
+    @State private var confirmsLink = false
     @State private var comment = ""
     @StateObject private var reviewFeedback = AccountFeedback()
     private var id: String { proposal["id"].text }
     private var metadata: JSON { proposal["metadata"] }
     private var mine: Bool { proposal["submitterId"].text == session.member["id"].text }
     private var pending: Bool { proposal["state"].int == 0 }
+    private var workLink: JSON { proposal["workLink"] }
+    private var isLink: Bool { !workLink.isNull }
+    private var staleLink: Bool { isLink && (workLink["stale"].flag || workLink["targetEdition"].isNull) }
 
     var body: some View {
         List {
@@ -83,9 +88,22 @@ private struct ProposalDetail: View {
                 }
             }
 
-            Section("Submitted metadata") { MetadataRows(metadata: metadata) }
+            if isLink {
+                Section("Edition to move") { EditionLinkFacts(metadata: metadata) }
+                Section("Edition whose work this will join") {
+                    if !workLink["targetEdition"].isNull {
+                        EditionLinkFacts(metadata: workLink["targetEdition"]["metadata"])
+                    }
+                    if pending && staleLink {
+                        Text("One of these editions changed. This link requires a new proposal using the current editions.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Section("Submitted metadata") { MetadataRows(metadata: metadata) }
+            }
             let current = proposal["current"]["metadata"]
-            if pending && !current.isNull {
+            if pending && !isLink && !current.isNull {
                 Section("Proposed changes") {
                     ForEach(metadata.fields.keys.filter { metadata[$0] != current[$0] }.sorted(), id: \.self) { key in
                         VStack(alignment: .leading) {
@@ -111,16 +129,19 @@ private struct ProposalDetail: View {
                 }
             }
             if pending && !mine { communitySection }
-            if pending && mine {
+            if pending && mine && !isLink {
                 Section {
                     NavigationLink("Revise submission") { DefinitionEditor(proposal: proposal) }
                 } footer: { Text("Submitting a revision restarts community voting.") }
             }
             if pending && session.isAdmin {
                 Section("Administrator decision") {
-                    if !proposal["withdrawn"].flag && proposal["baseVersion"].int == proposal["current"]["version"].int {
+                    if !proposal["withdrawn"].flag && !staleLink && proposal["baseVersion"].int == proposal["current"]["version"].int {
                         NavigationLink("Approve as administrator") {
-                            ReasonScreen(title: "Approve as administrator", detail: "Publish \(metadata["title"].text) in the shared catalog.", path: "/api/admin/proposals/\(id)/approve", verifies: true, requiresReason: false)
+                            ReasonScreen(title: "Approve as administrator",
+                                         detail: isLink ? "Group these catalog editions as one work." : "Publish \(metadata["title"].text) in the shared catalog.",
+                                         path: "/api/admin/proposals/\(id)/approve", verifies: true, requiresReason: false,
+                                         linkEditions: isLink ? (source: metadata, target: workLink["targetEdition"]["metadata"]) : nil)
                         }
                     }
                     NavigationLink("Reject submission") {
@@ -157,21 +178,28 @@ private struct ProposalDetail: View {
             Toggle("I checked the edition, ISBN, format, artwork, and metadata.", isOn: $verified)
                 .onChange(of: verified) { _, _ in reviewFeedback.clear("confirmsMetadata") }
             reviewFeedback.feedback("confirmsMetadata")
+            if isLink {
+                Toggle("I verified these editions are the same work.", isOn: $confirmsLink)
+                    .onChange(of: confirmsLink) { _, _ in reviewFeedback.clear("confirmsWorkLink") }
+                reviewFeedback.feedback("confirmsWorkLink")
+            }
             TextField("Review notes (optional for approval)", text: $comment, axis: .vertical).lineLimit(2...6)
                 .onChange(of: comment) { _, _ in reviewFeedback.clear("comment") }
             reviewFeedback.feedback("comment")
-            Button("Approve this revision") { reviewFeedback.run("vote") { try await vote(true) } }
-                .disabled(!license || !verified || reviewFeedback.active != nil)
+            Button(isLink ? "Approve edition link" : "Approve this revision") { reviewFeedback.run("vote") { try await vote(true) } }
+                .disabled(!license || !verified || (isLink && !confirmsLink) || staleLink || reviewFeedback.active != nil)
             Button("Request a correction") { reviewFeedback.run("vote") { try await vote(false) } }
                 .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reviewFeedback.active != nil)
             reviewFeedback.feedback("vote")
         }
     }
     private func vote(_ approve: Bool) async throws {
-        _ = try await session.post("/api/proposals/\(id)/review", .object([
+        var fields: [String: JSON] = [
             "approve": .bool(approve), "confirmsLicense": .bool(license),
             "confirmsMetadata": .bool(verified), "comment": .string(comment)
-        ]))
+        ]
+        if isLink && approve { fields["confirmsWorkLink"] = .bool(confirmsLink) }
+        _ = try await session.post("/api/proposals/\(id)/review", .object(fields))
         session.changed()
         comment = ""
     }

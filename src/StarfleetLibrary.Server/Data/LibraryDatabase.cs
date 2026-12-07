@@ -13,6 +13,7 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     public DbSet<Work> Works => Set<Work>();
     public DbSet<Definition> Definitions => Set<Definition>();
     public DbSet<Proposal> Proposals => Set<Proposal>();
+    public DbSet<EditionWorkLink> EditionWorkLinks => Set<EditionWorkLink>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<PersonalCopy> Copies => Set<PersonalCopy>();
     public DbSet<BootstrapImport> BootstrapImports => Set<BootstrapImport>();
@@ -75,6 +76,9 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<Proposal>().HasOne<Member>().WithMany().HasForeignKey(x => x.SubmitterId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Proposal>().HasOne<BootstrapImport>().WithMany().HasForeignKey(x => x.BootstrapImportId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Proposal>().Property(x => x.State).IsConcurrencyToken();
+        model.Entity<EditionWorkLink>().HasKey(x => x.ProposalId);
+        model.Entity<EditionWorkLink>().HasOne<Proposal>().WithOne(x => x.WorkLink).HasForeignKey<EditionWorkLink>(x => x.ProposalId);
+        model.Entity<EditionWorkLink>().HasOne<Definition>().WithMany().HasForeignKey(x => x.TargetEditionId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Review>().HasKey(x => new { x.ProposalId, x.MemberId });
         model.Entity<Review>().HasOne<Proposal>().WithMany().HasForeignKey(x => x.ProposalId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Review>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
@@ -149,6 +153,8 @@ public sealed class Definition
 }
 public sealed class Proposal
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public EditionWorkLink? WorkLink { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid EditionId { get; set; }
     public Guid SubmitterId { get; set; }
@@ -158,6 +164,15 @@ public sealed class Proposal
     public long SubmittedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public Guid? BootstrapImportId { get; set; }
     public string? CoverAssetId { get; set; }
+}
+public sealed class EditionWorkLink
+{
+    public Guid ProposalId { get; set; }
+    public Guid SourceWorkId { get; set; }
+    public Guid TargetEditionId { get; set; }
+    public Guid TargetWorkId { get; set; }
+    public long TargetVersion { get; set; }
+    public string TargetMetadata { get; set; } = "";
 }
 public sealed class Review
 {

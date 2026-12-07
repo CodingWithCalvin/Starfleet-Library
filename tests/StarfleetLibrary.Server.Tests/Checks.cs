@@ -252,6 +252,12 @@ try
     await using (var scope = factory.Services.CreateAsyncScope())
         await ScannerChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[2], members[2].Id, clients[4]);
     Pass("barcode lookups distinguish exact copies, linked formats and comic issues while isolating member shelves");
+    if (!browserTests)
+    {
+        await using var linkScope = factory.Services.CreateAsyncScope();
+        await EditionLinkChecks.Run(linkScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients);
+        Pass("reviewed edition links preserve exact ISBNs and copies, and surface other owned formats after approval");
+    }
     await TitleLookupChecks.Run(anonymous, clients[7]);
     Pass("title lookup finds and ranks external editions, handles missing sources, and requires a signed-in member");
     await IsbnCoverChecks.Run(anonymous, clients[7], coverLookup);

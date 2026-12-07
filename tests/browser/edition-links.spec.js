@@ -1,0 +1,99 @@
+import {test, expect} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+
+test('members compare existing editions and explicitly review a link before the covers group', async ({page, browser, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  const signIn = (client, cookie) => client.context().addCookies([{name:'Starfleet.Session', value:cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  const title = 'A Fury Scorned — edition link fixture';
+  await signIn(page, fixture.cookie);
+  const csrf = (await (await page.request.get('/api/account')).json()).csrf;
+  async function publishEdition(format, isbn, workId, kind = 0) {
+    const response = await page.request.post('/api/proposals', {headers:{'X-CSRF-Token':csrf}, data:{
+      metadata:{title, authors:'Pamela Sargent and George Zebrowski', publisher:'Pocket Books', series:1, bookNumber:'43', format, isbn, kind, publicationType:kind}, workId
+    }});
+    expect(response.ok(), await response.text()).toBe(true);
+    const created = await response.json();
+    const approval = await page.request.post('/api/admin/proposals/' + created.id + '/approve', {
+      headers:{'X-CSRF-Token':csrf}, data:{reason:'',confirmsLicense:true,confirmsMetadata:true}
+    });
+    expect(approval.ok(), await approval.text()).toBe(true);
+    return await (await page.request.get('/api/catalog/' + created.editionId)).json();
+  }
+  const source = await publishEdition(0, '9781234567804');
+  const target = await publishEdition(2, '9781234567811');
+  const sibling = await publishEdition(1, '9781234567828', source.workId);
+  await publishEdition(0, '9781234567835', undefined, 1);
+  const reader = await browser.newPage({baseURL});
+  try {
+    await reader.goto('/?view=catalog&definition=' + source.id);
+    await expect(reader.getByRole('dialog').getByRole('heading', {name:title, exact:true})).toBeVisible();
+    await expect(reader.getByRole('button', {name:'Link editions', exact:true})).toHaveCount(0);
+    await signIn(reader, fixture.scannerCookie);
+    await page.goto('/?view=catalog&definition=' + source.id);
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', {name:'Link editions', exact:true}).click();
+    const query = dialog.getByRole('searchbox');
+    const find = dialog.getByRole('button', {name:'Find editions'});
+    const select = dialog.getByRole('combobox', {name:'Edition to join'});
+    const compare = dialog.getByRole('table', {name:'Compare editions'});
+    const submit = dialog.getByRole('button', {name:'Submit link for review'});
+    await expect(query).toHaveValue(title);
+    await find.click();
+    await expect(select.locator('option')).toHaveCount(2);
+    await expect(select).toHaveValue('');
+    await expect(submit).toBeDisabled();
+    await select.selectOption(target.id);
+    await page.setViewportSize({width:390,height:844});
+    expect(await compare.evaluate(table => table.clientWidth <= table.parentElement.clientWidth)).toBe(true);
+    await expect(compare.getByRole('row', {name:/ISBN/})).toContainText(source.metadata.isbn);
+    await expect(compare.getByRole('row', {name:/ISBN/})).toContainText(target.metadata.isbn);
+    await expect(compare.getByRole('row', {name:/Format/})).toContainText('E-book');
+    await query.fill(target.metadata.isbn);
+    await expect(submit).toBeHidden();
+    await find.click();
+    await expect(select).toHaveValue('');
+    await select.selectOption(target.id);
+    const posted = page.waitForResponse(r => r.url().endsWith('/link-proposals') && r.request().method() === 'POST');
+    await submit.click();
+    const submission = await posted;
+    expect(submission.ok(), await submission.text()).toBe(true);
+    const proposal = await submission.json();
+    await expect(dialog.getByRole('heading', {name:'Edition link', exact:true})).toBeVisible();
+    await expect(dialog.getByRole('button', {name:'Revise submission'})).toHaveCount(0);
+
+    await reader.goto('/?view=reviews');
+    const queueEntry = reader.locator(`[data-proposal="${proposal.id}"]`);
+    await expect(queueEntry).toContainText('Edition link');
+    await queueEntry.click();
+    const review = reader.getByRole('dialog');
+    await review.getByRole('checkbox', {name:/officially licensed/}).check();
+    await review.getByRole('checkbox', {name:/edition, ISBN, format/}).check();
+    await review.getByRole('button', {name:'Approve edition link'}).click();
+    await expect(review.getByRole('checkbox', {name:/same work/})).toBeFocused();
+    await review.getByRole('checkbox', {name:/same work/}).check();
+    const voted = reader.waitForResponse(r => r.url().endsWith('/review') && r.request().method() === 'POST');
+    await review.getByRole('button', {name:'Approve edition link'}).click();
+    expect((await voted).ok()).toBe(true);
+    await dialog.getByRole('button', {name:'Approve as administrator'}).click();
+    await expect(compare).toBeVisible();
+    await dialog.getByRole('checkbox', {name:/officially licensed/}).check();
+    await dialog.getByRole('checkbox', {name:/edition, ISBN, format/}).check();
+    const publish = dialog.getByRole('button', {name:'Publish edition link'});
+    await publish.click();
+    await expect(dialog.getByRole('checkbox', {name:/same work/})).toBeFocused();
+    await dialog.getByRole('checkbox', {name:/same work/}).check();
+    await publish.click();
+    await expect(dialog).toContainText('Approved by administrator');
+    await dialog.getByRole('button', {name:'Revision history'}).click();
+    await expect(dialog.locator('summary').first()).toContainText('Edition link');
+    await expect(dialog.getByRole('link', {name:'View the linked edition'})).toHaveAttribute('href', '/?view=catalog&definition=' + target.id);
+
+    await page.goto('/?view=catalog');
+    await page.getByRole('searchbox').fill(title);
+    await page.getByRole('combobox', {name:'Layout'}).selectOption('covers');
+    const linked = page.locator('.cover-tile[data-work="' + target.workId + '"]');
+    await expect(linked).toContainText('Paperback');
+    await expect(linked).toContainText('E-book');
+    await expect(page.locator('.cover-tile[data-work="' + sibling.workId + '"]')).toContainText('Hardcover');
+  } finally { await reader.close(); }
+});

@@ -191,6 +191,34 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.ToTable("Definitions");
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.EditionWorkLink", b =>
+                {
+                    b.Property<Guid>("ProposalId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SourceWorkId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TargetEditionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TargetMetadata")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("TargetVersion")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TargetWorkId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ProposalId");
+
+                    b.HasIndex("TargetEditionId");
+
+                    b.ToTable("EditionWorkLinks");
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.EmailTicket", b =>
                 {
                     b.Property<string>("Hash")
@@ -683,6 +711,21 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.EditionWorkLink", b =>
+                {
+                    b.HasOne("StarfleetLibrary.Server.Data.Proposal", null)
+                        .WithOne("WorkLink")
+                        .HasForeignKey("StarfleetLibrary.Server.Data.EditionWorkLink", "ProposalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StarfleetLibrary.Server.Data.Definition", null)
+                        .WithMany()
+                        .HasForeignKey("TargetEditionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.EmailTicket", b =>
                 {
                     b.HasOne("StarfleetLibrary.Server.Data.Member", null)
@@ -832,6 +875,11 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .HasForeignKey("MemberId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.Proposal", b =>
+                {
+                    b.Navigation("WorkLink");
                 });
 #pragma warning restore 612, 618
         }
