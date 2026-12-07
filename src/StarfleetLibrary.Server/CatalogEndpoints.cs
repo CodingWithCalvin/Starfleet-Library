@@ -20,7 +20,7 @@ public static class CatalogEndpoints
             {
                 var result = await lookup.FindEditionAsync(isbn, context.RequestAborted);
                 var book = result.Book;
-                return Results.Ok(new { book.Title, book.Authors, book.Isbn, publisher = PublisherNames.Standardize(book.Publisher), book.PublicationYear, book.PageCount,
+                return Results.Ok(new { book.Title, authors = CatalogAuthors.Standardize(book.Authors), book.Isbn, publisher = PublisherNames.Standardize(book.Publisher), book.PublicationYear, book.PageCount,
                     book.Series, book.BookNumber, book.CoverUrl, result.SuggestedFormat, result.OfficialSourceUrl, result.MetadataSource });
             }
             catch (IsbnNotFoundException error) { return Results.NotFound(new { error = error.Message }); }
@@ -192,7 +192,7 @@ public static class CatalogEndpoints
     internal static EditionMetadata ApprovedMetadata(string json)
     {
         var metadata = JsonSerializer.Deserialize<EditionMetadata>(json, CatalogService.Json)!;
-        return metadata with { Publisher = PublisherNames.Standardize(metadata.Publisher) };
+        return metadata with { Publisher = PublisherNames.Standardize(metadata.Publisher), Authors = CatalogAuthors.Standardize(metadata.Authors) };
     }
     public sealed record Submission(EditionMetadata Metadata, Guid? EditionId, long BaseVersion, Guid? WorkId, Guid? Supersedes);
     public sealed record ReviewRequest(bool Approve, bool ConfirmsLicense, bool ConfirmsMetadata, string? Comment, bool ConfirmsWorkLink = false, bool ConfirmsWorkCover = false);

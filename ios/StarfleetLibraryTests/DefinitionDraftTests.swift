@@ -16,6 +16,41 @@ final class DefinitionDraftTests: XCTestCase {
         ]))
     }
 
+    func testPastedAuthorCreditsStayEditableAndSaveWithCommas() {
+        let pasted = "  Judith and Garfield Reeves-Stevens ;\n ; Martin Luther King, Jr.;D. C. Fontana; "
+        let credit = "Judith and Garfield Reeves-Stevens, Martin Luther King, Jr., D. C. Fontana"
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        draft.edit("authors", pasted)
+        XCTAssertEqual(draft["authors"], pasted)
+        XCTAssertEqual(draft.submission["metadata"]["authors"].text, credit)
+        draft.finishAuthorEntry()
+        XCTAssertEqual(draft["authors"], credit)
+        draft.applyLookup(.object(["authors": .string("Another author")]))
+        XCTAssertEqual(draft["authors"], credit)
+        XCTAssertEqual(CurationLabels.authorCredit(credit), credit)
+        XCTAssertEqual(CurationLabels.authorCredit("Smith, Jr. and D’Angelo"), "Smith, Jr. and D’Angelo")
+        XCTAssertEqual(CurationLabels.authorCredit(" ; ; "), "")
+    }
+
+    func testLookupRevisionAndValidationUseTheSameAuthorCredit() {
+        let metadata: JSON = .object(["title": .string("A Fury Scorned"), "authors": .string("Pamela Sargent;George Zebrowski")])
+        let edition: JSON = .object(["metadata": metadata])
+        let credit = "Pamela Sargent, George Zebrowski"
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        draft.applyLookup(metadata)
+        XCTAssertEqual(draft["authors"], credit)
+        draft.edit("isbn", "other edition")
+        XCTAssertEqual(draft["authors"], "")
+        let validation = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: metadata)
+        XCTAssertTrue(validation.readOnly("authors"))
+        for original in [DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil),
+                         DefinitionDraft(edition: nil, proposal: edition, related: nil, row: nil),
+                         DefinitionDraft(edition: nil, proposal: nil, related: edition, row: nil), validation] {
+            XCTAssertEqual(original["authors"], credit)
+            XCTAssertEqual(original.submission["metadata"]["authors"].text, credit)
+        }
+    }
+
     func testPublisherPickerSearchesAliasesAndDisplaysOfficialLabelsInOrder() throws {
         let publishers = try publisherDirectory()
         XCTAssertEqual(publishers.names.map { publishers.displayName(for: $0) }, ["DK (Dorling Kindersley)", "Pioneer Books", "Pocket Books"])

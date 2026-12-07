@@ -534,6 +534,10 @@ const catalogTitleStandard = `<details class="catalog-title-standard">
   </ul>
 </details>`;
 
+function standardAuthors(value) {
+  return value.split(';').map(name => name.trim()).filter(Boolean).join(', ');
+}
+
 function connectBookLookup(form, scannedCode, publishers) {
   const fields = form.elements;
   const lookup = form.querySelector('#lookup');
@@ -556,7 +560,7 @@ function connectBookLookup(form, scannedCode, publishers) {
   function fillEdition(result, status = isbnStatus) {
     restoreDraft();
     const suggestions = {
-      title: result.title, authors: result.authors, publisher: result.publisher,
+      title: result.title, authors: standardAuthors(result.authors || ''), publisher: result.publisher,
       publicationYear: result.publicationYear, pageCount: result.pageCount || null,
       series: result.series, bookNumber: result.bookNumber,
       format: result.suggestedFormat, officialSourceUrl: result.officialSourceUrl
@@ -756,6 +760,21 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     const field = form.elements[key];
     if (field && field.type !== 'file') field.value = value ?? '';
   }
+  const authorField = form.elements.authors;
+  if (!authorField.readOnly) {
+    const label = authorField.labels[0];
+    const group = document.createElement('div');
+    group.className = 'full';
+    const hint = document.createElement('small');
+    hint.id = 'authors-hint';
+    hint.textContent = 'Separate multiple authors with commas.';
+    label.replaceWith(group);
+    group.append(label, hint);
+    authorField.setAttribute('aria-describedby', hint.id);
+  }
+  function formatAuthors() { authorField.value = standardAuthors(authorField.value); }
+  formatAuthors();
+  authorField.addEventListener('blur', formatAuthors);
   const coverPreview = form.querySelector('#cover-preview');
   const coverFile = form.elements.coverAssetId;
   const coverLookup = form.querySelector('#isbn-cover');
@@ -847,6 +866,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   $('#remove-cover').onclick = () => { coverRequest?.abort(); setCover(null); };
   form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{
     if (!await publishers.validate()) return;
+    formatAuthors();
     m.publisher=publishers.value();
     for(const key of ['title','authors','isbn','publisherIdentifier','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
     for(const key of ['format','publicationType','series','pageCount'])m[key]=Number(form.elements[key].value);

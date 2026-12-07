@@ -32,6 +32,8 @@ To permanently close your account, open the danger section at the bottom of **Pr
 
 The catalog covers officially licensed Star Trek publications, including novels, comics, reference books, technical manuals and guides. Everyone can browse approved definitions, covers and revision history. Members can submit new editions and corrections.
 
+List authors in credit order with a comma and a space between names. You can paste a semicolon-separated list into the Authors field and the form will convert the separators for you.
+
 1. Choose **Submit a book**. Tap **Scan barcode** and point the camera at your copy, or enter its ISBN and choose **Look up ISBN**. You can also use **Search by title** with an optional author. Check the suggested title and format against your edition, and fill in missing details by hand. To correct a published edition, open it and choose **Propose correction**. [Catalog title standard](#catalog-title-standard)
 2. Choose the publisher or imprint printed in your edition. You can search by either **DK** or **Dorling Kindersley** to find **DK (Dorling Kindersley)**. If the publisher is missing, propose its name with the book. Once approved, it appears in the picker for everyone. For publications without an ISBN, enter the publisher or issue identifier. You can leave the publisher link and source note blank or use them to share licensing details from the copyright page.
 3. Submit the definition and follow it in **My submissions**. Three other members can approve the same revision, or an administrator can verify and publish it directly. Replacing a pending proposal starts a new review.

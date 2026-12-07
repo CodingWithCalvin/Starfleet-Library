@@ -37,7 +37,7 @@ struct ReviewScreen: View {
                                 } label: {
                                     VStack(alignment: .leading) {
                                         Text(row["title"].text.isEmpty ? row["isbn"].text : row["title"].text)
-                                        Text(row["authors"].text).font(.caption).foregroundStyle(.secondary)
+                                        Text(CurationLabels.display("authors", row["authors"])).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                             }

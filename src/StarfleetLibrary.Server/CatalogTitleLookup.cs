@@ -60,7 +60,8 @@ internal static class CatalogTitleLookup
             .Where(e => e.Isbn.Length == 0 || seenIsbns.Add(e.Isbn)).Take(limit + 1).ToArray();
         var notice = incomplete ? "Some editions could not be loaded. Try again or refine your search." :
             ranked.Length > limit ? $"Showing the first {limit} editions. Refine the title or add an author for more specific matches." : null;
-        return Results.Ok(new { editions = ranked.Take(limit).Select(e => e with { Publisher = PublisherNames.Standardize(e.Publisher) }), notice });
+        return Results.Ok(new { editions = ranked.Take(limit).Select(e => e with {
+            Publisher = PublisherNames.Standardize(e.Publisher), Authors = CatalogAuthors.Standardize(e.Authors) }), notice });
     }
 
     private static bool ProviderUnavailable(Exception ex) =>

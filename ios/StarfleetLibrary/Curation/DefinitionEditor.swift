@@ -7,6 +7,7 @@ struct DefinitionEditor: View {
     @EnvironmentObject private var session: LibrarySession
     @Environment(\.dismiss) private var dismiss
     @State private var draft: DefinitionDraft
+    @FocusState private var focusedField: String?
     let scannedCode: ScanCode?
     @State private var showingScanner = false
     @State private var choosingPublisher = false
@@ -64,6 +65,9 @@ struct DefinitionEditor: View {
                 } footer: {
                     Text("Three other members or an administrator can approve this definition.")
                 }.id("submit")
+            }
+            .onChange(of: focusedField) { previous, _ in
+                if previous == "authors" { draft.finishAuthorEntry() }
             }
             .onChange(of: scrollRequest) { _, _ in
                 withAnimation { proxy.scrollTo(errorField, anchor: .center) }
@@ -172,7 +176,7 @@ struct DefinitionEditor: View {
                         Button { Task { await choose(result) } } label: {
                             VStack(alignment: .leading) {
                                 Text(result["title"].text)
-                                Text([result["authors"].text, CurationLabels.choice(CurationLabels.formats, result["suggestedFormat"]), result["publisher"].text, result["isbn"].text].filter { !$0.isEmpty }.joined(separator: " · "))
+                                Text([CurationLabels.display("authors", result["authors"]), CurationLabels.choice(CurationLabels.formats, result["suggestedFormat"]), result["publisher"].text, result["isbn"].text].filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }.disabled(busy)
@@ -254,7 +258,7 @@ struct DefinitionEditor: View {
             Picker("Work / story", selection: $draft.workID) {
                 Text("Create a separate work").tag("")
                 ForEach(works.sorted { $0["metadata"]["title"].text.localizedStandardCompare($1["metadata"]["title"].text) == .orderedAscending }, id: \.recordID) { edition in
-                    Text([edition["metadata"]["title"].text, edition["metadata"]["authors"].text].filter { !$0.isEmpty }.joined(separator: " — ")).tag(edition["workId"].text)
+                    Text([edition["metadata"]["title"].text, CurationLabels.display("authors", edition["metadata"]["authors"])].filter { !$0.isEmpty }.joined(separator: " — ")).tag(edition["workId"].text)
                 }
             }
             if !workStatus.isEmpty { Text(workStatus).font(.footnote) }
@@ -284,10 +288,14 @@ struct DefinitionEditor: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label ?? CurationLabels.labels[key] ?? key).font(.caption).foregroundStyle(.secondary)
             TextField(label ?? CurationLabels.labels[key] ?? key, text: binding(key), axis: multiline ? .vertical : .horizontal)
+                .focused($focusedField, equals: key)
                 .accessibilityIdentifier("definition-" + key)
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(["isbn", "officialSourceUrl", "publisherIdentifier"].contains(key) ? .never : .sentences)
                 .disabled(draft.readOnly(key))
+            if key == "authors" && !draft.readOnly(key) {
+                Text("Separate multiple authors with commas.").font(.footnote).foregroundStyle(.secondary)
+            }
             errorLine(key)
         }.id(key)
     }
@@ -395,7 +403,7 @@ struct DefinitionEditor: View {
         guard !title.isEmpty else { setError("title-query", "Enter a title to find editions."); return }
         await run("title-query") {
             let revision = lookupRevision
-            let result = try await session.get("/api/lookup/title", query: ["title": title, "author": authorQuery])
+            let result = try await session.get("/api/lookup/title", query: ["title": title, "author": CurationLabels.authorCredit(authorQuery)])
             guard revision == lookupRevision else { return }
             searchResults = result["editions"].items
             titleStatus = [searchResults.isEmpty ? "No matching editions." : "\(searchResults.count) matching editions.", result["notice"].text].filter { !$0.isEmpty }.joined(separator: " ")
@@ -463,6 +471,7 @@ struct DefinitionEditor: View {
     }
 
     private func submit() async {
+        draft.finishAuthorEntry()
         if let (key, problem) = draft.issue { setError(key, problem); return }
         await run("submit") {
             let path = draft.row.map { "/api/spreadsheet-imports/validation/" + $0["id"].text + "/submit" } ?? "/api/proposals"
