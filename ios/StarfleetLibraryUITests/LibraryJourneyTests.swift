@@ -59,6 +59,11 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertTrue(result.waitForExistence(timeout: 15))
         result.tap()
         XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 10))
+        let add = app.buttons["Add to wishlist"]
+        for _ in 0..<6 where !add.isHittable { app.swipeUp() }
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+        XCTAssertTrue(app.staticTexts["Added to your wishlist."].waitForExistence(timeout: 12))
         let link = app.buttons["Link editions"]
         for _ in 0..<8 where !link.isHittable { app.swipeUp() }
         link.tap()
@@ -71,11 +76,6 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No matching editions in a different work."].waitForExistence(timeout: 12))
         XCTAssertFalse(app.buttons["Propose edition link"].exists)
         app.navigationBars["Link editions"].buttons.element(boundBy: 0).tap()
-        let add = app.buttons["Add to wishlist"]
-        for _ in 0..<5 where !add.isHittable { app.swipeDown() }
-        for _ in 0..<6 where !add.isHittable { app.swipeUp() }
-        XCTAssertTrue(add.isHittable)
-        add.tap()
         tabs.buttons["More"].tap()
         if !app.navigationBars["Wishlist"].exists {
             app.buttons["Wishlist"].tap()
