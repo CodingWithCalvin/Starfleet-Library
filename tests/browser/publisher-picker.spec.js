@@ -92,3 +92,23 @@ test('knowing an alias does not add an unapproved publisher to the list', async 
   await submit.click();
   expect((await posted).postDataJSON().metadata.publisher).toBe('DK');
 });
+
+test('an existing edition opens for correction with its recognized imprint selected', async ({page}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url),'utf8'));
+  await page.route('**/api/catalog/' + fixture.editionId, async route => {
+    const response = await route.fetch();
+    const edition = await response.json();
+    edition.metadata.publisher = 'Pocket Books/Star Trek';
+    await route.fulfill({json:edition});
+  });
+  await page.goto('/?view=catalog&definition=' + fixture.editionId);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'Propose correction'}).click();
+  const field = dialog.getByRole('combobox',{name:'Publisher',exact:true});
+  await expect(field).toHaveValue('Pocket Books');
+  await dialog.getByRole('button',{name:'Show publisher choices'}).click();
+  await expect(dialog.getByRole('option',{name:'Pocket Books',exact:true})).toBeVisible();
+  await field.press('Escape');
+  await expect(dialog).toBeVisible();
+  await expect(field).toHaveAttribute('aria-expanded','false');
+});

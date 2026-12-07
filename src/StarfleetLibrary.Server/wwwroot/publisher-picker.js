@@ -4,7 +4,7 @@ import {clearFormError, showFormError} from './form-errors.js';
 export const publisherField = `<div class="publisher-picker">
   <label for="edition-publisher">Publisher</label>
   <div class="publisher-input"><input id="edition-publisher" name="publisher" required maxlength="300" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="publisher-options" aria-describedby="publisher-hint">
-    <button type="button" id="publisher-browse" aria-label="Show publisher choices" aria-controls="publisher-options">▾</button></div>
+    <button type="button" id="publisher-browse" aria-label="Show publisher choices" aria-controls="publisher-options" aria-expanded="false">▾</button></div>
   <ul id="publisher-options" role="listbox" aria-label="Catalog publishers" hidden></ul>
   <small id="publisher-hint" aria-live="polite"></small>
   <button type="button" class="link" id="publisher-mode">Add a new publisher</button></div>`;
@@ -32,6 +32,7 @@ export function publisherPicker(form, api) {
   function close() {
     options.hidden = true;
     field.setAttribute('aria-expanded', 'false');
+    browse.setAttribute('aria-expanded', 'false');
     field.removeAttribute('aria-activedescendant');
     active = -1;
   }
@@ -67,6 +68,7 @@ export function publisherPicker(form, api) {
     }
     options.hidden = false;
     field.setAttribute('aria-expanded','true');
+    browse.setAttribute('aria-expanded','true');
     hint.textContent = 'Search by publisher or imprint name.';
   }
   function choose(item) {
