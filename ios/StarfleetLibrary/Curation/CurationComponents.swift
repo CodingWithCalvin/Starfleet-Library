@@ -221,8 +221,7 @@ struct ReasonScreen: View {
     var fields: [String: JSON] = [:]
     var destructive = false
     var verifies = false
-    let linkEditions: (source: JSON, target: JSON)?
-    let workCover: JSON
+    let work: ProposalWorkReview?
     var requiresReason = true
     var success: (() -> Void)? = nil
     @State private var reason = ""
@@ -233,16 +232,14 @@ struct ReasonScreen: View {
     @StateObject private var feedback = AccountFeedback()
 
     init(title: String, detail: String, path: String, fields: [String: JSON] = [:], destructive: Bool = false,
-         verifies: Bool = false, requiresReason: Bool = true, linkEditions: (source: JSON, target: JSON)? = nil,
-         workCover: JSON = .null, success: (() -> Void)? = nil) {
+         verifies: Bool = false, requiresReason: Bool = true, work: ProposalWorkReview? = nil, success: (() -> Void)? = nil) {
         self.title = title
         self.detail = detail
         self.path = path
         self.fields = fields
         self.destructive = destructive
         self.verifies = verifies
-        self.linkEditions = linkEditions
-        self.workCover = workCover
+        self.work = work
         self.requiresReason = requiresReason
         self.success = success
     }
@@ -250,11 +247,11 @@ struct ReasonScreen: View {
     var body: some View {
         Form {
             Section { Text(detail) }
-            if let linkEditions {
-                Section("Edition to move") { EditionLinkFacts(metadata: linkEditions.source) }
-                Section("Edition whose work this will join") { EditionLinkFacts(metadata: linkEditions.target) }
+            if let work, work.linksEditions {
+                Section("Edition to add to the group") { EditionLinkFacts(metadata: work.source) }
+                Section("Edition in the destination group") { EditionLinkFacts(metadata: work.link["targetEdition"]["metadata"]) }
             }
-            if !workCover.isNull { FeaturedCoverComparison(change: workCover) }
+            if let work, work.changesCover { FeaturedCoverComparison(change: work.cover) }
             if verifies {
                 Toggle("I verified this is an officially licensed Star Trek publication.", isOn: $license)
                     .onChange(of: license) { _, _ in feedback.clear("confirmsLicense") }
@@ -262,12 +259,12 @@ struct ReasonScreen: View {
                 Toggle("I checked the edition, ISBN, format, artwork, and metadata.", isOn: $metadata)
                     .onChange(of: metadata) { _, _ in feedback.clear("confirmsMetadata") }
                 feedback.feedback("confirmsMetadata")
-                if linkEditions != nil {
+                if work?.linksEditions == true {
                     Toggle("I verified these editions are the same work.", isOn: $confirmsLink)
                         .onChange(of: confirmsLink) { _, _ in feedback.clear("confirmsWorkLink") }
                     feedback.feedback("confirmsWorkLink")
                 }
-                if !workCover.isNull {
+                if work?.changesCover == true {
                     Toggle("I verified this artwork should be the featured cover for this work.", isOn: $confirmsCover)
                         .onChange(of: confirmsCover) { _, _ in feedback.clear("confirmsWorkCover") }
                     feedback.feedback("confirmsWorkCover")
@@ -287,8 +284,9 @@ struct ReasonScreen: View {
                     if verifies {
                         body["confirmsLicense"] = .bool(license)
                         body["confirmsMetadata"] = .bool(metadata)
-                        if linkEditions != nil { body["confirmsWorkLink"] = .bool(confirmsLink) }
-                        if !workCover.isNull { body["confirmsWorkCover"] = .bool(confirmsCover) }
+                        if let work {
+                            body.merge(work.confirmationFields(linkConfirmed: confirmsLink, coverConfirmed: confirmsCover)) { _, new in new }
+                        }
                     }
                     _ = try await session.post(path, .object(body))
                     session.changed()
@@ -296,7 +294,7 @@ struct ReasonScreen: View {
                     success?()
                 }
             }.disabled(feedback.active != nil || (requiresReason && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                || (verifies && !(license && metadata)) || (linkEditions != nil && !confirmsLink) || (!workCover.isNull && !confirmsCover))
+                || (verifies && !(license && metadata)) || work?.allowsApproval(linkConfirmed: confirmsLink, coverConfirmed: confirmsCover) == false)
             feedback.feedback("decision")
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
