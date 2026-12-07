@@ -19,11 +19,12 @@ export function coverChoices(editions, currentAssetId, optional = false) {
         ${thumbnail(e.metadata.coverAssetId, '')}<span>${escape(e.metadata.title)}<small>${escape(editionLabel(e))}</small>${current?'<small>Current featured cover</small>':''}</span></label>`;
     }).join('')}</div></fieldset>`;
 }
-export function featuredComparison(workCover) {
+export function featuredComparison(workCover, approved = false) {
   const edition = workCover.edition;
+  const priorLabel = approved ? 'Previous cover' : 'Current cover';
   return `<section class="form-section"><h3>Featured cover</h3><p>The shared cover appears when these editions are grouped together.</p>
-    <div class="cover-comparison"><figure><figcaption>Previous choice</figcaption>${workCover.previousAssetId?thumbnail(workCover.previousAssetId,'Previously selected cover'):'<p>Automatic cover selection</p>'}</figure>
-    <figure><figcaption>Proposed cover</figcaption>${thumbnail(edition.metadata.coverAssetId,'Cover of '+edition.metadata.title)}<p>${escape(edition.metadata.title)}<br>${escape(editionLabel(edition))}</p></figure></div>
+    <div class="cover-comparison"><figure><figcaption>${priorLabel}</figcaption>${workCover.previousAssetId?thumbnail(workCover.previousAssetId,priorLabel):'<p>Automatic cover selection</p>'}</figure>
+    <figure><figcaption>${approved?'Approved cover':'Proposed cover'}</figcaption>${thumbnail(edition.metadata.coverAssetId,'Cover of '+edition.metadata.title)}<p>${escape(edition.metadata.title)}<br>${escape(editionLabel(edition))}</p></figure></div>
     ${workCover.stale?'<p class="notice">The cover choices have changed since submission. Choose again in a new proposal.</p>':''}</section>`;
 }
 export function chooseFeaturedCover(source, options, {modal, api, busy, submitted}) {

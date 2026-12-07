@@ -122,8 +122,9 @@ async function busy(button, action, anchor = button) {
     } else message(error.message);
   } finally {if(button) button.disabled=false;}
 }
-function cover(metadata, css='') {
-  return metadata.coverAssetId ? `<img class="${css}" referrerpolicy="origin" src="/api/covers/${encodeURIComponent(metadata.coverAssetId)}" alt="Cover of ${escape(metadata.title)}" loading="lazy">` :
+function cover(metadata, css='', fallbackAssetId) {
+  const fallback=fallbackAssetId && fallbackAssetId!==metadata.coverAssetId ? ` data-fallback-cover="${escape(fallbackAssetId)}"` : '';
+  return metadata.coverAssetId ? `<img class="${css}"${fallback} referrerpolicy="origin" src="/api/covers/${encodeURIComponent(metadata.coverAssetId)}" alt="Cover of ${escape(metadata.title)}" loading="lazy">` :
     `<span class="cover-placeholder ${css}"><small>STAR TREK</small>${escape(metadata.title)}</span>`;
 }
 function edition(id) {
@@ -383,7 +384,7 @@ function render() {
         quantity+=copies;
       }
       const units=state.view==='catalog'?(quantity===1?'edition':'editions'):(quantity===1?'copy':'copies');
-      return `<button class="cover-tile" data-edition="${first.edition.id}" data-work="${first.edition.workId}" aria-label="${escape(first.book.title)}; ${quantity} ${units}">${cover({...first.book,coverAssetId})}<span class="badges">${[...counts].map(([format,count])=>`<span class="badge">${formats[format]}${count>1?' ×'+count:''}</span>`).join('')}</span></button>`;
+      return `<button class="cover-tile" data-edition="${first.edition.id}" data-work="${first.edition.workId}" aria-label="${escape(first.book.title)}; ${quantity} ${units}">${cover({...first.book,coverAssetId}, '', first.book.coverAssetId)}<span class="badges">${[...counts].map(([format,count])=>`<span class="badge">${formats[format]}${count>1?' ×'+count:''}</span>`).join('')}</span></button>`;
     }).join('')}</div>`;
   }
 }
@@ -828,7 +829,7 @@ async function showProposal(id) {
   modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${escape(m.authors)}</p><p>${formats[m.format]} · ${escape(m.publisher)} ${escape(m.publicationYear)}<br>${escape(m.isbn||m.publisherIdentifier)}</p><p>${escape(seriesNames[m.series])} ${escape(m.bookNumber?'#'+m.bookNumber:'')}</p><p>${p.state===1 ? approvalLabel(p.approvalSource) : states[p.state]+' · '+p.reviews.filter(r=>r.approve).length+' / 3 community approvals'}</p></div></div>${source?`<h3 class="form-section">License evidence</h3>${source}`:''}
     ${p.workLink?`<section class="form-section"><h3>Edition link</h3><p>${p.state===1?'The source edition joined the target edition’s work.':'This proposal moves only the source edition into the target edition’s work. Other editions in its original group keep their grouping.'}</p>
       ${editionComparison(m,p.workLink.targetEdition.metadata)}${p.workLink.stale?'<p class="notice">One of these editions has changed since submission. This link needs a new proposal.</p>':''}</section>`:''}
-    ${p.workCover ? featuredComparison(p.workCover) : ''}
+    ${p.workCover ? featuredComparison(p.workCover, p.state===1) : ''}
     ${!groupChange&&(p.relatedEditions||[]).length?'<h3>Other editions grouped with this book</h3><p class="muted">Confirm these are editions of the same story, not different volumes.</p><ul>'+p.relatedEditions.map(e=>`<li>${escape(e.metadata.title)} · ${formats[e.metadata.format]} · ${escape(e.metadata.isbn||e.metadata.publisherIdentifier)}</li>`).join('')+'</ul>':''}
     ${changed.length?'<h3>Proposed changes</h3>'+changed.map(k=>`<div class="change"><strong>${escape(k)}</strong><del>${escape(current[k]??'—')}</del><ins>${escape(m[k]??'—')}</ins></div>`).join(''):''}
     ${p.state===0 && !groupChange ? catalogTitleStandard : ''}
@@ -1130,7 +1131,14 @@ async function start() {
     if(button.dataset.deleteCopy){if(!confirm('Remove this copy from your library? Other copies and the shared definition will remain.'))return;const copy=state.copies.find(c=>c.id===button.dataset.deleteCopy);await api('/api/collection','POST',{...copy,deleted:true});await loadCollection();closeModal();render();}
     if(button.dataset.action)await accountAction(button.dataset.action);
   });});
-  document.addEventListener('error',event=>{const img=event.target;if(img instanceof HTMLImageElement&&img.src.includes('/api/covers/')){const placeholder=document.createElement('span');placeholder.className='cover-placeholder '+img.className;placeholder.textContent=img.alt.replace(/^Cover of /,'');img.replaceWith(placeholder);}},true);
+  document.addEventListener('error',event=>{const img=event.target;if(img instanceof HTMLImageElement&&img.src.includes('/api/covers/')){
+    if(img.dataset.fallbackCover){
+      const fallback=img.dataset.fallbackCover;
+      delete img.dataset.fallbackCover;
+      img.src='/api/covers/'+encodeURIComponent(fallback);
+      return;
+    }
+    const placeholder=document.createElement('span');placeholder.className='cover-placeholder '+img.className;placeholder.textContent=img.alt.replace(/^Cover of /,'');img.replaceWith(placeholder);}},true);
   addEventListener('popstate',()=>navigate(viewFromLocation(state.account?.member?'collection':'catalog'),false));
   addEventListener('pageshow',event=>{
     if(event.persisted){

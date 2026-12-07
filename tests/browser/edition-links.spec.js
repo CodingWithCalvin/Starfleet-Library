@@ -5,6 +5,8 @@ test('public cover view uses the featured artwork even when the contributing edi
   const edition = {id:'paper',workId:'work',count:2,featuredCoverAssetId:'chosen-artwork',metadata:{
     title:'Public hardcover',authors:'Writer',format:1,kind:0,series:1,coverAssetId:'edition-artwork'
   }};
+  const image = readFileSync(new URL('../../src/StarfleetLibrary.Server/wwwroot/email/starfleet-library.png', import.meta.url));
+  await page.route('**/api/covers/*-artwork', route => route.fulfill({contentType:'image/png',body:image}));
   await page.route('**/api/public/collections/featured-check', route => route.fulfill({json:{displayName:'Reader',editions:[edition]}}));
   await page.goto('/?public=featured-check');
   await page.getByRole('combobox', {name:'Format',exact:true}).selectOption({label:'Hardcover'});
@@ -12,6 +14,9 @@ test('public cover view uses the featured artwork even when the contributing edi
   await expect(page.locator('.cover-tile')).toContainText('Hardcover ×2');
   await page.getByRole('combobox', {name:'Layout',exact:true}).selectOption('cards');
   await expect(page.locator('.book-card img')).toHaveAttribute('src', '/api/covers/edition-artwork');
+  await page.route('**/api/covers/chosen-artwork', route => route.fulfill({status:404}));
+  await page.getByRole('combobox', {name:'Layout',exact:true}).selectOption('covers');
+  await expect(page.locator('.cover-tile img')).toHaveAttribute('src', '/api/covers/edition-artwork');
 });
 
 test('members compare existing editions and explicitly review a link before the covers group', async ({page, browser, baseURL}) => {
@@ -142,7 +147,7 @@ test('members compare existing editions and explicitly review a link before the 
     await dialog.getByRole('button', {name:'Submit cover for review'}).click();
     const comparison = dialog.getByRole('heading', {name:'Featured cover', exact:true});
     await expect(comparison).toBeVisible();
-    await expect(dialog.getByRole('img', {name:'Previously selected cover'})).toHaveAttribute('src', '/api/covers/' + digitalCover);
+    await expect(dialog.getByRole('img', {name:'Current cover', exact:true})).toHaveAttribute('src', '/api/covers/' + digitalCover);
     await expect(dialog.getByRole('button', {name:'Revise submission'})).toHaveCount(0);
     await dialog.getByRole('button', {name:'Approve as administrator'}).click();
     await expect(dialog.getByRole('checkbox', {name:/same work/})).toHaveCount(0);
