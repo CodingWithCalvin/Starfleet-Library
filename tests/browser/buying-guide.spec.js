@@ -1,6 +1,53 @@
 import {expect, test} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 
+test('the checklist fits wide, tablet, phone and three-column printed pages', async ({page,browserName}, testInfo) => {
+  const editions = Array.from({length:120}, (_, i) => {
+    const sequence = String(i + 1).padStart(3,'0');
+    const prefix = '978166000' + sequence;
+    const sum = [...prefix].reduce((total,n,j) => total + Number(n) * (j%2 ? 3 : 1), 0);
+    const title = 'Guide ' + sequence + (i===42 ? ' ' + 'LongTitle'.repeat(17) : ' · Starfleet Survey');
+    return {id:sequence, workId:sequence, version:1, metadata:{title, isbn:prefix + (10-sum%10)%10, kind:0, format:i%2, series:1}};
+  });
+  const copies = editions.map(e => ({id:e.id,editionId:e.id,ownership:1}));
+  await page.route('**/api/account', route => route.fulfill({json:{member:{id:'shopper',displayName:'Shopper',hasPassword:true}}}));
+  await page.route('**/api/collection', route => route.fulfill({json:{editions,copies,withdrawn:[]}}));
+  await page.goto('/?view=guide');
+  const items = page.getByRole('article');
+  await expect(items).toHaveCount(editions.length);
+  await expect(items.locator('.tick')).toHaveCount(editions.length);
+  await expect(items.nth(42)).toContainText(editions[42].metadata.isbn);
+
+  async function checkGrid(width, count) {
+    await page.setViewportSize({width,height:900});
+    const geometry = await items.evaluateAll(cards => {
+      const lefts = new Set(cards.map(card => Math.round(card.getBoundingClientRect().left)));
+      const firstY = cards[0].getBoundingClientRect().top;
+      return {
+        columns:lefts.size,
+        firstRow:cards.filter(card => Math.abs(card.getBoundingClientRect().top-firstY)<1).length,
+        overflow:cards.some(card => card.scrollWidth > card.clientWidth+1),
+        outside:document.documentElement.scrollWidth > window.innerWidth
+      };
+    });
+    expect(geometry).toEqual({columns:count,firstRow:count,overflow:false,outside:false});
+  }
+  await checkGrid(1440,3);
+  await checkGrid(900,2);
+  await checkGrid(390,1);
+  await page.emulateMedia({media:'print'});
+  await checkGrid(720,3);
+  await expect(items.first()).toHaveCSS('break-inside','avoid');
+  await expect(items.first().getByRole('listitem')).toHaveText('On your wishlist (Paperback)');
+  if (browserName === 'chromium') {
+    for (const format of ['Letter','A4']) {
+      const pdf = await page.pdf({format,path:testInfo.outputPath(format+'.pdf')});
+      // Count actual pages in Chromium's PDF, including breaks beyond the first sheet.
+      expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)?.length).toBeGreaterThan(1);
+    }
+  }
+});
+
 test('a Day of Honor paperback starts the crossover when shopping for DS9 books', async ({page}) => {
   const id = randomUUID();
   const edition = {id, workId:randomUUID(), version:1, metadata:{title:'Ancient Blood', authors:'Diane Carey',
