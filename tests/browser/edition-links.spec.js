@@ -14,15 +14,22 @@ test('public cover view uses the featured artwork even when the contributing edi
   await expect(page.locator('.cover-tile')).toContainText('Hardcover ×2');
   await page.getByRole('combobox', {name:'Layout',exact:true}).selectOption('cards');
   await expect(page.locator('.book-card img')).toHaveAttribute('src', '/api/covers/edition-artwork');
-  await page.route('**/api/covers/chosen-artwork', route => route.fulfill({status:404}));
+  edition.featuredCoverAssetId = 'missing-artwork';
+  await page.route('**/api/covers/missing-artwork', route => route.fulfill({status:404}));
+  await page.reload();
   await page.getByRole('combobox', {name:'Layout',exact:true}).selectOption('covers');
   await expect(page.locator('.cover-tile img')).toHaveAttribute('src', '/api/covers/edition-artwork');
 });
 
-test('members compare existing editions and explicitly review a link before the covers group', async ({page, browser, baseURL}) => {
+test('members compare existing editions and explicitly review a link before the covers group', async ({page, browser, browserName, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   const signIn = (client, cookie) => client.context().addCookies([{name:'Starfleet.Session', value:cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
-  const title = 'A Fury Scorned — edition link fixture';
+  const title = 'A Fury Scorned — edition link fixture ' + browserName;
+  function fixtureIsbn(sequence) {
+    const prefix = '9781234567' + {chromium:'8',firefox:'7',webkit:'6'}[browserName] + sequence;
+    const sum = [...prefix].reduce((total, digit, i) => total + Number(digit)*(i%2 ? 3 : 1), 0);
+    return prefix + (10-sum%10)%10;
+  }
   await signIn(page, fixture.cookie);
   const csrf = (await (await page.request.get('/api/account')).json()).csrf;
   async function uploadCover(color) {
@@ -51,10 +58,10 @@ test('members compare existing editions and explicitly review a link before the 
     expect(approval.ok(), await approval.text()).toBe(true);
     return await (await page.request.get('/api/catalog/' + created.editionId)).json();
   }
-  const source = await publishEdition(0, '9781234567804');
-  const target = await publishEdition(2, '9781234567811');
-  const sibling = await publishEdition(1, '9781234567828', source.workId);
-  await publishEdition(0, '9781234567835', undefined, 1);
+  const source = await publishEdition(0, fixtureIsbn(0));
+  const target = await publishEdition(2, fixtureIsbn(1));
+  const sibling = await publishEdition(1, fixtureIsbn(2), source.workId);
+  await publishEdition(0, fixtureIsbn(3), undefined, 1);
   const reader = await browser.newPage({baseURL});
   try {
     await reader.goto('/?view=catalog&definition=' + source.id);
