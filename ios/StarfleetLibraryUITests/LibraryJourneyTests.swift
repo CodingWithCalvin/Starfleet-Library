@@ -87,11 +87,25 @@ final class LibraryJourneyTests: XCTestCase {
         lookup.tap()
         let issue = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Error. Enter an ISBN-10 or ISBN-13 to look up.")).firstMatch
         XCTAssertTrue(issue.waitForExistence(timeout: 8))
-        let isbn = app.textFields["ISBN"]
+        let isbn = app.textFields["definition-isbn"]
         XCTAssertTrue(isbn.isHittable)
         XCTAssertLessThan(abs(issue.frame.midY - isbn.frame.midY), 110)
         isbn.tap()
         isbn.typeText("978")
         XCTAssertFalse(issue.exists)
+        isbn.typeText("0743499927")
+        let title = app.descendants(matching: .any).matching(identifier: "definition-title").firstMatch
+        for _ in 0..<5 where !title.isHittable { app.swipeUp() }
+        XCTAssertTrue(title.isHittable)
+        title.tap()
+        title.typeText("A Time to Heal")
+        let publisherCover = app.buttons["Find publisher cover"]
+        for _ in 0..<12 where !publisherCover.isHittable { app.swipeUp() }
+        XCTAssertTrue(publisherCover.isHittable)
+        publisherCover.tap()
+        XCTAssertTrue(app.buttons["Remove cover"].waitForExistence(timeout: 15))
+        let credit = app.staticTexts["Simon & Schuster · 600 × 900 px"]
+        for _ in 0..<3 where !credit.isHittable { app.swipeDown() }
+        XCTAssertTrue(credit.exists)
     }
 }

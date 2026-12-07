@@ -35,8 +35,11 @@ builder.Services.AddTransient(services =>
     return new StarfleetLibrary.Core.ISBNLookup(clients.CreateClient("openLibraryIsbn"), clients.CreateClient("publisherIsbn"),
         clients.CreateClient("googleBooksIsbn"), builder.Configuration["IsbnLookup:GoogleBooksApiKey"]);
 });
-builder.Services.AddHttpClient("coverLookup", client => client.Timeout = TimeSpan.FromSeconds(20))
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient("coverLookup", client =>
+{
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("StarfleetLibrary/1.0 (+https://github.com/CodingWithCalvin/Starfleet-Library)");
+    client.DefaultRequestHeaders.Accept.ParseAdd("image/jpeg, image/png, image/webp");
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHttpClient("gravatar").RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 AccountAuthentication.Configure(builder);

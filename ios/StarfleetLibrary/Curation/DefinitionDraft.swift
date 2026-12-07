@@ -12,6 +12,23 @@ struct DefinitionDraft {
     let row: JSON?
     var locked: Bool { existing != nil || proposal != nil }
 
+    var publisherCoverQuery: [String: String] {
+        var query = ["source": "publisher"]
+        let title = self["title"].trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { query["title"] = title }
+        let raw = self["officialSourceUrl"].trimmingCharacters(in: .whitespacesAndNewlines)
+        if var page = URLComponents(string: raw),
+           page.scheme?.lowercased() == "https", let host = page.host?.lowercased(),
+           ["www.simonandschuster.com", "simonandschuster.com"].contains(host),
+           page.user == nil, page.password == nil, page.port == nil || page.port == 443,
+           page.percentEncodedPath.range(of: #"^/books/(?:[^/]+/)*[0-9]{13}/?$"#, options: .regularExpression) != nil {
+            page.query = nil
+            page.fragment = nil
+            query["page"] = page.string
+        }
+        return query
+    }
+
     init(edition: JSON?, proposal: JSON?, related: JSON?, row: JSON?) {
         existing = edition
         self.proposal = proposal

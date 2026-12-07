@@ -22,6 +22,9 @@ struct DefinitionEditor: View {
     @State private var status = ""
     @State private var titleStatus = ""
     @State private var workStatus = ""
+    @State private var coverCaption = ""
+    @State private var coverActivity = ""
+    @State private var coverSearch: Task<Void, Never>?
     @State private var busy = false
     @State private var loading = ""
     @State private var lookupRevision = 0
@@ -65,6 +68,8 @@ struct DefinitionEditor: View {
         }
         .navigationTitle(draft.locked ? "Revise definition" : "Submit a book")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: draft["isbn"]) { _, _ in coverSearch?.cancel() }
+        .onDisappear { coverSearch?.cancel() }
         .sheet(isPresented: $showingScanner) {
             LookupScanner { raw in
                 showingScanner = false
@@ -229,20 +234,16 @@ struct DefinitionEditor: View {
         Section("Cover artwork") {
             if !draft["coverAssetId"].isEmpty {
                 CoverImage(assetID: draft["coverAssetId"], title: draft["title"]).frame(width: 100, height: 150)
+                if !coverCaption.isEmpty { Text(coverCaption).font(.caption).foregroundStyle(.secondary) }
             }
             PhotosPicker("Choose from Photos", selection: $photo, matching: .images).disabled(busy)
             Button("Choose image file") { filePicker = true }.disabled(busy)
-            Button("Find cover by ISBN") { Task {
-                let isbn = draft["isbn"].trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !isbn.isEmpty else { setError("isbn", "Enter an ISBN to find a cover."); return }
-                guard let path = isbnPath(isbn) else { setError("isbn", "Enter a valid ISBN."); return }
-                await run("coverAssetId") {
-                    let asset = try await session.post("/api/covers/isbn/" + path)
-                    if isbn == draft["isbn"].trimmingCharacters(in: .whitespacesAndNewlines) { draft.edit("coverAssetId", asset["id"].text) }
-                }
-            } }.disabled(busy)
-            if !draft["coverAssetId"].isEmpty { Button("Remove cover", role: .destructive) { draft.edit("coverAssetId", "") }.disabled(busy) }
-            if loading == "coverAssetId" { ProgressView() }
+            Button("Find cover by ISBN") { findCover(publisherOnly: false) }.disabled(busy)
+            Button("Find publisher cover") { findCover(publisherOnly: true) }.disabled(busy)
+            if !draft["coverAssetId"].isEmpty {
+                Button("Remove cover", role: .destructive) { draft.edit("coverAssetId", ""); coverCaption = "" }.disabled(busy)
+            }
+            if loading == "coverAssetId" { ProgressView(coverActivity.isEmpty ? "Uploading cover…" : coverActivity) }
             errorLine("coverAssetId")
         }.id("coverAssetId")
     }
@@ -251,6 +252,7 @@ struct DefinitionEditor: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label ?? CurationLabels.labels[key] ?? key).font(.caption).foregroundStyle(.secondary)
             TextField(label ?? CurationLabels.labels[key] ?? key, text: binding(key), axis: multiline ? .vertical : .horizontal)
+                .accessibilityIdentifier("definition-" + key)
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(["isbn", "officialSourceUrl", "publisherIdentifier"].contains(key) ? .never : .sentences)
                 .disabled(draft.readOnly(key))
@@ -308,6 +310,7 @@ struct DefinitionEditor: View {
         do { try await operation() }
         catch is CancellationError {}
         catch {
+            if Task.isCancelled { return }
             if ["isbn","title-query"].contains(field) && revision != lookupRevision { return }
             let serverField = (error as? APIError)?.field
             setError(serverField ?? field, error.localizedDescription)
@@ -318,6 +321,30 @@ struct DefinitionEditor: View {
         let normalized = isbn.filter { !$0.isWhitespace && $0 != "-" }.uppercased()
         guard [10, 13].contains(normalized.count), normalized.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "X") }) else { return nil }
         return normalized
+    }
+
+    private func findCover(publisherOnly: Bool) {
+        guard !busy, coverSearch == nil else { return }
+        let isbn = draft["isbn"].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isbn.isEmpty else { setError("isbn", "Enter an ISBN to find a cover."); return }
+        guard let path = isbnPath(isbn) else { setError("isbn", "Enter a valid ISBN."); return }
+        let query = publisherOnly ? draft.publisherCoverQuery : [:]
+        coverSearch = Task {
+            coverActivity = publisherOnly ? "Finding publisher cover…" : "Finding cover…"
+            defer { coverActivity = ""; coverSearch = nil }
+            await run("coverAssetId") {
+                let asset = try await session.post("/api/covers/isbn/" + path, query: query)
+                try Task.checkCancellation()
+                if isbn == draft["isbn"].trimmingCharacters(in: .whitespacesAndNewlines) { selectCover(asset) }
+            }
+        }
+    }
+
+    private func selectCover(_ asset: JSON) {
+        draft.edit("coverAssetId", asset["id"].text)
+        let width = asset["width"].int, height = asset["height"].int
+        let dimensions = width > 0 && height > 0 ? "\(width) × \(height) px" : ""
+        coverCaption = [asset["source"].text, dimensions].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func lookupISBN() async {
@@ -386,7 +413,7 @@ struct DefinitionEditor: View {
     private func uploadCover(_ data: Data) async throws {
         let payload = try await Task.detached(priority: .userInitiated) { try Self.coverPayload(data) }.value
         let asset = try await session.upload("/api/covers", data: payload.data, contentType: payload.mime)
-        draft.edit("coverAssetId", asset["id"].text)
+        selectCover(asset)
     }
 
     private nonisolated static func coverPayload(_ data: Data) throws -> (data: Data, mime: String) {

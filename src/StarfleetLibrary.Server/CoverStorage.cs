@@ -15,6 +15,8 @@ internal sealed class FirstPartyImage;
 public sealed class CoverStorage
 {
     public const int MaximumBytes = 5 * 1024 * 1024;
+    internal const int MaximumEdge = 1600;
+    internal const int PublisherMaximumEdge = 2560;
     private const string ImageEndpoint = "ReadCoverImage";
     private readonly BlobContainerClient? container;
     private readonly string? localDirectory;
@@ -37,7 +39,12 @@ public sealed class CoverStorage
 
     public async Task<CoverAsset> SaveAsync(Stream input, Guid member, LibraryDatabase db, CancellationToken ct)
     {
-        var image = await UploadedImage.ReadAsync(input, 1600, square: false, ct);
+        var image = await UploadedImage.ReadAsync(input, MaximumEdge, square: false, ct);
+        return await SaveAsync(image, member, db, ct);
+    }
+
+    private async Task<CoverAsset> SaveAsync(UploadedImage image, Guid member, LibraryDatabase db, CancellationToken ct)
+    {
         var (content, width, height) = image;
         var hash = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
         var asset = await db.CoverAssets.FindAsync([hash], ct);
@@ -122,14 +129,16 @@ public sealed class CoverStorage
         app.MapPost("/api/covers", async (HttpContext context, CoverStorage storage, LibraryDatabase db) =>
             Results.Ok(await storage.SaveAsync(context.Request.Body, AccountAuthentication.UserId(context.User), db, context.RequestAborted)))
             .RequireAuthorization().RequireRateLimiting("write");
-        app.MapPost("/api/covers/isbn/{isbn}", async (string isbn, HttpContext context, IHttpClientFactory clients, CoverStorage storage, LibraryDatabase db) =>
+        app.MapPost("/api/covers/isbn/{isbn}", async (string isbn, string? source, string? title, string? page,
+            HttpContext context, IHttpClientFactory clients, CoverStorage storage, LibraryDatabase db) =>
         {
             var canonical = IsbnUtility.Canonical(isbn) ?? throw new CatalogException("Enter a valid ISBN first.", field: "isbn");
+            if (source is not (null or "publisher")) throw new CatalogException("Choose an available cover source.");
+            if (title?.Length > 500) throw new CatalogException("Use a title of 500 characters or fewer.", field: "title");
             using var client = clients.CreateClient("coverLookup");
-            using var response = await client.GetAsync($"https://covers.openlibrary.org/b/isbn/{canonical}-L.jpg?default=false", HttpCompletionOption.ResponseHeadersRead, context.RequestAborted);
-            if (!response.IsSuccessStatusCode) throw new CatalogException("No cover was found for this ISBN. Upload an image instead.", 404);
-            await using var stream = await response.Content.ReadAsStreamAsync(context.RequestAborted);
-            return Results.Ok(await storage.SaveAsync(stream, AccountAuthentication.UserId(context.User), db, context.RequestAborted));
+            var (image, provider) = await IsbnCoverLookup.FindAsync(client, canonical, source == "publisher", title, page, context.RequestAborted);
+            var asset = await storage.SaveAsync(image, AccountAuthentication.UserId(context.User), db, context.RequestAborted);
+            return Results.Ok(new { asset.Id, asset.Width, asset.Height, asset.Bytes, source = provider });
         }).RequireAuthorization().RequireRateLimiting("write");
         app.MapMethods("/api/covers/{id}", [HttpMethods.Get, HttpMethods.Head], async (string id, HttpContext context, LibraryDatabase db, CoverStorage storage) =>
         {
