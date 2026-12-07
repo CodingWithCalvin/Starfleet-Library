@@ -67,6 +67,10 @@ try
     await Status(await anonymous.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
     await Status(await anonymous.PostAsJsonAsync("/api/collection", new CollectionCopy()), HttpStatusCode.Unauthorized);
     Pass("anonymous requests cannot access personal collections");
+    await using (var scope = factory.Services.CreateAsyncScope())
+        await CatalogWorkbookChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[1],
+            members[1].Id, clients[4], clients[5]);
+    Pass("catalog workbooks require administrator access, preserve private copies, and queue distinct versioned proposals for review");
     using (var alias = browserTests
         ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = new Uri("http://localhost:5268") }
         : factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = false }))
@@ -244,6 +248,38 @@ try
     await using (var scope = factory.Services.CreateAsyncScope())
         await AdminApprovalChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients, members, metadata);
     Pass("administrator approval publishes verified revisions, releases queued copies, and records the decision separately from peer votes");
+    var conditionClient = clients[2];
+    var legacyCopy = new CollectionCopy { EditionId = editionId, Revision = 1, Notes = "Original inscription" };
+    var legacyData = JsonSerializer.SerializeToNode(legacyCopy, CatalogService.Json)!.AsObject();
+    legacyData.Remove("condition");
+    await using (var scope = factory.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
+        db.Copies.Add(new PersonalCopy { Id = legacyCopy.Id, MemberId = members[2].Id, EditionId = editionId, Revision = 1, Data = legacyData.ToJsonString() });
+        await db.SaveChangesAsync();
+    }
+    var legacyShelf = await Json(await conditionClient.GetAsync("/api/collection"));
+    var oldEntry = legacyShelf.GetProperty("copies").EnumerateArray().Single(c => c.GetProperty("id").GetGuid() == legacyCopy.Id);
+    Assert(oldEntry.GetProperty("condition").ValueKind == JsonValueKind.Null, "An existing copy was assigned an invented grade.");
+    var graded = await Read<CollectionCopy>(await conditionClient.PostAsJsonAsync("/api/collection", legacyCopy with { Condition = CopyCondition.Poor }));
+    var secondCopy = await Read<CollectionCopy>(await conditionClient.PostAsJsonAsync("/api/collection", new CollectionCopy { EditionId = editionId, Condition = CopyCondition.Mint }));
+    legacyData["revision"] = graded.Revision;
+    legacyData["notes"] = "Edit from an older client";
+    var retained = await Read<CollectionCopy>(await conditionClient.PostAsJsonAsync("/api/collection", legacyData));
+    Assert(retained.Condition == CopyCondition.Poor && retained.Notes == legacyData["notes"]!.GetValue<string>(), "A legacy update lost the condition.");
+    await Status(await conditionClient.PostAsJsonAsync("/api/collection", graded with { Condition = CopyCondition.Good }), HttpStatusCode.Conflict);
+    var cleared = await Read<CollectionCopy>(await conditionClient.PostAsJsonAsync("/api/collection", retained with { Condition = null }));
+    Assert(cleared.Condition is null, "An explicit null did not clear the condition.");
+    var shelf = (await Json(await conditionClient.GetAsync("/api/collection"))).GetProperty("copies").Deserialize<CollectionCopy[]>(CatalogService.Json)!;
+    Assert(shelf.Single(c => c.Id == secondCopy.Id).Condition == CopyCondition.Mint, "Editing one copy affected another copy of the same edition.");
+    var moved = await Read<CollectionCopy>(await conditionClient.PostAsJsonAsync("/api/collection", secondCopy with { Ownership = OwnershipStatus.Wishlist }));
+    Assert(moved.Condition is null, "A wishlist entry retained a physical copy grade.");
+    foreach (var invalidGrade in new[] {
+        new CollectionCopy { EditionId = editionId, Condition = (CopyCondition)6 },
+        new CollectionCopy { EditionId = editionId, Condition = CopyCondition.Good, Ownership = OwnershipStatus.Wishlist },
+        new CollectionCopy { EditionId = seed.GetProperty("editionId").GetGuid(), Condition = CopyCondition.Good } })
+        await FieldError(await conditionClient.PostAsJsonAsync("/api/collection", invalidGrade), HttpStatusCode.BadRequest, "condition");
+    Pass("physical condition is optional, isolated per copy, and preserved across older client edits");
     await SharingChecks.Run(anonymous, clients[6], members[6], clients[7], members[7], clients[4], editionId, seed.GetProperty("editionId").GetGuid(), coverId);
     Pass("friend consent, public link revocation and privacy of shared copies");
     await using (var scope = factory.Services.CreateAsyncScope())

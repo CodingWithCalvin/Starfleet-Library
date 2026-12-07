@@ -83,11 +83,12 @@ actor LibraryAPI {
     }
 
     func data(_ path: String, query: [String: String] = [:], method: String = "GET", body: Data? = nil,
-              contentType: String? = nil, csrf: String? = nil, image: Bool = false) async throws -> (Data, HTTPURLResponse) {
+              contentType: String? = nil, csrf: String? = nil, image: Bool = false,
+              accept: String = "application/json") async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: try Self.endpoint(path, base: base, query: query))
         request.httpMethod = method
         request.httpBody = body
-        request.setValue(image ? "image/*" : "application/json", forHTTPHeaderField: "Accept")
+        request.setValue(image ? "image/*" : accept, forHTTPHeaderField: "Accept")
         if image { request.setValue(base.absoluteString + "/", forHTTPHeaderField: "Referer") }
         if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         if let csrf { request.setValue(csrf, forHTTPHeaderField: "X-CSRF-Token") }
@@ -179,6 +180,10 @@ final class LibrarySession: ObservableObject {
     }
     func get(_ path: String, query: [String: String] = [:]) async throws -> JSON {
         try await getLocated(path, query: query).value
+    }
+    func download(_ path: String, accepting type: String) async throws -> Data {
+        do { return try await api.data(path, accept: type).0 }
+        catch { handle(error); throw error }
     }
     func post(_ path: String, _ body: JSON = .object([:]), query: [String: String] = [:]) async throws -> JSON {
         try await write(path, "POST", body, query: query)

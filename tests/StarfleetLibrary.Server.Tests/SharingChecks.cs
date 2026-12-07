@@ -16,10 +16,10 @@ internal static class SharingChecks
     internal static async Task Run(HttpClient visitor, HttpClient owner, Member ownerMember, HttpClient friend, Member friendMember,
         HttpClient administrator, Guid ownedEdition, Guid wishlistEdition, string coverId)
     {
-        var owned = new CollectionCopy { EditionId = ownedEdition, Notes = "A personal book inscription", Rating = 5, CurrentPage = 29 };
+        var owned = new CollectionCopy { EditionId = ownedEdition, Notes = "A personal book inscription", Rating = 5, CurrentPage = 29, Condition = CopyCondition.NearMint };
         await Expect(owner.PostAsJsonAsync("/api/collection", owned), HttpStatusCode.OK);
         await Expect(owner.PostAsJsonAsync("/api/collection", owned with { Id = Guid.NewGuid() }), HttpStatusCode.OK);
-        await Expect(owner.PostAsJsonAsync("/api/collection", owned with { Id = Guid.NewGuid(), EditionId = wishlistEdition, Ownership = OwnershipStatus.Wishlist }), HttpStatusCode.OK);
+        await Expect(owner.PostAsJsonAsync("/api/collection", owned with { Id = Guid.NewGuid(), EditionId = wishlistEdition, Ownership = OwnershipStatus.Wishlist, Condition = null }), HttpStatusCode.OK);
         var removed = await Json(owner.PostAsJsonAsync("/api/collection", owned with { Id = Guid.NewGuid() }));
         var removedCopy = removed.Deserialize<CollectionCopy>(CatalogService.Json)!;
         await Expect(owner.PostAsJsonAsync("/api/collection", removedCopy with { Deleted = true }), HttpStatusCode.OK);
@@ -74,7 +74,7 @@ internal static class SharingChecks
         Check(emptyShelf.GetProperty("displayName").GetString() == "Library member", "Sharing published the email address in a legacy display name.");
         var disallowedValues = new[] { ownerCode, friendCode, owned.Notes, owned.Id.ToString(), ownerMember.Id.ToString(), friendMember.Id.ToString(), wishlistEdition.ToString() };
         Check(!disallowedValues.Any(value => collection.GetRawText().Contains(value, StringComparison.OrdinalIgnoreCase)), "Shared data included a private ID, note or friend code.");
-        var privateProperties = new[] { "notes", "addedAt", "rating", "readingStatus", "currentPage", "finishedAt", "deleted", "revision", "ownership",
+        var privateProperties = new[] { "notes", "addedAt", "rating", "condition", "readingStatus", "currentPage", "finishedAt", "deleted", "revision", "ownership",
             "email", "memberId", "copyId", "friendCode", "publicToken", "isAdmin", "isOwner" };
         foreach (var property in privateProperties)
             Check(!collection.GetRawText().Contains($"\"{property}\":", StringComparison.OrdinalIgnoreCase), $"Shared data included the private field '{property}'.");

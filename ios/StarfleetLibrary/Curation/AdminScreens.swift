@@ -45,6 +45,11 @@ private struct AdminDirectory: View {
     var body: some View {
         CurationContent(path: endpoint, query: ["q": query, "skip": String(offset)]) { page in
             List {
+                if !members && session.isAdmin {
+                    NavigationLink { CatalogWorkbookScreen() } label: {
+                        Label("Catalog workbook", systemImage: "tablecells")
+                    }
+                }
                 if page["items"].items.isEmpty { Text(members ? "No matching members." : "No matching book definitions.") }
                 ForEach(page["items"].items, id: \.recordID) { item in
                     if members {

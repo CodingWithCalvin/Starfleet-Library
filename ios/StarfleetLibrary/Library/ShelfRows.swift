@@ -12,6 +12,31 @@ enum LibraryKind: String {
     }
 }
 
+enum CopyCondition: Int, CaseIterable {
+    case poor = 0, fair, good, veryGood, nearMint, mint
+
+    var label: String {
+        switch self {
+        case .poor: return "Poor"
+        case .fair: return "Fair"
+        case .good: return "Good"
+        case .veryGood: return "Very Good"
+        case .nearMint: return "Near Mint"
+        case .mint: return "Mint"
+        }
+    }
+
+    static func applies(to format: JSON, ownership: JSON) -> Bool {
+        ownership == .number(0) && (format == .number(0) || format == .number(1))
+    }
+
+    static func saved(on copy: JSON, format: JSON) -> Self? {
+        guard applies(to: format, ownership: copy["ownership"]),
+              case let .number(value) = copy["condition"], let grade = Int(exactly: value) else { return nil }
+        return Self(rawValue: grade)
+    }
+}
+
 struct ShelfRow: Identifiable {
     let edition: JSON
     let copy: JSON
@@ -27,6 +52,7 @@ struct ShelfRow: Identifiable {
     var authors: String { metadata["authors"].text }
     var format: Int { metadata["format"].int }
     var formatLabel: String { ShelfText.label(CurationLabels.formats, format) }
+    var condition: CopyCondition? { CopyCondition.saved(on: copy, format: metadata["format"]) }
     var seriesLabel: String {
         let number = metadata["bookNumber"].text
         return ShelfText.label(ShelfText.seriesCodes, series) + (number.isEmpty ? "" : " #\(number)")

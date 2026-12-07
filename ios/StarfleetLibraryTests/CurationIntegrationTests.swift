@@ -59,6 +59,15 @@ final class CurationIntegrationTests: XCTestCase {
             XCTAssertEqual(error.status, 403)
         }
 
+        for action in ["export", "template"] {
+            do {
+                _ = try await session.download("/api/admin/catalog-workbook/" + action, accepting: LibraryFile.workbookMediaType)
+                XCTFail("An ordinary member could download an administration workbook.")
+            } catch let error as APIError {
+                XCTAssertEqual(error.status, 403)
+            }
+        }
+
         var revision = DefinitionDraft(edition: nil, proposal: proposal, related: nil, row: nil)
         revision.edit("edition", "Corrected printing")
         let replacement = try await session.post("/api/proposals", revision.submission)

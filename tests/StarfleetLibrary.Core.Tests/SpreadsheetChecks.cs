@@ -100,6 +100,36 @@ internal static class SpreadsheetChecks
         await Reject(Workbook(header + string.Concat(Enumerable.Repeat(Row(Text("0671652419")), SpreadsheetReader.MaximumRows + 1))), "5,000");
     }
 
+    public static async Task Catalog()
+    {
+        var book = new EditionMetadata
+        {
+            Title = "=Star Trek <Test> & Friends", Authors = "Renée Example", Publisher = "Test Press",
+            Isbn = "9780671652418", PublisherIdentifier = "TNG-42", Series = TrekSeries.NextGeneration,
+            Kind = BookKind.Comic, PublicationType = PublicationType.Comic, Format = BookFormat.Ebook,
+            StoryArcId = "none", PublicationYear = "2026", Edition = "Anniversary", PageCount = 270, BookNumber = "42",
+            OfficialSourceUrl = "https://example.org/books/42", CoverAssetId = new string('a', 64), EligibilityNotes = "Notes\vwith _x0041_ & 🖖."
+        };
+        var edition = new CatalogEdition(Guid.NewGuid(), Guid.NewGuid(), 12, book);
+        using var exported = new MemoryStream(CatalogWorkbook.Write([edition]));
+        var row = (await CatalogWorkbook.ReadAsync(exported)).Single();
+        if (row.Error != null || row.Metadata != book || row.EditionId != edition.Id || row.WorkId != edition.WorkId ||
+            row.Version != 12 || !row.HasFormat || row.Number != 2)
+            throw new Exception("Export/import changed catalog metadata or interpreted a title as a formula.");
+
+        using var template = new MemoryStream(CatalogWorkbook.Write([]));
+        if ((await CatalogWorkbook.ReadAsync(template)).Count != 0) throw new Exception("Template contains edition records.");
+        using var input = Workbook(Row(Text("ISBN-10"), Text("Series"), Text("Author"), Text("Page count")) +
+            Row(Number("671652419"), Text("DS9"), Text("A. Author"), Text("301")) +
+            Row(Text("1234")) + Row(Number("671652419"), Text("unrecognized series")));
+        var contribution = await CatalogWorkbook.ReadAsync(input);
+        var changed = contribution[0].ApplyTo(book);
+        if (changed != (book with { Series = TrekSeries.DeepSpaceNine, Authors = "A. Author", PageCount = 301 }) ||
+            contribution[0].HasFormat || contribution[1] is not { Number: 3, Error: not null } ||
+            contribution[2] is not { Number: 4, Error: not null })
+            throw new Exception("A partial or invalid contributor row was applied incorrectly.");
+    }
+
     public static async Task WebsiteTemplate()
     {
         using var file = new MemoryStream();

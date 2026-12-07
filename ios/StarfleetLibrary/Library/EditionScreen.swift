@@ -112,10 +112,11 @@ struct EditionScreen: View {
         if !copies.isEmpty {
             Section("Your copies") {
                 ForEach(copies, id: \.self) { copy in
-                    NavigationLink { ShelfCopyEditor(copy: copy, title: m["title"].text) } label: {
+                    NavigationLink { ShelfCopyEditor(copy: copy, title: m["title"].text, format: m["format"]) } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             let state = copy["ownership"].int == 1 ? "Wishlist" : ShelfText.label(ShelfText.reading, copy["readingStatus"].int)
-                            Text(state)
+                            let condition = CopyCondition.saved(on: copy, format: m["format"])
+                            Text([state, condition?.label].compactMap { $0 }.joined(separator: " · "))
                             if !copy["notes"].text.isEmpty { Text(copy["notes"].text).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                         }
                     }
@@ -175,9 +176,11 @@ struct EditionScreen: View {
 struct ShelfCopyEditor: View {
     let copy: JSON
     let title: String
+    let format: JSON
     @EnvironmentObject private var session: LibrarySession
     @Environment(\.dismiss) private var dismiss
     @State private var ownership: Int
+    @State private var condition: CopyCondition?
     @State private var reading: Int
     @State private var page: String
     @State private var rating: Int
@@ -187,18 +190,32 @@ struct ShelfCopyEditor: View {
     @State private var error = ""
     @State private var errorField = ""
 
-    init(copy: JSON, title: String) {
-        self.copy = copy; self.title = title
+    init(copy: JSON, title: String, format: JSON) {
+        self.copy = copy; self.title = title; self.format = format
         _ownership = State(initialValue: copy["ownership"].int)
+        _condition = State(initialValue: CopyCondition.saved(on: copy, format: format))
         _reading = State(initialValue: copy["readingStatus"].int)
         _page = State(initialValue: String(copy["currentPage"].int))
         _rating = State(initialValue: copy["rating"].int)
         _notes = State(initialValue: copy["notes"].text)
     }
+    private var canGrade: Bool { CopyCondition.applies(to: format, ownership: .number(Double(ownership))) }
+
     var body: some View {
         Form {
             Section(title) {
                 ShelfPicker(title: "Shelf", choices: ["Owned","Wishlist"], selection: $ownership, any: false)
+                if canGrade {
+                    Picker("Condition", selection: $condition) {
+                        Text("Not graded").tag(nil as CopyCondition?)
+                        ForEach(CopyCondition.allCases.sorted { $0.label < $1.label }, id: \.self) { grade in
+                            Text(grade.label).tag(Optional(grade))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("copy-condition")
+                    if errorField == "condition" { CurationNotice(message: error) }
+                }
                 ShelfPicker(title: "Reading status", choices: ShelfText.reading, selection: $reading, any: false)
                 TextField("Current page", text: $page).keyboardType(.numberPad)
                 if errorField == "currentPage" { CurationNotice(message: error) }
@@ -211,7 +228,7 @@ struct ShelfCopyEditor: View {
             }
             Section {
                 Button("Save changes") { Task { await save(deleting: false) } }
-                if errorField != "currentPage" && errorField != "notes" { CurationNotice(message: error) }
+                if errorField != "currentPage" && errorField != "notes" && errorField != "condition" { CurationNotice(message: error) }
             }
             Section {
                 Button("Remove this copy", role: .destructive) { confirmDelete = true }
@@ -219,6 +236,11 @@ struct ShelfCopyEditor: View {
         }
         .disabled(busy)
         .navigationTitle("Edit copy")
+        .onChange(of: ownership) { _, _ in
+            if !canGrade { condition = nil }
+            if errorField == "condition" { error = "" }
+        }
+        .onChange(of: condition) { _, _ in if errorField == "condition" { error = "" } }
         .onChange(of: page) { _, _ in if errorField == "currentPage" { error = "" } }
         .onChange(of: notes) { _, _ in if errorField == "notes" { error = "" } }
         .alert("Remove this copy?", isPresented: $confirmDelete) {
@@ -235,6 +257,11 @@ struct ShelfCopyEditor: View {
             guard let current = Int(page), current >= 0 else { errorField = "currentPage"; error = "Enter a nonnegative page number."; return }
             guard notes.utf16.count <= 20000 else { errorField = "notes"; error = "Use 20,000 characters or fewer."; return }
             fields["ownership"] = .number(Double(ownership))
+            if canGrade, let condition {
+                fields["condition"] = .number(Double(condition.rawValue))
+            } else {
+                fields["condition"] = .null
+            }
             fields["readingStatus"] = .number(Double(reading))
             fields["currentPage"] = .number(Double(current))
             fields["rating"] = .number(Double(rating))

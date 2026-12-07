@@ -19,6 +19,9 @@ function choiceOptions(entries, prompt) {
 }
 const options = (labels, prompt) => choiceOptions(labels.entries(), prompt);
 const publicationTypes = ['Novel','Comic','Reference book','Technical manual','Guide','Other licensed publication'];
+const copyConditions=['Poor','Fair','Good','Very Good','Near Mint','Mint'];
+const physicalFormat = format => format === 0 || format === 1;
+const copyCondition = (copy, format) => copy?.ownership === 0 && physicalFormat(format) ? copyConditions[copy.condition] : null;
 const states = ['Pending','Approved','Rejected','Superseded'];
 const titles = {catalog:'Book catalog',collection:'Collection',wishlist:'Wishlist',guide:'Buying guide',reviews:'Review submissions',submissions:'My submissions',profile:'Profile',admin:'Administration'};
 titles.import='Import collection';
@@ -368,9 +371,13 @@ function render() {
   }
   if(!rows.length){$('#content').innerHTML=`<div class="empty"><h2>${source.length?'No matching books':'Your next discovery starts here'}</h2><p>${source.length?'Try another search or clear your filters.':state.view==='catalog'?'The community catalog is waiting for its first approved editions.':'Browse the book catalog to add an approved edition.'}</p>${state.view==='catalog'?'':'<button data-go="catalog">Browse book catalog</button>'}</div>`;return;}
   if(pageLayouts[state.view]==='table') {
-    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button></td><td>${escape(r.book.authors)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td>${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
+    const showCondition=state.view==='collection'&&rows.some(r=>physicalFormat(r.book.format));
+    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${showCondition?'<th>Condition</th>':''}${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button></td><td>${escape(r.book.authors)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td>${showCondition?`<td>${physicalFormat(r.book.format)?copyCondition(r.copy,r.book.format)||'Not graded':''}</td>`:''}${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
   } else if(pageLayouts[state.view]==='cards') {
-    $('#content').innerHTML=`<div class="card-grid">${rows.map(r=>`<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${cover(r.book,'thumb')}<span><small>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}${shared&&r.count>1?' · '+r.count+' copies':''}</small></span></button>`).join('')}</div>`;
+    $('#content').innerHTML=`<div class="card-grid">${rows.map(r=>{
+      const condition=copyCondition(r.copy,r.book.format);
+      return `<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${cover(r.book,'thumb')}<span><small>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}${condition?' · '+condition:''}${shared&&r.count>1?' · '+r.count+' copies':''}</small></span></button>`;
+    }).join('')}</div>`;
   } else {
     const groups=new Map();for(const row of rows){const key=row.edition.workId;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);}
     $('#result-count').textContent+=` · ${groups.size} covers`;
@@ -459,7 +466,11 @@ function showEdition(id,copyId,workId) {
   modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${escape(m.authors)}</p><dl><dt>Series / number</dt><dd>${escape(seriesNames[m.series])}${m.bookNumber?' · #'+escape(m.bookNumber):''}</dd><dt>Edition</dt><dd>${formats[m.format]} · ${escape(m.publisher)} ${escape(m.publicationYear)}</dd><dt>ISBN / publisher identifier</dt><dd>${escape(m.isbn||m.publisherIdentifier)}</dd><dt>Publication type</dt><dd>${publicationTypes[m.publicationType]}</dd></dl></div></div>
     ${state.withdrawn.includes(e.id)?'<p class="notice">This definition has been withdrawn. Your existing copies remain in your library.</p>':''}
     <div class="actions">${state.account.member&&!state.withdrawn.includes(e.id)?`<button class="primary" data-add="0" data-id="${e.id}">Add owned copy</button><button data-add="1" data-id="${e.id}">Add to wishlist</button><button data-correct="${e.id}">Propose correction</button><button data-related="${e.id}">Submit another format</button>`:!state.account.member?'<button data-action="signin">Sign in to add this book</button>':''}</div>
-    ${copies.length?`<h3 class="form-section">Your copies</h3><div class="copy-list">${copies.map(c=>`<button data-edit-copy="${c.id}"><span>${formats[edition(c.editionId).metadata.format]} · ${c.ownership===1?'Wishlist':readingStates[c.readingStatus]}</span><small>${escape(c.notes.slice(0,50))} Edit →</small></button>`).join('')}</div>`:''}
+    ${copies.length?`<h3 class="form-section">Your copies</h3><div class="copy-list">${copies.map(c=>{
+      const format=edition(c.editionId).metadata.format;
+      const labels=[formats[format],c.ownership===1?'Wishlist':readingStates[c.readingStatus],copyCondition(c,format)];
+      return `<button data-edit-copy="${c.id}"><span>${labels.filter(Boolean).join(' · ')}</span><small>${escape(c.notes.slice(0,50))} Edit →</small></button>`;
+    }).join('')}</div>`:''}
     ${workId&&state.view==='catalog'?`<h3 class="form-section">Approved editions</h3><div class="copy-list">${state.editions.filter(x=>x.workId===workId&&x.id!==id).map(x=>`<button data-edition="${x.id}">${formats[x.metadata.format]} · ${escape(x.metadata.isbn||x.metadata.publisherIdentifier)}</button>`).join('')}</div>`:''}
     <h3 class="form-section">Definition details</h3>${metadataDetails(m,arcLabel(state.arcs,m))}${publicationSource(m)}
     <p class="muted">Approved revision ${e.version}.</p><div class="actions">${state.account.member&&!state.withdrawn.includes(e.id)?`<button data-link-editions="${e.id}">Link editions</button><button data-featured-cover="${e.id}">Choose featured cover</button>`:''}<button data-history="${e.id}">Revision history</button>${state.account.member?`<button data-report="${e.id}">Report a problem</button>`:''}${state.account.member?.isAdmin?`<button data-admin-definition="${e.id}">Admin details</button>`:''}</div>`);
@@ -468,9 +479,27 @@ function showEdition(id,copyId,workId) {
 function editCopy(id) {
   const copy=state.copies.find(c=>c.id===id);if(!copy)return;const e=edition(copy.editionId);
   const summary=[formats[e.metadata.format],e.metadata.isbn,arcLabel(state.arcs,e.metadata)].filter(Boolean).join(' · ');
-  modal('Your copy: '+e.metadata.title,`<p class="muted">${escape(summary)}</p><form id="copy-form" class="form-grid"><label>In my library<select name="ownership">${options(['Owned','Wishlist'])}</select></label><label>Reading<select name="readingStatus">${options(readingStates)}</select></label><label>Current page<input name="currentPage" type="number" min="0"></label><label>Rating<select name="rating">${options(['Not rated','1 star','2 stars','3 stars','4 stars','5 stars'])}</select></label><label class="full">Private notes<textarea name="notes" maxlength="20000"></textarea></label><div class="actions full"><button class="primary" type="submit">Save copy</button><button type="button" class="danger" data-delete-copy="${copy.id}">Remove this copy</button></div></form><p class="muted form-section">Book details and artwork come from the community definition. Your notes and reading history stay private.</p>`);
-  const form=$('#copy-form');for(const key of ['ownership','readingStatus','currentPage','rating','notes'])form.elements[key].value=copy[key];
-  form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{const data=new FormData(form);await api('/api/collection','POST',{...copy,ownership:Number(data.get('ownership')),readingStatus:Number(data.get('readingStatus')),currentPage:Number(data.get('currentPage')),rating:Number(data.get('rating')),notes:data.get('notes'),finishedAt:Number(data.get('readingStatus'))===2?(copy.finishedAt||new Date().toISOString()):null});await loadCollection();closeModal();render();message('Your copy has been saved.');});};
+  const physical=physicalFormat(e.metadata.format);
+  modal('Your copy: '+e.metadata.title,`<p class="muted">${escape(summary)}</p><form id="copy-form" class="form-grid"><label>In my library<select name="ownership">${options(['Owned','Wishlist'])}</select></label>${physical?'<label>Physical condition<select name="condition">'+options(copyConditions,'Not graded')+'</select></label>':''}<label>Reading<select name="readingStatus">${options(readingStates)}</select></label><label>Current page<input name="currentPage" type="number" min="0"></label><label>Rating<select name="rating">${options(['Not rated','1 star','2 stars','3 stars','4 stars','5 stars'])}</select></label><label class="full">Private notes<textarea name="notes" maxlength="20000"></textarea></label><div class="actions full"><button class="primary" type="submit">Save copy</button><button type="button" class="danger" data-delete-copy="${copy.id}">Remove this copy</button></div></form><p class="muted form-section">Book details and artwork come from the community definition. Your notes and reading history stay private.</p>`);
+  const form=$('#copy-form');
+  for(const key of ['ownership','readingStatus','currentPage','rating','notes'])form.elements[key].value=copy[key];
+  const grade=form.elements.condition;
+  if(grade) {
+    grade.value=copy.condition??'';
+    const updateCondition=()=>{
+      grade.disabled=form.elements.ownership.value!=='0';
+      grade.closest('label').hidden=grade.disabled;
+    };
+    form.elements.ownership.addEventListener('change',updateCondition);
+    updateCondition();
+  }
+  form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{
+    const data=new FormData(form), condition=data.get('condition');
+    await api('/api/collection','POST',{...copy,ownership:Number(data.get('ownership')),condition:condition===null||condition===''?null:Number(condition),
+      readingStatus:Number(data.get('readingStatus')),currentPage:Number(data.get('currentPage')),rating:Number(data.get('rating')),
+      notes:data.get('notes'),finishedAt:Number(data.get('readingStatus'))===2?(copy.finishedAt||new Date().toISOString()):null});
+    await loadCollection();closeModal();render();message('Your copy has been saved.');
+  });};
 }
 async function addCopy(id,ownership) {
   await api('/api/collection','POST',{id:crypto.randomUUID(),editionId:id,revision:0,ownership,readingStatus:0,currentPage:0,rating:0,notes:'',addedAt:new Date().toISOString(),deleted:false});
@@ -1015,6 +1044,14 @@ function initialCatalogControls(overview) {
   const controls = !overview.bootstrap ? '<button id="open-bootstrap">Start initial import</button>':`<p class="notice">Initial import is open. Check each edition and its official licensing source before approval.</p><form id="stage-bootstrap" class="lookup-row"><label>Your initial submission ID<input name="proposal" required placeholder="Submission ID"></label><button type="submit">Stage definition</button></form><div class="copy-list">${overview.staged.map(p=>`<div class="review-comment"><strong>${escape(JSON.parse(p.metadata).title)}</strong><div class="actions"><button data-proposal="${p.id}">Inspect submission</button><button class="bootstrap-approve" data-bootstrap-id="${p.id}">Approve initial definition</button></div></div>`).join('')}</div><button id="close-bootstrap" class="danger">Permanently close initial import</button>`;
   return `<details class="form-section"><summary>Initial catalog import</summary><p>Administrators can review editions for a new catalog before opening it to community review.</p>${controls}</details>`;
 }
+function catalogWorkbookPanel() {
+  return `<details class="form-section"><summary>Catalog workbook</summary>
+    <p><a href="/api/admin/catalog-workbook/export" download>Export catalog (.xlsx)</a> to edit existing editions, or <a href="/api/admin/catalog-workbook/template" download>download the blank template (.xlsx)</a> to add new ones.</p>
+    <p id="catalog-workbook-help">Enter one edition per row. New editions need a title, publisher, format, and an ISBN or publisher identifier. For existing editions, blank cells keep the current values. New editions and corrections go to review.</p>
+    <small id="catalog-workbook-limit">Up to 5 MB and 5,000 editions per workbook.</small>
+    <form id="catalog-workbook-upload" class="lookup-row"><label>Catalog workbook (.xlsx)<input type="file" name="workbook" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-describedby="catalog-workbook-help catalog-workbook-limit" required></label><button type="submit" class="primary">Import catalog workbook</button></form>
+    <div id="catalog-workbook-result" role="status"></div></details>`;
+}
 async function renderAdmin() {
   if(!state.account.member?.isAdmin){$('#content').innerHTML='<p class="empty">Administrator access is required.</p>';return;}
   const generation=state.generation;
@@ -1024,8 +1061,9 @@ async function renderAdmin() {
   if(state.view==='reports')return renderReports(sections, overview.reports, generation);
   if(state.view==='members')return showMembers({api, member:state.account.member, sections, busy, escape, modal, closeModal, message, current:()=>state.generation===generation});
   $('#result-count').textContent='Shared catalog administration';
-  $('#content').innerHTML=`${sections}<div class="stats"><div><strong>${overview.approved}</strong><span>Approved editions</span></div><div><strong>${overview.pending}</strong><span>Pending revisions</span></div><div><strong>${overview.reports}</strong><span>Open reports</span></div></div>
-    <h2 class="form-section">Book definitions</h2><form id="admin-search" class="lookup-row"><label>Search all definitions<input name="query" type="search" placeholder="Title or canonical ISBN"></label><button type="submit">Search</button></form><div id="admin-definitions" class="form-section"></div>
+  $('#content').innerHTML=`${sections}<div class="stats"><div><strong>${overview.approved}</strong><span>Approved editions</span></div><div><strong id="admin-pending-count">${overview.pending}</strong><span>Pending revisions</span></div><div><strong>${overview.reports}</strong><span>Open reports</span></div></div>
+    <h2 class="form-section">Book definitions</h2>${catalogWorkbookPanel()}
+    <form id="admin-search" class="lookup-row"><label>Search all definitions<input name="query" type="search" placeholder="Title or canonical ISBN"></label><button type="submit">Search</button></form><div id="admin-definitions" class="form-section"></div>
     ${initialCatalogControls(overview)}`;
   const page=filters().definitions ??= {query:'',skip:0};
   const search=$('#admin-search'), results=$('#admin-definitions');
@@ -1042,6 +1080,40 @@ async function renderAdmin() {
     $('#admin-next').onclick=e=>busy(e.target,()=>{page.skip=skip+100;return definitions();});
   }
   search.onsubmit=e=>{e.preventDefault();page.query=search.elements.query.value;page.skip=0;busy(e.submitter,definitions,search.elements.query);};
+  const upload = $('#catalog-workbook-upload');
+  const field = upload.elements.workbook;
+  const feedback = $('#catalog-workbook-result');
+  field.onchange = () => feedback.replaceChildren();
+  upload.onsubmit = event => {
+    event.preventDefault();
+    const file = field.files[0];
+    if (!file) return;
+    busy(event.submitter, async () => {
+      feedback.replaceChildren();
+      if (!/\.xlsx$/i.test(file.name)) return showFormError(field, 'Choose an Excel workbook with an .xlsx extension.', {invalid:true});
+      if (file.size > 5*1024*1024) return showFormError(field, 'Choose a workbook of 5 MB or less.', {invalid:true});
+      field.disabled = true;
+      let result;
+      try {
+        result = await api('/api/admin/catalog-workbook/import', 'POST', file);
+      } finally {
+        field.disabled = false;
+      }
+      if (!upload.isConnected) return;
+      upload.reset();
+      feedback.innerHTML = `<p>Submitted for review · New editions (${escape(result.added)}) · Corrections (${escape(result.revisions)})</p>
+        <p>Unchanged rows (${escape(result.unchanged)}) · Skipped rows (${escape(result.skipped)})</p>
+        ${result.issues.length ? `<ul>${result.issues.map(issue => `<li><strong>Row ${escape(issue.row)}</strong> · ${escape(issue.message)}</li>`).join('')}</ul>` : ''}`;
+      if (result.added || result.revisions) {
+        try {
+          const [updated] = await Promise.all([api('/api/admin/overview'), definitions()]);
+          if (upload.isConnected) $('#admin-pending-count').textContent = updated.pending;
+        } catch {
+          feedback.insertAdjacentHTML('beforeend', '<p>Refresh this page for the updated list of definitions.</p>');
+        }
+      }
+    }, field);
+  };
   await definitions();
   if($('#open-bootstrap'))$('#open-bootstrap').onclick=()=>decisionForm('Start the initial catalog import','This exception can only be opened once. Confirm that the source catalog is backed up and ready for review.',async()=>{await api('/api/bootstrap','POST');closeModal();await renderAdmin();});
   if($('#stage-bootstrap'))$('#stage-bootstrap').onsubmit=e=>{e.preventDefault();const field=e.currentTarget.elements.proposal;busy(e.submitter,async()=>{await api('/api/bootstrap/'+overview.bootstrap.id+'/stage/'+encodeURIComponent(field.value),'POST');await renderAdmin();},field);};

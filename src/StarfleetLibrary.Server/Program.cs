@@ -123,6 +123,7 @@ CatalogEndpoints.Map(app);
 CoverStorage.Map(app);
 ModerationEndpoints.Map(app);
 SpreadsheetImportEndpoints.Map(app);
+CatalogWorkbookEndpoints.Map(app);
 SharingEndpoints.Map(app);
 PublicCollectionPreviews.Map(app);
 app.MapGet("/health", async (LibraryDatabase db) => await db.Database.CanConnectAsync()

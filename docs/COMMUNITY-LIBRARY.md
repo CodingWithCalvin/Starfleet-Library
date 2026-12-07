@@ -22,6 +22,8 @@ The appearance setting in **Profile** lets you choose System, Light or Dark for 
 
 Each copy in your library references a catalog edition. Add an edition more than once to track duplicate copies, and add each format you own separately. Your ownership, reading progress, rating and notes belong to each copy. **Profile → Export my library** downloads your library data.
 
+Choose **Edit copy** on an owned paperback or hardcover to record its physical condition, including printed comics. You can leave it ungraded or choose Poor, Fair, Good, Very Good, Near Mint or Mint. Each copy keeps its own grade privately. Moving it to Wishlist clears the grade.
+
 Use **Layout** to choose Covers, Cards, or Table. This browser remembers a separate choice for Collection, Wishlist, Book catalog, and the shared collection viewer. Book catalog starts in Table and the other three start in Covers. Resetting filters keeps your layout.
 
 To permanently close your account, open the danger section at the bottom of **Profile**, enter your current password and type `DELETE`. Deletion signs you out on every device and removes your profile, collection, wishlist and sharing links. Book definitions you contributed remain in the shared catalog, with their history attributed to “Deleted member.” Other readers keep their copies.
@@ -78,6 +80,14 @@ In **Administration → Book definitions**, open an approved edition and choose 
 **Administration → Reports** shows reports awaiting review, oldest first. The tab shows the open count. Inspect the reported edition or submission, then choose **Resolve report** to record the outcome and remove it from the queue.
 
 **Administration → Members** lists accounts, roles and access status. Owners can also search by email. To appoint an administrator or suspend an account, choose **Manage**, update access, enter a reason and save. To delete an ordinary member, the owner must confirm the account and give a reason. Deletion removes the member’s private library and pending votes. Shared editions and completed reviews retain anonymous attribution. Set up the first owner using the database administration tool. [Azure deployment and owner setup](../infra/azure/README.md#database-and-first-owner)
+
+### Catalog workbooks
+
+Administrators and owners can download the approved, available editions from **Administration → Book definitions** on the website or iPhone. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
+
+For new editions, enter a title, format, publisher and either an ISBN or a publisher/issue identifier. Add authors, series, story arc, and other details as available. To correct existing editions, edit the exported rows and keep their Edition ID, Work ID and Version. Blank cells preserve the current values. If a row has gone stale, export it again before submitting the correction.
+
+Upload a plain `.xlsx` with up to 5,000 books and 5 MB per file. New and changed rows go through the usual review process. The import summary shows how many editions and revisions were submitted, how many already matched, and which worksheet rows need attention. Use **Review submissions** to inspect the proposals. Catalog imports leave personal collections and wishlists untouched.
 
 ## Friends and public collections
 

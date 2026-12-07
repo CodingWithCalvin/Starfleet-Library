@@ -11,6 +11,33 @@ final class LibraryProjectionTests: XCTestCase {
         return ShelfRow(edition: edition, copy: .object(["id": .string(UUID().uuidString), "ownership": .number(wish ? 1 : 0)]))
     }
 
+    func testDuplicatePhysicalCopiesHaveIndependentOptionalGrades() {
+        let edition = row("Test paperback").edition
+        func copy(_ id: String, _ grade: JSON?) -> ShelfRow {
+            var fields: [String: JSON] = ["id": .string(id), "ownership": .number(0)]
+            fields["condition"] = grade
+            return ShelfRow(edition: edition, copy: .object(fields))
+        }
+        let copies = [copy("first", .number(0)), copy("second", .number(4)), copy("third", nil)]
+        XCTAssertEqual(copies.map(\.condition), [.poor, .nearMint, nil])
+        XCTAssertNil(copy("cleared", .null).condition)
+        XCTAssertNil(ShelfRow(edition: edition).condition)
+        XCTAssertEqual(CopyCondition.allCases.map(\.label), ["Poor", "Fair", "Good", "Very Good", "Near Mint", "Mint"])
+    }
+
+    func testGradeRequiresOwnedPhysicalFormatAndKnownGrade() {
+        func grade(_ format: JSON, ownership: JSON = .number(0), value: JSON = .number(5)) -> CopyCondition? {
+            CopyCondition.saved(on: .object(["ownership": ownership, "condition": value]), format: format)
+        }
+        XCTAssertEqual(grade(.number(0)), .mint)
+        XCTAssertEqual(grade(.number(1)), .mint)
+        for format in [JSON.number(2), .number(3), .null] { XCTAssertNil(grade(format)) }
+        for ownership in [JSON.number(1), .null] { XCTAssertNil(grade(.number(0), ownership: ownership)) }
+        for value in [JSON.number(-1), .number(6), .number(2.5), .string("0")] {
+            XCTAssertNil(grade(.number(0), value: value))
+        }
+    }
+
     func testBundledReferenceAndEquivalentISBNs() throws {
         XCTAssertEqual(ShelfReference.shared.numbers.count, 208)
         XCTAssertTrue(ShelfReference.shared.arcs.contains { $0.id == "dominion-war" })

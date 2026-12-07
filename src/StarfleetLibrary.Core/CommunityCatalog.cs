@@ -2,6 +2,7 @@ namespace StarfleetLibrary.Core;
 
 public enum PublicationType { Novel, Comic, Reference, TechnicalManual, Guide, OtherLicensedPublication }
 public enum ReviewState { Pending, Approved, Rejected, Superseded }
+public enum CopyCondition { Poor, Fair, Good, VeryGood, NearMint, Mint }
 
 /// <summary>Public edition metadata. Personal ownership and reading fields do not belong here.</summary>
 public sealed record EditionMetadata
@@ -82,6 +83,14 @@ public sealed record CollectionCopy
     public ReadingStatus ReadingStatus { get; init; }
     public int CurrentPage { get; init; }
     public int Rating { get; init; }
+    public CopyCondition? Condition
+    {
+        get;
+        init { field = value; ConditionSpecified = true; }
+    }
+    // Older clients omit this field when editing a copy. An explicit null clears its grade.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool ConditionSpecified { get; private init; }
     public string Notes { get; init; } = "";
     public DateTimeOffset AddedAt { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? FinishedAt { get; init; }
@@ -98,6 +107,7 @@ public sealed record CollectionCopy
         if (!Enum.IsDefined(ReadingStatus)) return new("Choose valid ownership and reading states.", "readingStatus");
         if (CurrentPage < 0) return new("Reading progress cannot be negative.", "currentPage");
         if (Rating is < 0 or > 5) return new("Choose a rating from zero to five.", "rating");
+        if (Condition is { } grade && !Enum.IsDefined(grade)) return new("Choose a valid copy condition.", "condition");
         if (Notes is null || Notes.Length > 20000) return new("Notes must contain at most 20,000 characters.", "notes");
         return null;
     }

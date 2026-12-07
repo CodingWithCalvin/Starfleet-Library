@@ -24,7 +24,7 @@ struct ImportsScreen: View {
             Section {
                 Button("Save Excel template") {
                     feedback.run("template") {
-                        let (data, _) = try await session.api.data("/library-import-template.xlsx")
+                        let data = try await session.download("/library-import-template.xlsx", accepting: LibraryFile.workbookMediaType)
                         template = LibraryFile(data: data)
                         exporting = true
                     }
@@ -38,7 +38,7 @@ struct ImportsScreen: View {
                     feedback.run("import-file") {
                         guard let workbook else { return }
                         let result = try await session.upload("/api/spreadsheet-imports/", data: workbook,
-                                                              contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                                                              contentType: LibraryFile.workbookMediaType)
                         self.workbook = nil
                         filename = ""
                         session.changed()
@@ -83,7 +83,7 @@ struct ImportsScreen: View {
                 feedback.run("import-file") {
                     workbook = nil
                     filename = ""
-                    let bytes = try await Task.detached { try Self.readWorkbook(file) }.value
+                    let bytes = try await Task.detached { try LibraryFile.readWorkbook(file) }.value
                     workbook = bytes
                     filename = file.lastPathComponent
                 }
@@ -113,7 +113,12 @@ struct ImportsScreen: View {
         history = rows
     }
 
-    nonisolated private static func readWorkbook(_ url: URL) throws -> Data {
+}
+
+extension LibraryFile {
+    static let workbookMediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    nonisolated static func readWorkbook(_ url: URL) throws -> Data {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         guard url.pathExtension.lowercased() == "xlsx" else { throw AccountInputError("Choose an Excel workbook with an .xlsx extension.") }
