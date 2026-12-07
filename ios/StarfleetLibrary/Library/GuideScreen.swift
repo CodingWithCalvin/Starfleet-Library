@@ -2,6 +2,7 @@ import SwiftUI
 
 struct GuideScreen: View {
     @EnvironmentObject private var session: LibrarySession
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var projection: GuideProjection?
     @State private var filter = GuideFilter()
     @State private var query = ""
@@ -48,32 +49,30 @@ struct GuideScreen: View {
         else if !loaded { ProgressView("Preparing buying guide…") }
         else {
             let items = visible
-            List {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
                     Text(summary).font(.subheadline).foregroundStyle(.secondary)
-                }
-                Section("\(items.count) titles to look for") {
-                    if items.isEmpty { Text("No titles match this selection.").foregroundStyle(.secondary) }
-                    ForEach(items) { item in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.title).font(.headline)
-                            Text(item.formats.joined(separator: ", ")).font(.subheadline)
-                            if !item.isbn.isEmpty {
-                                Text((item.referenceISBN ? "Reference ISBN " : "ISBN ") + item.isbn).font(.caption.monospacedDigit()).textSelection(.enabled)
-                            }
-                            ForEach(item.why, id: \.self) { reason in
-                                Text(reason).font(.caption).foregroundStyle(.secondary)
-                            }
-                            if !item.held.isEmpty { Text("Already owned as " + item.held.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary) }
-                        }.padding(.vertical, 4)
+                    Text(items.count == 1 ? "1 title to look for" : "\(items.count) titles to look for")
+                        .font(.headline).accessibilityAddTraits(.isHeader)
+                    if items.isEmpty {
+                        Text("No titles match this selection.").foregroundStyle(.secondary)
+                    } else {
+                        let columns = [GridItem(typeSize.isAccessibilitySize ? .flexible() : .adaptive(minimum: 256),
+                                                spacing: 10, alignment: .topLeading)]
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+                            ForEach(items) { item in GuideItemCard(item: item) }
+                        }
                     }
-                }
-                if !report.warnings.isEmpty {
-                    Section("Numbering notes") {
+                    if !report.warnings.isEmpty {
+                        Text("Numbering notes").font(.headline).accessibilityAddTraits(.isHeader)
                         ForEach(report.warnings, id: \.self) { Text($0).font(.footnote).foregroundStyle(.secondary) }
                     }
                 }
-            }.refreshable { await load() }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .refreshable { await load() }
         }
     }
 
@@ -140,5 +139,31 @@ struct GuideScreen: View {
         guard !Task.isCancelled else { return }
         report = result
         loaded = true
+    }
+}
+
+private struct GuideItemCard: View {
+    let item: GuideItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(item.title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(item.formats.joined(separator: ", ")).font(.subheadline.weight(.medium))
+            if !item.isbn.isEmpty {
+                Text((item.referenceISBN ? "Reference ISBN " : "ISBN ") + item.isbn)
+                    .font(.caption.monospacedDigit()).textSelection(.enabled)
+            }
+            ForEach(item.why, id: \.self) { reason in
+                Text(reason).font(.footnote).foregroundStyle(.secondary)
+            }
+            if !item.held.isEmpty {
+                Text("Already owned as " + item.held.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color(uiColor: .separator), lineWidth: 1) }
+        .accessibilityElement(children: .contain)
     }
 }
