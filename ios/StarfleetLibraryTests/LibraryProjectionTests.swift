@@ -1,0 +1,125 @@
+import XCTest
+@testable import StarfleetLibrary
+
+final class LibraryProjectionTests: XCTestCase {
+    private func row(_ title: String, series: Int = 1, format: Int = 0, wish: Bool = false,
+                     isbn: String = "", work: String = "work", count: Int = 1) -> ShelfRow {
+        let m: JSON = .object(["title": .string(title), "series": .number(Double(series)),
+                               "format": .number(Double(format)), "isbn": .string(isbn)])
+        let edition: JSON = .object(["id": .string(UUID().uuidString), "workId": .string(work),
+                                     "count": .number(Double(count)), "metadata": m])
+        return ShelfRow(edition: edition, copy: .object(["id": .string(UUID().uuidString), "ownership": .number(wish ? 1 : 0)]))
+    }
+
+    func testBundledReferenceAndEquivalentISBNs() throws {
+        XCTAssertEqual(ShelfReference.shared.numbers.count, 208)
+        XCTAssertTrue(ShelfReference.shared.arcs.contains { $0.id == "dominion-war" })
+        XCTAssertEqual(ShelfText.isbn("0-306-40615-2"), "9780306406157")
+        XCTAssertNil(ShelfText.isbn("9781234567890"))
+        XCTAssertNil(ShelfText.isbn("12345678900"))
+    }
+
+    func testSearchIgnoresPunctuationAndGroupedCoversCountEachFormat() throws {
+        let books = [row("Q-Space", count: 2), row("Q Space", format: 2), row("Elsewhere", work: "other")]
+        let result = ShelfFilter().apply(books, query: "Q Space")
+        XCTAssertEqual(result.count, 2)
+        let group = try XCTUnwrap(ShelfGroup.group(result).first)
+        XCTAssertEqual(group.formatBadges, ["Paperback ×2", "E-book"])
+    }
+
+    func testDoubleHelixCombinesMissingPartNumberAndWishlist() throws {
+        let arc = try XCTUnwrap(ShelfReference.shared.arcs.first { $0.id == "double-helix" })
+        let shelf = arc.parts.map { p in row(p.title, wish: p.number == 6, isbn: p.isbns[0]) }
+        var filter = GuideFilter()
+        filter.shelf.series = 1; filter.first = 51; filter.last = 56
+        let report = GuideProjection(rows: shelf).report(filter)
+        XCTAssertEqual(report.items.count, 1)
+        let item = try XCTUnwrap(report.items.first)
+        XCTAssertEqual(item.title, "The First Virtue")
+        XCTAssertEqual(item.why, ["On your wishlist (Paperback)", "Missing TNG #56", "Missing Double Helix · part 6 of 6"])
+        XCTAssertEqual(item.formats, ["Paperback"])
+        XCTAssertFalse(item.referenceISBN)
+    }
+
+    func testOwningACrossoverPartStartsTheArcForOtherSeriesInTheSameFormat() {
+        let projection = GuideProjection(rows: [row("Behind Enemy Lines", isbn: "067102499X")])
+        var filter = GuideFilter()
+        filter.shelf.series = 2
+        filter.shelf.format = 0
+        func dominionGaps() -> Set<String> {
+            Set(projection.report(filter).items.filter { item in
+                item.reasons.contains { $0.hasPrefix("Missing The Dominion War · ") }
+            }.map(\.title))
+        }
+        XCTAssertEqual(dominionGaps(), ["Call to Arms", "Sacrifice of Angels"])
+        filter.shelf.format = 2
+        XCTAssertTrue(dominionGaps().isEmpty)
+        filter.shelf.format = 0
+        filter.shelf.series = 1
+        XCTAssertEqual(dominionGaps(), ["Tunnel Through the Stars"])
+    }
+
+    func testNamedCrossoverOmnibusCoversEveryFranchiseAndHonorsStrongerIdentifiers() throws {
+        let reference = ShelfReference.shared
+        let arc = try XCTUnwrap(reference.arcs.first { $0.id == "day-of-honor" })
+        let omnibus = "Day of Honor Omnibus"
+        func membership(series: Int, isbn: String = "", explicitPart: Int? = nil) -> ArcMembership {
+            var m: [String: JSON] = ["title": .string(omnibus), "isbn": .string(isbn)]
+            if let explicitPart {
+                m["storyArcId"] = .string(arc.id)
+                m["storyArcPart"] = .number(Double(explicitPart))
+            }
+            return reference.memberships(.object(m), series: series)
+        }
+        let allParts = Set(arc.parts.map { PartID(arc: arc.id, number: $0.number) })
+        for franchise in [1, 2, 7] {
+            let match = membership(series: franchise)
+            XCTAssertTrue(match.omnibus.contains(arc.id))
+            XCTAssertEqual(match.parts, allParts)
+        }
+        XCTAssertEqual(allParts.count, 6)
+        XCTAssertTrue(membership(series: 5).parts.isEmpty)
+        let matchingISBN = membership(series: 2, isbn: "9780671002381")
+        XCTAssertTrue(matchingISBN.omnibus.isEmpty)
+        XCTAssertEqual(matchingISBN.parts, [PartID(arc: arc.id, number: 1)])
+        let explicit = membership(series: 2, isbn: "9780671002381", explicitPart: 4)
+        XCTAssertTrue(explicit.omnibus.isEmpty)
+        XCTAssertEqual(explicit.parts, [PartID(arc: arc.id, number: 4)])
+    }
+
+    func testBroadGuideKeepsUnfilledPrintRunEvenWhenAnEbookIsOwned() throws {
+        let book = try XCTUnwrap(ShelfReference.shared.numbers["number:1:1"])
+        let owned = row(book.title, format: 2, isbn: book.isbn)
+        var filter = GuideFilter()
+        filter.shelf.series = 1; filter.first = 1; filter.last = 1
+        let projection = GuideProjection(rows: [owned])
+        let print = projection.report(filter)
+        filter.printOnly = false
+        let broad = projection.report(filter)
+        let missing = try XCTUnwrap(broad.items.first)
+        XCTAssertEqual(print.items.map(\.id), broad.items.map(\.id))
+        XCTAssertEqual(missing.formats, ["Print"])
+        XCTAssertEqual(missing.held, ["E-book"])
+        filter.shelf.format = 2
+        XCTAssertTrue(projection.report(filter).items.isEmpty)
+    }
+
+    func testFilterAndGroupSixHundredShelfRows() {
+        // Load reference indexes and build search keys before timing a user's filter change.
+        let rows = (0..<600).map { i in
+            row("Sample title \(i / 3)", series: i % 2 == 0 ? 1 : 0, format: i % 3, work: "work-\(i / 3)")
+        }
+        var filter = ShelfFilter()
+        filter.series = 1
+        filter.sort = .series
+        var matched = 0
+        var covers = 0
+        measure(metrics: [XCTClockMetric()]) {
+            let visible = filter.apply(rows, query: "Sample title")
+            matched = visible.count
+            covers = ShelfGroup.group(visible).count
+        }
+        XCTAssertEqual(matched, 300)
+        XCTAssertEqual(covers, 200)
+    }
+}

@@ -1,10 +1,12 @@
 # Starfleet Library
 
-Track Star Trek books and comics in one web app on your phone, tablet or computer. Sign in with your library email and password to open your collection and wishlist on any device. Collections start private. [Open Starfleet Library](https://starfleetlibrary.app/)
+Track Star Trek books and comics on the web and in the native Swift iPhone app. Sign in with your library email and password to open your collection and wishlist on either. Collections start private. [Open Starfleet Library](https://starfleetlibrary.app/)
 
 ## Use it on iPhone
 
-Open Starfleet Library in Safari. To add it to your Home Screen, tap **Share → Add to Home Screen**, turn on **Open as Web App** and tap **Add**. Open the icon and sign in with your library account to see your saved books. [iPhone setup](docs/COMMUNITY-LIBRARY.md#signing-in-on-iphone)
+The native iPhone app uses SwiftUI, the iPhone camera and the same account, catalog and collections as the website. A GitHub-hosted Mac builds an unsigned device IPA for personal signing and sideloading. [Build, test and install the iPhone app](ios/README.md)
+
+You can also open Starfleet Library in Safari and choose **Share → Add to Home Screen**. [Safari setup](docs/COMMUNITY-LIBRARY.md#signing-in-on-iphone)
 
 ## Your library
 

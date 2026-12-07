@@ -1,0 +1,97 @@
+import XCTest
+
+final class LibraryJourneyTests: XCTestCase {
+    @MainActor
+    func testShoppingAndAccountJourney() throws {
+        continueAfterFailure = false
+        let environment = ProcessInfo.processInfo.environment
+        let email = try XCTUnwrap(environment["LIBRARY_FIXTURE_EMAIL"], "Start the disposable local iOS test service with its member fixture.")
+        let password = try XCTUnwrap(environment["LIBRARY_FIXTURE_PASSWORD"], "The local test account must have a password.")
+        let app = XCUIApplication()
+        app.launchEnvironment["STARFLEET_TEST_SERVER"] = "http://localhost:5268"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let tabs = app.tabBars.firstMatch
+        XCTAssertTrue(tabs.buttons["Scan"].waitForExistence(timeout: 30))
+        tabs.buttons["Scan"].tap()
+        let code = app.textFields["ISBN or retail barcode"]
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        code.tap()
+        code.typeText("9781234567890\n")
+        let invalid = app.staticTexts["Check the digits and try the ISBN or retail barcode again."]
+        XCTAssertTrue(invalid.waitForExistence(timeout: 15))
+        XCTAssertGreaterThanOrEqual(invalid.frame.minY, code.frame.minY)
+        XCTAssertLessThan(invalid.frame.minY - code.frame.maxY, 70)
+
+        tabs.buttons["Collection"].tap()
+        XCTAssertTrue(app.buttons["Create an account"].waitForExistence(timeout: 10))
+        app.buttons["Create an account"].tap()
+        XCTAssertTrue(app.buttons["Send verification link"].exists)
+        app.buttons["Forgot password?"].tap()
+        XCTAssertTrue(app.buttons["Send reset link"].exists)
+        app.buttons["Back to sign in"].tap()
+
+        let emailField = app.textFields["Email address"]
+        emailField.tap()
+        emailField.typeText(email)
+        let passwordField = app.secureTextFields["Password"]
+        passwordField.tap()
+        passwordField.typeText(password)
+        app.buttons["Sign in"].tap()
+
+        XCTAssertTrue(app.navigationBars["Collection"].waitForExistence(timeout: 20))
+        let copyCount = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", #"^[0-9]+ cop(y|ies)$"#)).firstMatch
+        XCTAssertTrue(copyCount.waitForExistence(timeout: 12), "The member’s collection should finish loading.")
+
+        tabs.buttons["More"].tap()
+        app.buttons["Wishlist"].tap()
+        XCTAssertTrue(app.navigationBars["Wishlist"].waitForExistence(timeout: 10))
+        XCTAssertTrue(copyCount.waitForExistence(timeout: 12), "The wishlist should finish loading.")
+        let baseline = try XCTUnwrap(Int(String(copyCount.label.prefix(while: \.isNumber))))
+
+        // Signing in recreates the navigation stacks to clear the former member's UI.
+        tabs.buttons["Scan"].tap()
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        code.tap()
+        code.typeText("9780306406157\n")
+        let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Scanner print")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 15))
+        result.tap()
+        XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 10))
+        let add = app.buttons["Add to wishlist"]
+        for _ in 0..<6 where !add.isHittable { app.swipeUp() }
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+        tabs.buttons["More"].tap()
+        if !app.navigationBars["Wishlist"].exists {
+            app.buttons["Wishlist"].tap()
+        }
+        let nextCount = baseline + 1
+        let expected = app.staticTexts["\(nextCount) \(nextCount == 1 ? "copy" : "copies")"]
+        XCTAssertTrue(expected.waitForExistence(timeout: 15), "The new copy should appear on the member's wishlist.")
+        tabs.buttons["Buying guide"].tap()
+        XCTAssertTrue(app.navigationBars["Buying guide"].waitForExistence(timeout: 10))
+        let ready = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "titles to look for")).firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 15))
+
+        tabs.buttons["More"].tap()
+        if app.navigationBars["Wishlist"].exists {
+            app.navigationBars["Wishlist"].buttons.element(boundBy: 0).tap()
+        }
+        let submitBook = app.buttons["Submit a book"]
+        for _ in 0..<5 where !submitBook.isHittable { app.swipeUp() }
+        submitBook.tap()
+        let lookup = app.buttons["Look up ISBN"]
+        XCTAssertTrue(lookup.waitForExistence(timeout: 10))
+        lookup.tap()
+        let issue = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Error. Enter an ISBN-10 or ISBN-13 to look up.")).firstMatch
+        XCTAssertTrue(issue.waitForExistence(timeout: 8))
+        let isbn = app.textFields["ISBN"]
+        XCTAssertTrue(isbn.isHittable)
+        XCTAssertLessThan(abs(issue.frame.midY - isbn.frame.midY), 110)
+        isbn.tap()
+        isbn.typeText("978")
+        XCTAssertFalse(issue.exists)
+    }
+}

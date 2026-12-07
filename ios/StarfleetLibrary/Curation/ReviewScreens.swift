@@ -1,0 +1,279 @@
+import SwiftUI
+
+struct ReviewScreen: View {
+    let mine: Bool
+
+    var body: some View {
+        CurationContent(path: "/api/proposals", query: ["mine": mine ? "true" : "false"]) { proposals in
+            List {
+                Section(mine ? "Your submissions" : "Awaiting approval") {
+                    if proposals.items.isEmpty { Text("No submissions to show.").foregroundStyle(.secondary) }
+                    ForEach(proposals.items, id: \.recordID) { row in
+                        NavigationLink { ProposalScreen(id: row["id"].text) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row["metadata"]["title"].text).font(.headline)
+                                Text([CurationLabels.display("format", row["metadata"]["format"]), CurationLabels.choice(CurationLabels.states, row["state"])].joined(separator: " · "))
+                                Text(row["state"].int == 1 ? CurationLabels.approval(row["approvalSource"].text) : "\(row["approvals"].int) of \(row["requiredApprovals"].int) approvals")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if !mine {
+                    Section("Spreadsheet validation") {
+                        CurationContent(path: "/api/spreadsheet-imports/validation") { rows in
+                            let listed = Set(proposals.items.map { $0["id"].text })
+                            let queue = rows.items.filter { $0["status"].text == "queued" || !listed.contains($0["proposalId"].text) }
+                            if queue.isEmpty { Text("No spreadsheet entries need validation.").foregroundStyle(.secondary) }
+                            ForEach(queue, id: \.recordID) { row in
+                                NavigationLink {
+                                    if row["status"].text == "pending" {
+                                        ProposalScreen(id: row["proposalId"].text)
+                                    } else {
+                                        SpreadsheetValidationScreen(row: row)
+                                    }
+                                } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(row["title"].text.isEmpty ? row["isbn"].text : row["title"].text)
+                                        Text(row["authors"].text).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(mine ? "My submissions" : "Review submissions")
+        .toolbar { NavigationLink { DefinitionEditor() } label: { Label("Submit a book", systemImage: "plus") } }
+    }
+}
+
+struct ProposalScreen: View {
+    let id: String
+    var body: some View {
+        CurationContent(path: "/api/proposals/" + id) { proposal in
+            ProposalDetail(proposal: proposal)
+        }
+        .navigationTitle("Submission").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct ProposalDetail: View {
+    @EnvironmentObject private var session: LibrarySession
+    let proposal: JSON
+    @State private var license = false
+    @State private var verified = false
+    @State private var comment = ""
+    @StateObject private var reviewFeedback = AccountFeedback()
+    private var id: String { proposal["id"].text }
+    private var metadata: JSON { proposal["metadata"] }
+    private var mine: Bool { proposal["submitterId"].text == session.member["id"].text }
+    private var pending: Bool { proposal["state"].int == 0 }
+
+    var body: some View {
+        List {
+            Section {
+                Text(metadata["title"].text).font(.title2.bold())
+                Text(metadata["authors"].text)
+                if proposal["state"].int == 1 {
+                    Text(CurationLabels.approval(proposal["approvalSource"].text))
+                } else {
+                    Text("\(CurationLabels.choice(CurationLabels.states, proposal["state"])) · \(proposal["reviews"].items.filter { $0["approve"].flag }.count) of 3 approvals")
+                }
+            }
+
+            Section("Submitted metadata") { MetadataRows(metadata: metadata) }
+            let current = proposal["current"]["metadata"]
+            if pending && !current.isNull {
+                Section("Proposed changes") {
+                    ForEach(metadata.fields.keys.filter { metadata[$0] != current[$0] }.sorted(), id: \.self) { key in
+                        VStack(alignment: .leading) {
+                            Text(CurationLabels.labels[key] ?? key).font(.caption)
+                            Text(CurationLabels.display(key, current[key])).strikethrough().foregroundStyle(.secondary)
+                            Text(CurationLabels.display(key, metadata[key]))
+                        }
+                    }
+                }
+            }
+            if !proposal["relatedEditions"].items.isEmpty {
+                Section("Other editions of this work") {
+                    ForEach(proposal["relatedEditions"].items, id: \.recordID) { edition in
+                        NavigationLink {
+                            EditionScreen(edition: edition)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(edition["metadata"]["title"].text)
+                                Text([CurationLabels.display("format", edition["metadata"]["format"]), edition["metadata"]["isbn"].text].joined(separator: " · ")).font(.caption)
+                            }
+                        }
+                    }
+                }
+            }
+            if pending && !mine { communitySection }
+            if pending && mine {
+                Section {
+                    NavigationLink("Revise submission") { DefinitionEditor(proposal: proposal) }
+                } footer: { Text("Submitting a revision restarts community voting.") }
+            }
+            if pending && session.isAdmin {
+                Section("Administrator decision") {
+                    if !proposal["withdrawn"].flag && proposal["baseVersion"].int == proposal["current"]["version"].int {
+                        NavigationLink("Approve as administrator") {
+                            ReasonScreen(title: "Approve as administrator", detail: "Publish \(metadata["title"].text) in the shared catalog.", path: "/api/admin/proposals/\(id)/approve", verifies: true, requiresReason: false)
+                        }
+                    }
+                    NavigationLink("Reject submission") {
+                        ReasonScreen(title: "Reject submission", detail: "Explain the issue to the contributor.", path: "/api/admin/proposals/\(id)/reject", destructive: true)
+                    }
+                }
+            }
+            if proposal["state"].int == 1 && !proposal["current"].isNull && !proposal["withdrawn"].flag {
+                NavigationLink("View approved edition") { EditionScreen(edition: proposal["current"]) }
+                NavigationLink("Revision history") { HistoryScreen(editionID: proposal["editionId"].text) }
+            }
+            Section("Reviews") {
+                if proposal["reviews"].items.isEmpty { Text("No community reviews.").foregroundStyle(.secondary) }
+                ForEach(proposal["reviews"].items, id: \.self) { review in
+                    VStack(alignment: .leading, spacing: 4) {
+                        CurationPerson(name: review["displayName"].text, avatar: review["avatarUrl"].text)
+                        Text(review["approve"].flag ? "Approved" : "Correction requested").font(.caption)
+                        if !review["comment"].text.isEmpty { Text(review["comment"].text) }
+                    }
+                }
+                ForEach(proposal["decisions"].items, id: \.self) { decision in
+                    LabeledContent("Administrator decision", value: decision["reason"].text)
+                }
+            }
+            NavigationLink("Report a problem") { ReportScreen(subjectID: id, isProposal: true) }
+        }
+    }
+
+    private var communitySection: some View {
+        Section("Community review") {
+            Toggle("I verified this is an officially licensed Star Trek publication.", isOn: $license)
+                .onChange(of: license) { _, _ in reviewFeedback.clear("confirmsLicense") }
+            reviewFeedback.feedback("confirmsLicense")
+            Toggle("I checked the edition, ISBN, format, artwork, and metadata.", isOn: $verified)
+                .onChange(of: verified) { _, _ in reviewFeedback.clear("confirmsMetadata") }
+            reviewFeedback.feedback("confirmsMetadata")
+            TextField("Review notes (optional for approval)", text: $comment, axis: .vertical).lineLimit(2...6)
+                .onChange(of: comment) { _, _ in reviewFeedback.clear("comment") }
+            reviewFeedback.feedback("comment")
+            Button("Approve this revision") { reviewFeedback.run("vote") { try await vote(true) } }
+                .disabled(!license || !verified || reviewFeedback.active != nil)
+            Button("Request a correction") { reviewFeedback.run("vote") { try await vote(false) } }
+                .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reviewFeedback.active != nil)
+            reviewFeedback.feedback("vote")
+        }
+    }
+    private func vote(_ approve: Bool) async throws {
+        _ = try await session.post("/api/proposals/\(id)/review", .object([
+            "approve": .bool(approve), "confirmsLicense": .bool(license),
+            "confirmsMetadata": .bool(verified), "comment": .string(comment)
+        ]))
+        session.changed()
+        comment = ""
+    }
+}
+
+struct ReportScreen: View {
+    let subjectID: String
+    let isProposal: Bool
+    var body: some View {
+        ReasonScreen(title: "Report a problem", detail: "Describe the licensing, metadata, or artwork concern for an administrator to review.", path: "/api/reports",
+                     fields: ["subjectId": .string(subjectID), "isProposal": .bool(isProposal)])
+    }
+}
+
+struct HistoryScreen: View {
+    let editionID: String
+    var body: some View {
+        CurationContent(path: "/api/catalog/\(editionID)/history") { revisions in
+            List {
+                if revisions.items.isEmpty { Text("No published revisions.") }
+                ForEach(revisions.items, id: \.recordID) { row in
+                    Section("Revision \(row["version"].int)") {
+                        CurationPerson(name: row["contributor"].text, avatar: row["avatarUrl"].text)
+                        Text(CurationLabels.approval(row["approvalSource"].text)).font(.subheadline)
+                        Text(CurationLabels.date(row["submittedAt"])).font(.caption)
+                        DisclosureGroup("Edition details") { MetadataRows(metadata: row["metadata"]) }
+                    }
+                }
+            }
+        }.navigationTitle("Revision history")
+    }
+}
+
+private struct SpreadsheetValidationScreen: View {
+    @EnvironmentObject private var session: LibrarySession
+    @Environment(\.dismiss) private var dismiss
+    let row: JSON
+    @State private var query: String
+    @State private var matches: [JSON] = []
+    @State private var searched = false
+    init(row: JSON) {
+        self.row = row
+        _query = State(initialValue: row["isbn"].text.isEmpty ? row["title"].text : row["isbn"].text)
+    }
+    private var path: String { "/api/spreadsheet-imports/validation/" + row["id"].text }
+    var body: some View {
+        List {
+            Section("Spreadsheet entry") {
+                ForEach(["title", "authors", "isbn", "format", "kind"], id: \.self) { key in
+                    LabeledContent(CurationLabels.labels[key] ?? key, value: CurationLabels.display(key, row[key]))
+                }
+                NavigationLink("Prepare a definition") { DefinitionEditor(validationRow: row) }
+            }
+            if session.isAdmin {
+                Section("Match an approved edition") {
+                    TextField("Title or ISBN", text: $query).onChange(of: query) { _, _ in matches = []; searched = false }
+                    CurationAction(title: "Search", disabled: query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                        let term = query
+                        let result = try await session.get("/api/catalog", query: ["q": term])
+                        guard term == query else { return }
+                        matches = result["editions"].items.filter { edition in
+                            let m = edition["metadata"]
+                            return (row["isbn"].text.isEmpty || row["isbn"] == m["isbn"]) &&
+                                (row["format"].isNull || row["format"] == m["format"]) && (row["kind"].isNull || row["kind"] == m["kind"])
+                        }
+                        searched = true
+                    }
+                    if searched && matches.isEmpty { Text("No approved editions match these details.") }
+                    ForEach(matches, id: \.recordID) { edition in
+                        NavigationLink {
+                            List {
+                                MetadataRows(metadata: edition["metadata"])
+                                MatchEditionButton(row: row, edition: edition) { dismiss() }
+                            }.navigationTitle("Confirm edition match")
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(edition["metadata"]["title"].text)
+                                Text(CurationLabels.display("format", edition["metadata"]["format"])).font(.caption)
+                            }
+                        }
+                    }
+                }
+                NavigationLink("Decline entry") {
+                    ReasonScreen(title: "Decline spreadsheet entry", detail: "The reason will appear in the uploader’s import history.", path: path + "/reject", destructive: true)
+                }
+            }
+        }.navigationTitle("Validate edition")
+    }
+}
+
+private struct MatchEditionButton: View {
+    @EnvironmentObject private var session: LibrarySession
+    @Environment(\.dismiss) private var dismiss
+    let row: JSON
+    let edition: JSON
+    let onMatched: () -> Void
+    var body: some View {
+        CurationAction(title: "Use this approved edition") {
+            _ = try await session.post("/api/spreadsheet-imports/validation/\(row["id"].text)/match", .object(["editionId": edition["id"]]))
+            session.changed()
+            dismiss()
+            onMatched()
+        }
+    }
+}
