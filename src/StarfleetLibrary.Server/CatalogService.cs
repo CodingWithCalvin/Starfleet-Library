@@ -145,9 +145,18 @@ public sealed class CatalogService(LibraryDatabase db)
         if ((saved?.Revision ?? 0) != copy.Revision) throw new CatalogException("This copy changed. Reload it before saving.", 409);
         if (saved is not null && saved.EditionId != copy.EditionId) throw new CatalogException("An existing copy cannot silently change editions.");
         if (copy.Deleted && saved is null) throw new CatalogException("Copy not found.", 404);
-        if (!await db.Definitions.AnyAsync(x => x.Id == copy.EditionId && x.Version > 0 && (!x.Withdrawn || saved != null), ct))
+        var metadata = await db.Definitions.Where(x => x.Id == copy.EditionId && x.Version > 0 && (!x.Withdrawn || saved != null))
+            .Select(x => x.ApprovedMetadata).SingleOrDefaultAsync(ct);
+        if (metadata is null)
             throw new CatalogException("Only approved, available definitions can be added to a collection or wishlist.", 409);
-        var next = copy with { Revision = copy.Revision + 1 };
+        var previous = saved is null ? null : JsonSerializer.Deserialize<CollectionCopy>(saved.Data, Json);
+        var condition = copy.ConditionSpecified ? copy.Condition : previous?.Condition;
+        if (copy.Ownership == OwnershipStatus.Wishlist && previous?.Ownership == OwnershipStatus.Owned)
+            condition = null;
+        if (condition is not null && (copy.Ownership != OwnershipStatus.Owned ||
+            JsonSerializer.Deserialize<EditionMetadata>(metadata, Json)!.Format is not (BookFormat.Paperback or BookFormat.Hardcover)))
+            throw new CatalogException("Condition applies to an owned paperback or hardcover copy.", field: "condition");
+        var next = copy with { Revision = copy.Revision + 1, Condition = condition };
         if (saved is null) { saved = new PersonalCopy { MemberId = memberId, Id = copy.Id, EditionId = copy.EditionId }; db.Copies.Add(saved); }
         saved.Revision = next.Revision; saved.Data = JsonSerializer.Serialize(next, Json);
         await db.SaveChangesAsync(ct);

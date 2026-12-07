@@ -69,6 +69,58 @@ test('collection, wishlist and catalog remember independent layouts on later vis
   await expect(nextVisit.getByRole('table')).toBeVisible();
 });
 
+test('physical condition belongs to individual owned copies', async ({page}) => {
+  const editions = [
+    {id:'paper', workId:'comic', metadata:{title:'Print comic', format:0, kind:1, series:1}},
+    {id:'digital', workId:'digital', metadata:{title:'Digital book', format:2, kind:0, series:1}}
+  ];
+  const copies = [
+    {id:'first', editionId:'paper', condition:5}, {id:'second', editionId:'paper'}, {id:'ebook', editionId:'digital'}
+  ].map(copy => ({...copy, ownership:0, readingStatus:0, currentPage:0, rating:0, notes:''}));
+  await page.route('**/api/account', route => route.fulfill({json:{member:{id:'reader',displayName:'Reader',hasPassword:true}}}));
+  await page.route('**/api/collection', async route => {
+    if (route.request().method() === 'POST') {
+      const changed = route.request().postDataJSON();
+      Object.assign(copies.find(copy => copy.id === changed.id), changed);
+      return route.fulfill({json:changed});
+    }
+    return route.fulfill({json:{copies, editions, withdrawn:[]}});
+  });
+  await page.goto('/?view=collection');
+  const layout = page.getByRole('combobox', {name:'Layout', exact:true});
+  const comic = page.getByRole('button',{name:'Print comic; 2 copies'});
+  await expect(comic).toBeVisible();
+  await expect(comic).not.toContainText('Mint');
+  await comic.click();
+  await expect(page.locator('[data-edit-copy="first"]')).toContainText('Mint');
+  await page.locator('[data-edit-copy="second"]').click();
+  const grade = page.getByLabel('Physical condition');
+  await expect(grade).toHaveValue('');
+  await expect(grade.locator('option')).toHaveText(['Not graded','Fair','Good','Mint','Near Mint','Poor','Very Good']);
+  await grade.selectOption({label:'Poor'});
+  const save = page.getByRole('button', {name:'Save copy'});
+  await save.click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(copies[1].condition).toBe(0);
+  await layout.selectOption('table');
+  await expect(page.getByRole('columnheader',{name:'Condition'})).toBeVisible();
+  const poor = page.getByRole('row').filter({has:page.getByRole('cell',{name:'Poor',exact:true})});
+  await expect(poor).toContainText('Print comic');
+  await expect(page.getByRole('row').filter({has:page.getByRole('cell',{name:'Mint',exact:true})})).toContainText('Print comic');
+  await page.getByRole('button',{name:'Digital book'}).click();
+  await expect(grade).toHaveCount(0);
+  await page.getByRole('button',{name:'Close and return to the list'}).click();
+  await poor.getByRole('button').click();
+  await expect(grade).toHaveValue('0');
+  await page.getByLabel('In my library').selectOption({label:'Wishlist'});
+  await expect(grade).toBeHidden();
+  await save.click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(copies[1].condition).toBeNull();
+  await layout.selectOption('cards');
+  await expect(page.locator('.book-card').filter({hasText:'Print comic'})).toContainText('Mint');
+});
+
 test('alternate title separators find the same book on both shelves, in the catalog and in the buying guide', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);

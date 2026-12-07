@@ -11,7 +11,7 @@ You can also open Starfleet Library in Safari and choose **Share → Add to Home
 ## Your library
 
 - Search by title, author or ISBN. Filter by series, story arc, format or publication type and browse covers, cards or a table.
-- Keep separate copies and formats of a book. Each copy has its own reading progress, rating and notes. In cover view, format badges show how many copies you own.
+- Keep separate copies and formats of a book. Each copy has its own reading progress, rating and notes. You can also grade each owned paperback or hardcover from Poor to Mint. In cover view, format badges show how many copies you own.
 - Choose a public collection address such as `/u/excelsior`. Members can send friend requests from a public shelf or exchange friend codes to connect privately. [Friends and collection sharing](docs/COMMUNITY-LIBRARY.md#friends-and-public-collections)
 - Use the buying guide to combine wishlist entries, gaps in numbered series and missing story-arc parts. Select a format when shopping for a specific edition. The browser can print the buying guide and wishlist. [Numbered books and missing volumes](docs/NUMBERED-BOOKS.md)
 - On your phone, choose **Scan barcode** beside search and allow camera access to check the edition in your hand. You can also type its ISBN. The website shows the formats you own and any wishlist match. [Scanning while shopping](docs/COMMUNITY-LIBRARY.md#scanning-while-shopping)
@@ -21,6 +21,8 @@ You can also open Starfleet Library in Safari and choose **Share → Add to Home
 On the website, choose **Import collection** and download the Excel template. Enter one copy per row with an ISBN or both a title and author. Add format, kind and wishlist status when known. Upload the completed `.xlsx` to add matching approved editions and send unresolved entries for validation. Follow their status in **Your spreadsheet imports**. [Spreadsheet import instructions](docs/COMMUNITY-LIBRARY.md#importing-an-existing-collection)
 
 ## Community catalog
+
+Administrators and owners can export the approved catalog to Excel or import contributed book details under **Administration → Book definitions**. Imported editions and corrections enter the review queue. [Working with catalog workbooks](docs/COMMUNITY-LIBRARY.md#catalog-workbooks)
 
 Edition definitions cover officially licensed Star Trek publications, including novels, comics, guides and reference books. Any member can propose a definition or correction. A publisher or license-holder link is optional. Three independent member approvals publish a revision. An administrator or owner can also verify and publish it directly, including their own submission. Approved metadata and artwork are shared across collections. Wishlists, ratings, reading progress and notes stay private. [Accounts and catalog review](docs/COMMUNITY-LIBRARY.md)
 

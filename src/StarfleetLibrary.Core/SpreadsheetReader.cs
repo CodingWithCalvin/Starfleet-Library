@@ -35,7 +35,10 @@ public static class SpreadsheetReader
         return contents.ToArray();
     }
 
-    public static async Task<IReadOnlyList<SpreadsheetRow>> ReadAsync(Stream input, CancellationToken ct = default)
+    public static Task<IReadOnlyList<SpreadsheetRow>> ReadAsync(Stream input, CancellationToken ct = default) =>
+        ReadSheetAsync(input, ParseSheet, ct);
+
+    internal static async Task<T> ReadSheetAsync<T>(Stream input, Func<IEnumerable<(int, Dictionary<int, Cell>)>, T> parse, CancellationToken ct)
     {
         var bytes = await ReadWorkbookAsync(input, ct);
         if (!bytes.AsSpan().StartsWith("PK\x03\x04"u8))
@@ -85,7 +88,7 @@ public static class SpreadsheetReader
                     }
             }
             using var worksheet = OpenXml(zip, Target(directory, first));
-            return ParseSheet(worksheet, ns, strings, ct);
+            return parse(Rows(worksheet, ns, strings, ct));
         }
         catch (XmlException e) { throw new InvalidDataException("The workbook contains invalid or oversized XML.", e); }
     }
@@ -143,18 +146,31 @@ public static class SpreadsheetReader
             if (phoneticDepth < 0 && IsElement(reader, "t", ns)) text.Append(reader.ReadString());
             if (text.Length > 32767) throw new InvalidDataException("An Excel cell exceeds 32,767 characters.");
         }
-        return text.ToString();
+        return XmlConvert.DecodeName(text.ToString());
     }
 
-    private readonly record struct Cell(string Value, bool Numeric);
+    internal readonly record struct Cell(string Value, bool Numeric);
 
-    private static IReadOnlyList<SpreadsheetRow> ParseSheet(XmlReader sheet, string ns, List<string> strings, CancellationToken ct)
+    private static IReadOnlyList<SpreadsheetRow> ParseSheet(IEnumerable<(int, Dictionary<int, Cell>)> sheet)
     {
         var rows = new List<SpreadsheetRow>();
         Dictionary<string, int>? columns = null;
         var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
         var ids = new HashSet<Guid>();
-        int previousRow = 0;
+        foreach (var (row, cells) in sheet)
+        {
+            if (columns is null) { columns = Headers(cells, row); continue; }
+            var book = ParseRow(cells, columns, row, occurrences);
+            if (!ids.Add(book.SourceId)) throw Error(row, "Copy IDs must be unique within a workbook.");
+            rows.Add(book);
+        }
+        if (rows.Count == 0) throw new InvalidDataException("The first worksheet needs a header row and at least one book.");
+        return rows;
+    }
+
+    private static IEnumerable<(int, Dictionary<int, Cell>)> Rows(XmlReader sheet, string ns, List<string> strings, CancellationToken ct)
+    {
+        int previousRow = 0, count = 0;
         int dataDepth = -1;
         while (sheet.Read())
         {
@@ -168,14 +184,9 @@ public static class SpreadsheetReader
             previousRow = row;
             var cells = Cells(sheet, ns, strings, row);
             if (cells.Count == 0) continue;
-            if (columns is null) { columns = Headers(cells, row); continue; }
-            if (rows.Count == MaximumRows) throw new InvalidDataException("Import at most 5,000 books per workbook.");
-            var book = ParseRow(cells, columns, row, occurrences);
-            if (!ids.Add(book.SourceId)) throw Error(row, "Copy IDs must be unique within a workbook.");
-            rows.Add(book);
+            if (++count > MaximumRows + 1) throw new InvalidDataException("Import at most 5,000 books per workbook.");
+            yield return (row, cells);
         }
-        if (rows.Count == 0) throw new InvalidDataException("The first worksheet needs a header row and at least one book.");
-        return rows;
     }
 
     private static Dictionary<int, Cell> Cells(XmlReader element, string ns, List<string> strings, int row)
@@ -222,7 +233,7 @@ public static class SpreadsheetReader
         return cells;
     }
 
-    private static string Key(string value) => string.Concat(value.Where(char.IsLetterOrDigit)).ToLowerInvariant();
+    internal static string Key(string value) => string.Concat(value.Where(char.IsLetterOrDigit)).ToLowerInvariant();
     private static InvalidDataException Error(int row, string detail) => new($"Row {row}: {detail}");
 
     private static Dictionary<string, int> Headers(Dictionary<int, Cell> cells, int row)
@@ -246,14 +257,12 @@ public static class SpreadsheetReader
         return columns;
     }
 
-    private static SpreadsheetRow ParseRow(Dictionary<int, Cell> cells, Dictionary<string, int> columns, int row,
-        Dictionary<string, int> occurrences)
+    internal static string ReadIsbn(Func<string, Cell> get, int row)
     {
-        Cell Get(string key) => columns.TryGetValue(key, out int index) && cells.TryGetValue(index, out var cell) ? cell : new("", false);
         string isbn = "";
         foreach (var field in new[] { "isbn13", "isbn", "isbn10" })
         {
-            var cell = Get(field);
+            var cell = get(field);
             if (cell.Value.Length == 0) continue;
             var value = IsbnUtility.Normalize(cell.Value);
             if (cell.Numeric || cell.Value.Contains('E', StringComparison.OrdinalIgnoreCase))
@@ -272,6 +281,14 @@ public static class SpreadsheetReader
                 throw Error(row, "The supplied ISBN columns identify different editions.");
             if (isbn.Length == 0 || value.Length == 13) isbn = value;
         }
+        return isbn;
+    }
+
+    private static SpreadsheetRow ParseRow(Dictionary<int, Cell> cells, Dictionary<string, int> columns, int row,
+        Dictionary<string, int> occurrences)
+    {
+        Cell Get(string key) => columns.TryGetValue(key, out int index) && cells.TryGetValue(index, out var cell) ? cell : new("", false);
+        var isbn = ReadIsbn(Get, row);
         var title = Get("title").Value;
         var authors = Get("authors").Value;
         var notes = Get("notes").Value;

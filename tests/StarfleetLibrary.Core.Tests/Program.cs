@@ -30,6 +30,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Excel imports preserve ISBNs, headers, copy identities and private collection data", SpreadsheetChecks.Values),
     ("Excel rejects inconsistent rows, unsafe workbook parts and oversized uploads", SpreadsheetChecks.Invalid),
     ("The downloadable Excel template imports after one book is entered", SpreadsheetChecks.WebsiteTemplate),
+    ("Catalog workbooks preserve edition metadata, identity and contributor row numbers", SpreadsheetChecks.Catalog),
     ("Exact matches include owned and wished equivalent ISBNs", () => Run(ExactMatching)),
     ("Other-edition hints are conservative", () => Run(OtherEditionHints)),
     ("Cover groups count each format without merging edition records", () => Run(CoverGrouping)),
