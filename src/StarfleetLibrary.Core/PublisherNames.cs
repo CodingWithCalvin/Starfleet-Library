@@ -25,8 +25,9 @@ public static class PublisherNames
         ["DK (Dorling Kindersley)"] = "DK",
     };
 
-    public static string Standardize(string name)
+    public static string Standardize(string? name)
     {
+        if (string.IsNullOrWhiteSpace(name)) return string.Empty;
         var trimmed = string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         return Aliases.GetValueOrDefault(trimmed, trimmed);
     }

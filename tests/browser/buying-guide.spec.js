@@ -33,11 +33,15 @@ test('the checklist fits wide, tablet, phone and three-column printed pages', as
     expect(geometry).toEqual({columns:count,firstRow:count,overflow:false,outside:false});
   }
   await checkGrid(1440,3);
+  await expect(items.first()).toHaveCSS('border-top-style','solid');
+  await expect(items.first()).toHaveCSS('border-left-style','solid');
+  await expect(items.first()).toHaveCSS('background-color',await page.locator('nav').evaluate(nav => getComputedStyle(nav).backgroundColor));
   await checkGrid(900,2);
   await checkGrid(390,1);
   await page.emulateMedia({media:'print'});
   await checkGrid(720,3);
   await expect(items.first()).toHaveCSS('break-inside','avoid');
+  await expect(items.first().locator('.tick')).toBeVisible();
   await expect(items.first().getByRole('listitem')).toHaveText('On your wishlist (Paperback)');
   if (browserName === 'chromium') {
     for (const format of ['Letter','A4']) {

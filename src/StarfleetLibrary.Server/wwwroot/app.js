@@ -10,7 +10,9 @@ import {adminSections, showMembers} from './admin-members.js?v=reports';
 import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js';
 import {escape, memberIdentity} from './member-avatar.js';
 import {publisherDirectory, publisherField, publisherPicker} from './publisher-picker.js';
+import {showIncompleteMetadata} from './incomplete-metadata.js';
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
+import {publicationTypes, reviewMetadata} from './review-metadata.js';
 
 const $ = selector => document.querySelector(selector);
 function choiceOptions(entries, prompt) {
@@ -19,7 +21,6 @@ function choiceOptions(entries, prompt) {
   return choices.map(([value, label]) => `<option value="${escape(value)}">${escape(label)}</option>`).join('');
 }
 const options = (labels, prompt) => choiceOptions(labels.entries(), prompt);
-const publicationTypes = ['Novel','Comic','Reference book','Technical manual','Guide','Other licensed publication'];
 const copyConditions=['Poor','Fair','Good','Very Good','Near Mint','Mint'];
 const physicalFormat = format => format === 0 || format === 1;
 const copyCondition = (copy, format) => copy?.ownership === 0 && physicalFormat(format) ? copyConditions[copy.condition] : null;
@@ -30,6 +31,7 @@ titles.members='Members';
 titles.reports='Reports';
 titles.friends='Friends';
 titles.shared='Shared collection';
+titles.incomplete='Incomplete metadata';
 const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the licensing and edition details of proposed books and corrections.',submissions:'Track your definitions and proposed corrections.',profile:''};
 descriptions.admin='Review book definitions, resolve reports and manage members.';
 descriptions.members='Find library members and review their account access.';
@@ -37,6 +39,7 @@ descriptions.reports='Review problems reported on book definitions and submissio
 descriptions.import='Import your collection and wishlist from an Excel workbook.';
 descriptions.friends='Manage your friends and choose who can see your collection.';
 descriptions.shared='';
+descriptions.incomplete='Find approved editions with missing details and propose a correction for community review.';
 const defaults = () => ({search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',first:1,last:97,physical:true});
 const pageLayouts = {catalog:'table', collection:'covers', wishlist:'covers', shared:'covers'};
 const layoutValues = ['cards','covers','table'];
@@ -198,8 +201,8 @@ async function navigate(view, push=true) {
   document.body.dataset.view=view;$('#page-title').textContent=titles[view];$('#page-description').textContent=descriptions[view];
   const navView=sharedRoute?.type==='friend'?'friends':adminViews.includes(view)?'admin':view;
   document.querySelectorAll('nav [data-view]').forEach(b => b.setAttribute('aria-current',b.dataset.view===navView?'page':'false'));
-  $('#controls').hidden=adminViews.includes(view)||['profile','reviews','submissions','import','friends','shared'].includes(view);
-  $('#submit-book').hidden=['reports','members','profile','import','friends','shared'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
+  $('#controls').hidden=adminViews.includes(view)||['profile','reviews','submissions','import','friends','shared','incomplete'].includes(view);
+  $('#submit-book').hidden=['reports','members','profile','import','friends','shared','incomplete'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
   $('#share-collection').hidden=view!=='collection'||!state.account?.member;
   $('#scan-button').hidden=!['collection','wishlist','guide','catalog'].includes(view)||(view!=='catalog'&&!state.account?.member);
   $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog','shared'].includes(view);
@@ -235,6 +238,10 @@ async function navigate(view, push=true) {
     }
     if(view==='friends'){
       await showFriends({api,busy,escape,message,current:()=>generation===state.generation});return;
+    }
+    if(view==='incomplete'){
+      await showIncompleteMetadata($('#content'), $('#result-count'), api, () => generation===state.generation);
+      return;
     }
     if(view==='shared'){
       if(!sharedRoute){sharedUnavailable();return;}
@@ -355,7 +362,7 @@ function renderSignIn() {
   $('#content').innerHTML=`<section class="account-panel"><h2>Sign in to your library</h2><p>${prompt}</p>${signInButtons()}</section>`;
 }
 function render() {
-  if(adminViews.includes(state.view)||['import','friends','profile'].includes(state.view))return;
+  if(adminViews.includes(state.view)||['import','friends','profile','incomplete'].includes(state.view))return;
   if(['reviews','submissions'].includes(state.view)){renderReviews();return;}
   if(state.view==='guide'){renderGuide();return;}
   const f=filters(),ownership=state.view==='wishlist'?1:0;
@@ -442,6 +449,17 @@ function approvalLabel(source) {
 }
 function proposalType(row) {
   return [row.targetEditionId && 'Edition link', row.coverEditionId && 'Featured cover'].filter(Boolean).join(' · ');
+}
+function groupAction(link, cover) {
+  if (link && cover) return 'edition link and featured cover';
+  return link ? 'edition link' : cover ? 'featured cover' : '';
+}
+function pendingReviewAction(definition) {
+  if (!definition.pendingProposalId) return '';
+  const pending=definition.pendingProposal;
+  const action=groupAction(pending?.targetEditionId,pending?.coverEditionId);
+  return action ? `<button data-admin-approval="${definition.pendingProposalId}">Review ${action}</button> `
+    : `<button data-proposal="${definition.pendingProposalId}">Review pending revision</button> `;
 }
 function renderReviews() {
   const reviewing=state.view==='reviews';
@@ -895,7 +913,7 @@ function reviewChecks(required = false, workLink = false, workCover = false) {
   const constraint = required ? 'required' : '';
   return `<label class="check"><input id="license-check" name="confirmsLicense" type="checkbox" ${constraint}>I verified that this is an officially licensed Star Trek publication.</label>
     <label class="check"><input id="metadata-check" name="confirmsMetadata" type="checkbox" ${constraint}>I checked the edition, ISBN, format, artwork and metadata.</label>
-    ${workLink?'<label class="check"><input name="confirmsWorkLink" type="checkbox" required>I verified that both editions contain the same work.</label>':''}
+    ${workLink?'<label class="check"><input name="confirmsWorkLink" type="checkbox" required>I verified that both editions contain the same work (the same story or publication).</label>':''}
     ${workCover?'<label class="check"><input name="confirmsWorkCover" type="checkbox" required>I approve this featured cover for the grouped editions.</label>':''}`;
 }
 async function showSubmittedProposal(saved) {
@@ -904,24 +922,42 @@ async function showSubmittedProposal(saved) {
 }
 async function showProposal(id) {
   const generation=state.generation;
-  const p=await api('/api/proposals/'+id),m=p.metadata;
+  const p=await api('/api/proposals/'+id);
   if (generation!==state.generation) return;
+  renderProposal(p);
+}
+function canPublish(p) {
+  return p.state===0 && !p.withdrawn && !p.workLink?.stale && !p.workCover?.stale && p.baseVersion===(p.current?.version??0);
+}
+function unchangedLicenseEvidence(p) {
+  if (!p.baseVersion) return '';
+  const m=p.metadata, prior=p.baseMetadata??(p.state===0?p.current?.metadata:null);
+  const grouped=!!(p.workLink||p.workCover);
+  const evidence=publicationSource({
+    officialSourceUrl:grouped||prior?.officialSourceUrl===m.officialSourceUrl ? m.officialSourceUrl : '',
+    eligibilityNotes:grouped||prior?.eligibilityNotes===m.eligibilityNotes ? m.eligibilityNotes : ''
+  });
+  return evidence ? '<details class="form-section"><summary>View license evidence</summary>'+evidence+'</details>' : '';
+}
+function renderProposal(p) {
+  const id=p.id,m=p.metadata;
   const current=p.current?.metadata;
   const groupChange=p.workLink||p.workCover;
-  const stale=p.workLink?.stale||p.workCover?.stale;
-  const changed=!groupChange&&p.state===0&&current?Object.keys(m).filter(k=>m[k]!==current[k]&&k!=='validationError'):[];
-  const source=publicationSource(m);
-  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${escape(m.authors)}</p><p>${formats[m.format]} · ${escape(m.publisher)} ${p.state===0&&!groupChange?'<strong id="new-publisher" hidden> · New publisher</strong>':''} ${escape(m.publicationYear)}<br>${escape(m.isbn||m.publisherIdentifier)}</p><p>${escape(seriesNames[m.series])} ${escape(m.bookNumber?'#'+m.bookNumber:'')}</p><p>${p.state===1 ? approvalLabel(p.approvalSource) : states[p.state]+' · '+p.reviews.filter(r=>r.approve).length+' / 3 community approvals'}</p></div></div>${source?`<h3 class="form-section">License evidence</h3>${source}`:''}
+  const action=groupAction(p.workLink,p.workCover);
+  const stale=p.state===0 && !canPublish(p);
+  const checkPublisher=p.state===0 && !groupChange && m.publisher && (!p.baseVersion || m.publisher!==current?.publisher);
+  modal(m.title,`<p class="muted">${p.state===1 ? approvalLabel(p.approvalSource) : states[p.state]+' · '+p.reviews.filter(r=>r.approve).length+' / 3 community approvals'}</p>
     ${p.workLink?`<section class="form-section"><h3>Edition link</h3><p>${p.state===1?'The source edition joined the target edition’s work.':'This proposal moves only the source edition into the target edition’s work. Other editions in its original group keep their grouping.'}</p>
       ${editionComparison(m,p.workLink.targetEdition.metadata)}${p.workLink.stale?'<p class="notice">One of these editions has changed since submission. This link needs a new proposal.</p>':''}</section>`:''}
     ${p.workCover ? featuredComparison(p.workCover, p.state===1) : ''}
-    ${!groupChange&&(p.relatedEditions||[]).length?'<h3>Other editions grouped with this book</h3><p class="muted">Confirm these are editions of the same story, not different volumes.</p><ul>'+p.relatedEditions.map(e=>`<li>${escape(e.metadata.title)} · ${formats[e.metadata.format]} · ${escape(e.metadata.isbn||e.metadata.publisherIdentifier)}</li>`).join('')+'</ul>':''}
-    ${changed.length?'<h3>Proposed changes</h3>'+changed.map(k=>`<div class="change"><strong>${escape(k)}</strong><del>${escape(current[k]??'—')}</del><ins>${escape(m[k]??'—')}</ins></div>`).join(''):''}
-    ${p.state===0 && !groupChange ? catalogTitleStandard : ''}
-    <details class="form-section"><summary>All submitted metadata</summary><dl>${Object.entries(m).filter(([k])=>!['validationError','coverAssetId','officialSourceUrl','eligibilityNotes'].includes(k)).map(([k,v])=>`<dt>${escape(k)}</dt><dd>${escape(v??'—')}</dd>`).join('')}</dl></details>
-    ${p.state===0&&p.submitterId!==state.account.member.id?`<form id="review-form">${reviewChecks(false, p.workLink, p.workCover)}<label class="form-section">Review notes (optional for approval)<textarea id="review-comment" name="comment" maxlength="2000"></textarea></label><div class="actions"><button class="primary" type="submit" ${stale?'disabled':''}>${p.workLink?'Approve edition link':p.workCover?'Approve featured cover':'Approve this revision'}</button><button id="request-correction" type="button">Request a correction</button></div></form>`:''}
+    ${!groupChange&&!p.baseVersion&&(p.relatedEditions||[]).length?'<h3>Other editions grouped with this book</h3><p class="muted">Confirm these editions contain the same story or publication.</p><ul>'+p.relatedEditions.map(e=>`<li>${escape(e.metadata.title)} · ${formats[e.metadata.format]} · ${escape(e.metadata.isbn||e.metadata.publisherIdentifier)}</li>`).join('')+'</ul>':''}
+    ${groupChange?'':reviewMetadata(p,current,state.arcs)}${unchangedLicenseEvidence(p)}
+    ${p.state===0&&!groupChange&&(!p.baseVersion||m.title!==(p.baseMetadata??current)?.title)?catalogTitleStandard:''}
+    ${stale&&!p.workLink?.stale&&!p.workCover?.stale?'<p class="notice">The approved edition has changed or was withdrawn. Review the current edition before submitting another revision.</p>':''}
+    ${checkPublisher?`<p id="new-publisher" class="notice" hidden>New catalog publisher: ${escape(m.publisher)}</p>`:''}
+    ${p.state===0&&p.submitterId!==state.account.member.id?`<form id="review-form">${reviewChecks(false, p.workLink, p.workCover)}<label class="form-section">Review notes (optional for approval)<textarea id="review-comment" name="comment" maxlength="2000"></textarea></label><div class="actions"><button class="primary" type="submit" ${stale?'disabled':''}>${action?'Approve '+action:'Approve this revision'}</button><button id="request-correction" type="button">Request a correction</button></div></form>`:''}
     ${p.state===0&&!groupChange&&p.submitterId===state.account.member.id?'<p class="notice">Revising your submission restarts community voting. Other members can cast independent votes.</p><button id="replace-proposal">Revise submission</button>':''}
-    ${state.account.member?.isAdmin&&p.state===0?`<section class="form-section"><h3>Administrator decision</h3><div class="actions">${!p.withdrawn && !stale && p.baseVersion===(p.current?.version??0) ? '<button id="admin-approve" class="primary">Approve as administrator</button>' : ''}<button class="danger" data-reject="${p.id}">Reject submission</button></div></section>`:''}
+    ${state.account.member?.isAdmin&&p.state===0?`<section class="form-section"><h3>Administrator decision</h3><div class="actions">${canPublish(p) ? '<button data-admin-approval="'+p.id+'" class="primary">Approve as administrator</button>' : ''}<button class="danger" data-reject="${p.id}">Reject submission</button></div></section>`:''}
     ${p.state===1 && p.current && !p.withdrawn ? `<div class="actions"><button class="primary" data-add="0" data-id="${p.editionId}">Add to collection</button><button data-history="${p.editionId}">Revision history</button></div>` : ''}
     <div class="actions"><button data-report="${p.id}" data-is-proposal="true">Report a problem</button></div>
     ${(p.decisions||[]).map(d=>`<p class="notice">Administrator decision: ${escape(d.reason)}</p>`).join('')}<h3 class="form-section">Reviews</h3>${p.reviews.length?p.reviews.map(r=>`<div class="review-comment"><strong>${memberIdentity(r)}</strong> · ${r.approve?'Approved':'Correction requested'}${noteParagraph(r.comment)}</div>`).join(''):'<p class="muted">No community reviews.</p>'}`);
@@ -937,20 +973,31 @@ async function showProposal(id) {
     $('#request-correction').onclick=e=>busy(e.target,()=>save(false));
   }
   if($('#replace-proposal'))$('#replace-proposal').onclick=()=>metadataForm({proposal:p});
-  if($('#admin-approve'))$('#admin-approve').onclick=()=>adminApprovalForm(p);
   if (p.current && !p.withdrawn) {
     const cached = state.editions.find(e => e.id===p.editionId);
     if (cached && cached.version<p.current.version) Object.assign(cached,p.current);
   }
 }
-function adminApprovalForm(proposal) {
+async function adminApprovalForm(id, button) {
   const generation = state.generation;
+  const proposal = await api('/api/proposals/'+id);
+  if (generation!==state.generation || !button.isConnected || button.closest('dialog')?.open===false) return;
+  if (!canPublish(proposal)) {
+    renderProposal(proposal);
+    return;
+  }
   const link = proposal.workLink;
   const workCover = proposal.workCover;
-  decisionForm('Approve as administrator', link ? `Move the ${formats[proposal.metadata.format]} edition of “${proposal.metadata.title}” into the work containing the ${formats[link.targetEdition.metadata.format]} edition of “${link.targetEdition.metadata.title}”.` : workCover ? `Publish the featured cover for “${proposal.metadata.title}”.` : `Publish “${proposal.metadata.title}” in the shared catalog. Confirm that you checked the licensing and edition details.`,
+  const action = groupAction(link, workCover);
+  const description = link ? `Group the ${formats[proposal.metadata.format]} edition of “${proposal.metadata.title}” with the ${formats[link.targetEdition.metadata.format]} edition of “${link.targetEdition.metadata.title}”. Each edition keeps its own ISBN and copies.`
+    : workCover ? `Choose the cover shown for grouped editions of “${proposal.metadata.title}”.` : `Publish “${proposal.metadata.title}” in the shared catalog.`;
+  const summary = (link ? editionComparison(proposal.metadata,link.targetEdition.metadata) : '') +
+    (workCover ? featuredComparison(workCover) : '') +
+    (action ? '' : reviewMetadata(proposal,proposal.current?.metadata,state.arcs)) + unchangedLicenseEvidence(proposal);
+  decisionForm(action ? 'Approve '+action : 'Approve as administrator', description,
     async (reason, form) => {
       const values = new FormData(form);
-      let notice = link ? 'Edition link published.' : workCover ? 'Featured cover published.' : 'Revision published.';
+      let notice = action ? 'Published '+action+'.' : 'Revision published.';
       try {
         await api('/api/admin/proposals/'+proposal.id+'/approve','POST',{
           reason, confirmsLicense:values.has('confirmsLicense'), confirmsMetadata:values.has('confirmsMetadata'), confirmsWorkLink:values.has('confirmsWorkLink'), confirmsWorkCover:values.has('confirmsWorkCover')
@@ -970,7 +1017,7 @@ function adminApprovalForm(proposal) {
       if (generation!==state.generation) return;
       if (form.isConnected && $('#dialog').open) await showProposal(proposal.id);
       message(notice);
-    }, {adminApproval:true, linkComparison:link ? editionComparison(proposal.metadata,link.targetEdition.metadata) : '', coverComparison:workCover ? featuredComparison(workCover) : '', onCancel:()=>showProposal(proposal.id)});
+    }, {approval:proposal, summary, onCancel:()=>showProposal(proposal.id)});
 }
 async function accountAction(action) {
   if(action==='signin'){passwords.login();return;}
@@ -1070,15 +1117,22 @@ function metadataDetails(m, resolvedArc = '') {
 }
 async function showHistory(id) {
   const rows=await api('/api/catalog/'+id+'/history');
-  modal('Definition revision history',rows.map((row,i)=>`<details class="revision" ${i===0?'open':''}><summary>Revision ${row.version} · ${proposalType(row) ? proposalType(row)+' · ' : ''} ${memberIdentity({displayName:row.contributor, avatarUrl:row.avatarUrl})}</summary><p class="muted">${approvalLabel(row.approvalSource)} · Submitted ${new Date(row.submittedAt).toLocaleDateString()}</p>${row.targetEditionId?`<p><a href="/?view=catalog&amp;definition=${encodeURIComponent(row.targetEditionId)}">View the linked edition</a></p>`:''}${metadataDetails(row.metadata)}${publicationSource(row.metadata)}</details>`).join(''));
+  modal('Definition revision history',rows.map((row,i)=>`<details class="revision" ${i===0?'open':''}><summary>Revision ${row.version} · ${proposalType(row) ? proposalType(row)+' · ' : ''} ${memberIdentity({displayName:row.contributor, avatarUrl:row.avatarUrl})}</summary><p class="muted">${approvalLabel(row.approvalSource)} · Submitted ${new Date(row.submittedAt).toLocaleDateString()}</p>${row.targetEditionId?`<p><a href="/?view=catalog&amp;definition=${encodeURIComponent(row.targetEditionId)}">View the linked edition</a></p>`:''}${state.account.member?`<button data-proposal="${row.id}">View reviewed changes</button>`:''}${metadataDetails(row.metadata)}${publicationSource(row.metadata)}</details>`).join(''));
 }
-function decisionForm(title,description,save,{adminApproval=false,linkComparison='',coverComparison='',onCancel}={}) {
-  modal(title,`<p>${escape(description)}</p>${linkComparison}${coverComparison}<form id="decision-form">${adminApproval?reviewChecks(true, !!linkComparison, !!coverComparison):''}
+function decisionForm(title,description,save,{approval=null,summary='',onCancel}={}) {
+  const adminApproval = !!approval;
+  const publish = groupAction(approval?.workLink, approval?.workCover) || 'revision';
+  modal(title,`<p>${escape(description)}</p>${summary}<form id="decision-form">${approval?reviewChecks(true,approval.workLink,approval.workCover):''}
     <label>${adminApproval?'Approval note (optional)':'Reason'}<textarea name="reason" ${adminApproval?'':'required'} maxlength="2000"></textarea></label>
     <div class="actions">${onCancel?'<button type="button" id="cancel-decision">Cancel</button>':''}
-      <button type="submit" class="primary">${linkComparison?'Publish edition link':coverComparison?'Publish featured cover':adminApproval?'Publish revision':'Save decision'}</button></div></form>`);
+      <button type="submit" class="primary">${adminApproval?'Publish '+publish:'Save decision'}</button></div></form>`);
   const form = $('#decision-form');
-  if (adminApproval) form.elements.confirmsLicense.focus();
+  if (adminApproval) {
+    const heading=$('#dialog-title');
+    heading.tabIndex=-1;
+    heading.focus();
+    heading.scrollIntoView({block:'nearest'});
+  }
   if (onCancel) $('#cancel-decision').onclick=e=>busy(e.currentTarget,onCancel);
   form.onsubmit=e=>{
     e.preventDefault();
@@ -1136,7 +1190,7 @@ async function renderAdmin() {
     if(!results.isConnected || query!==page.query || skip!==page.skip)return;
     results.innerHTML=`<div class="table-wrap"><table><thead><tr><th>Definition</th><th>ISBN</th><th>Status</th><th>Action</th></tr></thead>
       <tbody>${data.items.map(d=>`<tr><td><button class="link" data-admin-definition="${d.id}">${escape(d.title)}</button></td><td>${escape(d.isbn13)}</td><td>${d.withdrawn?'Withdrawn':d.version?'Approved · v'+d.version:'Pending'}</td>
-      <td>${d.pendingProposalId ? `<button data-proposal="${d.pendingProposalId}">Review pending revision</button> ` : ''}${d.version && !d.withdrawn?`<button data-correct="${d.id}">Propose correction</button>`:''}</td></tr>`).join('')}</tbody></table></div>
+      <td>${pendingReviewAction(d)}${d.version && !d.withdrawn?`<button data-correct="${d.id}">Propose correction</button>`:''}</td></tr>`).join('')}</tbody></table></div>
       <div class="actions"><button id="admin-prev" ${skip===0?'disabled':''}>Previous</button><span>${data.total} definitions</span><button id="admin-next" ${skip+100>=data.total?'disabled':''}>Next</button></div>`;
     $('#admin-prev').onclick=e=>busy(e.target,()=>{page.skip=Math.max(0,skip-100);return definitions();});
     $('#admin-next').onclick=e=>busy(e.target,()=>{page.skip=skip+100;return definitions();});
@@ -1244,6 +1298,7 @@ async function start() {
     }
     if(button.dataset.related)metadataForm({related:edition(button.dataset.related)});
     if(button.dataset.proposal)await showProposal(button.dataset.proposal);
+    if(button.dataset.adminApproval)await adminApprovalForm(button.dataset.adminApproval,button);
     if(button.dataset.history)await showHistory(button.dataset.history);
     if(button.dataset.validateRow)validateSpreadsheetRow(button.dataset.validateRow);
     if(button.dataset.report)reportForm(button.dataset.report,button.dataset.isProposal==='true');

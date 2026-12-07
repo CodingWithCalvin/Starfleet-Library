@@ -476,6 +476,9 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("BaseMetadata")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<long>("BaseVersion")
                         .HasColumnType("bigint");
 

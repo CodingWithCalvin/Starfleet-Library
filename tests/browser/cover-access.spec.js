@@ -1,11 +1,13 @@
 import {expect, test} from '@playwright/test';
 import {createServer} from 'node:http';
+import {readFileSync} from 'node:fs';
 import {once} from 'node:events';
 
 test('catalog covers render on the library and cannot be embedded on another origin', async ({page, browser}) => {
   await page.goto('/?view=catalog');
   await page.getByRole('combobox', {name:'Layout', exact:true}).selectOption('covers');
-  const cover = page.locator('.cover-tile img').first();
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  const cover = page.locator(`.cover-tile img[src="/api/covers/${fixture.coverId}"]`).first();
   await cover.scrollIntoViewIfNeeded();
   await expect.poll(() => cover.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
   const coverUrl = await cover.evaluate(image => image.currentSrc);

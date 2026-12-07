@@ -58,6 +58,9 @@ internal static class DevelopmentDatabase
                     ALTER TABLE MemberProfiles ADD COLUMN ShareAvatar INTEGER NOT NULL DEFAULT 0;
                     """);
         }
+        var proposalColumns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('Proposals')").ToListAsync();
+        if (!proposalColumns.Contains(nameof(Proposal.BaseMetadata)))
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE Proposals ADD COLUMN BaseMetadata TEXT");
         var memberColumns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('Members')").ToListAsync();
         if (!memberColumns.Contains(nameof(Member.IsHistoricalContributor)))
             await db.Database.ExecuteSqlRawAsync("ALTER TABLE Members ADD COLUMN IsHistoricalContributor INTEGER NOT NULL DEFAULT 0");

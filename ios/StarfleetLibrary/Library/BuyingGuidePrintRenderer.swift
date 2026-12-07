@@ -4,7 +4,8 @@ class BuyingGuidePrintRenderer: UIPrintPageRenderer {
     static let title = "Starfleet Library · Buying guide"
     private static let textOptions: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
     private let entries: [NSAttributedString]
-    private let columnGap: CGFloat = 14
+    private let gap: CGFloat = 7
+    private let padding: CGFloat = 6
     private let checkboxSpace: CGFloat = 13
     private let headerHeightInPoints: CGFloat = 34
     private var contentBounds = CGRect.null
@@ -42,28 +43,29 @@ class BuyingGuidePrintRenderer: UIPrintPageRenderer {
         guard bounds != contentBounds else { return }
         contentBounds = bounds
         pages = []
-        let width = (bounds.width - 2 * columnGap) / 3
+        let width = (bounds.width - 2 * gap) / 3
+        let textWidth = width - 2 * padding - checkboxSpace
         let top = bounds.minY + headerHeightInPoints
         let availableHeight = bounds.maxY - top
-        guard !bounds.isNull, width > checkboxSpace, availableHeight >= 12 else { return }
+        guard !bounds.isNull, textWidth > 0, availableHeight >= 2 * padding + 12 else { return }
         var page: [Cell] = []
         var y = top
         for start in stride(from: 0, to: entries.count, by: 3) {
             let row = entries[start..<min(start + 3, entries.count)].map { text in
-                size(text, width: width - checkboxSpace, maxHeight: availableHeight)
+                size(text, width: textWidth, maxHeight: availableHeight - 2 * padding)
             }
-            let rowHeight = row.map(\.height).max() ?? 0
+            let rowHeight = (row.map(\.height).max() ?? 0) + 2 * padding
             if !page.isEmpty && y + rowHeight > bounds.maxY {
                 pages.append(page)
                 page = []
                 y = top
             }
             for (column, dimensions) in row.enumerated() {
-                let x = bounds.minX + CGFloat(column) * (width + columnGap)
+                let x = bounds.minX + CGFloat(column) * (width + gap)
                 page.append(Cell(text: entries[start + column], scale: dimensions.scale,
-                                 frame: CGRect(x: x, y: y, width: width, height: dimensions.height)))
+                                 frame: CGRect(x: x, y: y, width: width, height: rowHeight)))
             }
-            y += rowHeight + 12
+            y += rowHeight + gap
         }
         pages.append(page)
     }
@@ -101,13 +103,18 @@ class BuyingGuidePrintRenderer: UIPrintPageRenderer {
         for cell in pages[pageIndex] {
             context.saveGState()
             context.translateBy(x: cell.frame.minX, y: cell.frame.minY)
+            let outline = CGRect(origin: .zero, size: cell.frame.size).insetBy(dx: 0.5, dy: 0.5)
+            context.setStrokeColor(gray: 0.55, alpha: 1)
+            context.setLineWidth(0.75)
+            context.stroke(outline)
+            context.translateBy(x: padding, y: padding)
             context.setStrokeColor(UIColor.black.cgColor)
             context.setLineWidth(0.85)
             context.stroke(CGRect(x: 0.5, y: 2, width: 8, height: 8))
             context.translateBy(x: checkboxSpace, y: 0)
             context.scaleBy(x: cell.scale, y: cell.scale)
-            let textBounds = CGRect(x: 0, y: 0, width: (cell.frame.width - checkboxSpace) / cell.scale,
-                                    height: cell.frame.height / cell.scale)
+            let textBounds = CGRect(x: 0, y: 0, width: (cell.frame.width - checkboxSpace - 2 * padding) / cell.scale,
+                                    height: (cell.frame.height - 2 * padding) / cell.scale)
             cell.text.draw(with: textBounds, options: Self.textOptions, context: nil)
             context.restoreGState()
         }

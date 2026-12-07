@@ -85,7 +85,12 @@ public sealed class CatalogService(LibraryDatabase db)
             replaced.State = ReviewState.Superseded;
         }
         metadata = metadata.Normalize(previous);
-        var proposal = new Proposal { EditionId = definition.Id, SubmitterId = memberId, BaseVersion = baseVersion, Metadata = JsonSerializer.Serialize(metadata, Json), CoverAssetId = metadata.CoverAssetId };
+        var proposal = new Proposal
+        {
+            EditionId = definition.Id, SubmitterId = memberId, BaseVersion = baseVersion,
+            BaseMetadata = baseVersion > 0 ? definition.ApprovedMetadata : null,
+            Metadata = JsonSerializer.Serialize(metadata, Json), CoverAssetId = metadata.CoverAssetId
+        };
         db.Proposals.Add(proposal);
         Audit(memberId, proposal.Id, "proposal.submitted", "Submitted for independent review.");
         return proposal;
@@ -345,6 +350,9 @@ public sealed class CatalogService(LibraryDatabase db)
             proposal.State = ReviewState.Approved;
             return;
         }
+        // A pending revision created before snapshots existed still has its exact base at publication.
+        if (proposal.BaseVersion > 0)
+            proposal.BaseMetadata ??= definition.ApprovedMetadata;
         EditionMetadata? metadata;
         try { metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, Json); }
         catch (JsonException) { throw new CatalogException("The submission contains invalid edition metadata."); }

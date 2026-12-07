@@ -28,6 +28,7 @@ public static class CatalogEndpoints
         app.MapGet("/api/catalog/publishers", async (LibraryDatabase db, CancellationToken ct) =>
             Results.Ok(new { publishers = await PublisherDirectory.ApprovedNamesAsync(db, ct), aliases = PublisherNames.Aliases,
                 labels = PublisherNames.PickerLabels }));
+        app.MapGet("/api/catalog/incomplete", IncompleteCatalog.List).RequireAuthorization();
         app.MapGet("/api/catalog", async (string? q, int? skip, LibraryDatabase db, CancellationToken ct) =>
         {
             var query = db.Definitions.AsNoTracking().Where(x => x.Version > 0 && !x.Withdrawn);
@@ -117,7 +118,7 @@ public static class CatalogEndpoints
                 reviews.Select(r => new ProposalReview(r.MemberId, SharingEndpoints.DisplayName(r.DisplayName),
                     avatars.GetValueOrDefault(r.MemberId), r.Approve, r.Comment, r.ReviewedAt)),
                 await db.Audit.Where(x => x.SubjectId == id && x.Action == "proposal.rejected").Select(x => new ProposalDecision(x.Reason, x.CreatedAt)).ToArrayAsync(ct),
-                workLink, workCover));
+                workLink, workCover, await BaseMetadataAsync(db, proposal, definition, ct)));
         }).RequireAuthorization();
         app.MapPost("/api/catalog/{id:guid}/link-proposals", async (Guid id, LinkRequest request, HttpContext context, CatalogService catalog, CancellationToken ct) =>
         {
@@ -159,6 +160,32 @@ public static class CatalogEndpoints
         }).RequireAuthorization().RequireRateLimiting("write");
     }
 
+    private static async Task<EditionMetadata?> BaseMetadataAsync(LibraryDatabase db, Proposal proposal, Definition definition, CancellationToken ct)
+    {
+        if (proposal.BaseVersion == 0 || proposal.WorkLink is not null || proposal.WorkCover is not null) return null;
+        var exact = proposal.BaseMetadata ?? (definition.Version == proposal.BaseVersion ? definition.ApprovedMetadata : null);
+        if (exact is not null) return ReadSnapshot(exact);
+
+        var prior = await db.Proposals.AsNoTracking()
+            .Where(p => p.EditionId == proposal.EditionId && p.State == ReviewState.Approved && p.BaseVersion == proposal.BaseVersion - 1)
+            .Select(p => new { p.Metadata, GroupOnly = p.WorkLink != null || p.WorkCover != null }).Take(2).ToArrayAsync(ct);
+        if (prior.Length != 1) return null;
+        var snapshot = ReadSnapshot(prior[0].Metadata);
+        if (snapshot is null || prior[0].GroupOnly) return snapshot;
+
+        // A regular approval could adopt an earlier publisher's casing. Only a fixed canonical
+        // spelling is independent of the directory at publication. Legacy proposals may also
+        // predate other publication normalization, so do not silently apply it to old values.
+        return PublisherNames.Aliases.Values.Contains(snapshot.Publisher, StringComparer.Ordinal) &&
+            ApprovedMetadata(prior[0].Metadata) == snapshot ? snapshot : null;
+    }
+
+    private static EditionMetadata? ReadSnapshot(string json)
+    {
+        try { return JsonSerializer.Deserialize<EditionMetadata>(json, CatalogService.Json); }
+        catch (JsonException) { return null; }
+    }
+
     public static CatalogEdition Edition(Definition definition) => new(definition.Id, definition.WorkId, definition.Version,
         ApprovedMetadata(definition.ApprovedMetadata!));
 
@@ -179,6 +206,6 @@ public static class CatalogEndpoints
         bool Withdrawn, string? ApprovalSource, IEnumerable<CatalogEdition> RelatedEditions, EditionMetadata Metadata, CatalogEdition? Current,
         IEnumerable<ProposalReview> Reviews, IEnumerable<ProposalDecision> Decisions,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkLinkDetails? WorkLink,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkCoverDetails? WorkCover);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] WorkCoverDetails? WorkCover, EditionMetadata? BaseMetadata);
     public sealed record BootstrapApproval(string Reason);
 }
