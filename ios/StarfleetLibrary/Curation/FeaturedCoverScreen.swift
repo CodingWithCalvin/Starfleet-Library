@@ -51,7 +51,11 @@ struct FeaturedCoverScreen: View {
                 let editions = page["editions"].items.filter { !$0["metadata"]["coverAssetId"].text.isEmpty }
                 List {
                     Section {
-                        if editions.isEmpty { Text("These editions have no cover artwork yet.").foregroundStyle(.secondary) }
+                        if editions.isEmpty {
+                            Text("These editions have no cover artwork yet.")
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("featured-cover-empty")
+                        }
                         ForEach(editions, id: \.recordID) { item in
                             let isCurrent = item["metadata"]["coverAssetId"].text == current
                             Button { selected = item } label: {

@@ -110,7 +110,10 @@ final class LibraryJourneyTests: XCTestCase {
         for _ in 0..<8 where !chooseCover.isHittable { app.swipeUp() }
         chooseCover.tap()
         XCTAssertTrue(app.navigationBars["Choose featured cover"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["These editions have no cover artwork yet."].waitForExistence(timeout: 12))
+        let emptyCovers = app.descendants(matching: .any).matching(identifier: "featured-cover-empty").firstMatch
+        XCTAssertTrue(emptyCovers.waitForExistence(timeout: 30),
+                      "Expected the loaded, empty featured-cover list. Visible text: \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
+        XCTAssertEqual(emptyCovers.label, "These editions have no cover artwork yet.")
         XCTAssertFalse(app.buttons["Propose featured cover"].exists)
         app.navigationBars["Choose featured cover"].buttons.element(boundBy: 0).tap()
         tabs.buttons["More"].tap()

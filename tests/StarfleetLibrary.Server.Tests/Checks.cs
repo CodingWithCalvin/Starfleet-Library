@@ -307,6 +307,16 @@ try
     Pass("ISBN cover lookup follows artwork redirects, falls back by edition and distinguishes outages from missing covers");
     await IsbnCoverChecks.Publisher(clients[7], coverLookup);
     Pass("publisher cover search returns high-resolution artwork and source for the exact edition");
+    var coverMember = new Member { DisplayName = "ISBN cover selector" };
+    await using (var scope = factory.Services.CreateAsyncScope())
+    {
+        var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
+        db.Members.Add(coverMember);
+        await db.SaveChangesAsync();
+    }
+    using var coverClient = await SignIn(coverMember);
+    await IsbnCoverChecks.Choices(anonymous, coverClient, clients[7], coverLookup);
+    Pass("exact ISBN cover choices protect private previews, deduplicate artwork, bound results and distinguish partial outages");
     using var secondSession = await SignIn(members[0]);
     await Status(await clients[0].PostAsync("/api/account/revoke-all", null), HttpStatusCode.NoContent);
     await Status(await clients[0].GetAsync("/api/collection"), HttpStatusCode.Unauthorized);

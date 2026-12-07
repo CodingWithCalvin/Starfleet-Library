@@ -79,6 +79,104 @@ internal static class IsbnCoverChecks
         fixture.Respond = _ => new(HttpStatusCode.NotFound);
     }
 
+    public static async Task Choices(HttpClient guest, HttpClient member, HttpClient other, IsbnCoverFixture fixture)
+    {
+        const string isbn = "9780671002381";
+        const string endpoint = "/api/covers/isbn/0-671-00238-4/choices";
+        const string direct = "https://covers.openlibrary.org/b/isbn/" + isbn + "-L.jpg?default=false";
+        const string publisher = "https://images.penguinrandomhouse.com/cover/" + isbn + "?alt=none";
+        const string metadata = "https://openlibrary.org/isbn/" + isbn + ".json";
+        const string edition = "https://openlibrary.org/books/OL12345M.json";
+        const string byId = "https://covers.openlibrary.org/b/id/";
+        const string large = "-L.jpg?default=false";
+        static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
+        async Task<JsonElement> Lookup()
+        {
+            using var result = await member.PostAsync(endpoint, null);
+            result.EnsureSuccessStatusCode();
+            return await result.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        fixture.Requests.Clear();
+        using var denied = await guest.PostAsync(endpoint, null);
+        using var invalid = await member.PostAsync("/api/covers/isbn/123/choices", null);
+        Check(denied.StatusCode == HttpStatusCode.Unauthorized && invalid.StatusCode == HttpStatusCode.BadRequest &&
+            (await invalid.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("field").GetString() == "isbn" && fixture.Requests.Count == 0,
+            "Invalid or unauthenticated choices requests contacted providers.");
+
+        fixture.Respond = uri => uri.AbsoluteUri switch
+        {
+            direct or byId + "5" + large => Artwork(120, 180),
+            publisher => Artwork(160, 200),
+            metadata => Redirect(edition),
+            edition => Json("""{"isbn_10":["0-671-00238-4"],"isbn_13":["9780671002381"],"covers":[5,6,6,-1,0,"https://example.org/cover",7]}"""),
+            byId + "6" + large => Artwork(230, 300),
+            byId + "7" + large => new(HttpStatusCode.ServiceUnavailable),
+            _ => throw new InvalidOperationException($"Unexpected cover request to {uri}")
+        };
+        var result = await Lookup();
+        var covers = result.GetProperty("covers").EnumerateArray().ToArray();
+        Check(result.GetProperty("incomplete").GetBoolean() && covers.Length == 3 &&
+            covers.Select(c => c.GetProperty("width").GetInt32()).SequenceEqual([120, 160, 230]) &&
+            covers.Select(c => c.GetProperty("source").GetString()).SequenceEqual(["Open Library", "Penguin Random House", "Open Library"]) &&
+            covers.All(c => c.GetProperty("bytes").GetInt32() > 0) && fixture.Requests.Count == 7,
+            "The chooser lost distinct covers, returned duplicates or failed to flag a partial outage.");
+        var ids = covers.Select(c => c.GetProperty("id").GetString()!).ToArray();
+        Check(ids.Distinct().Count() == 3, "The picker repeated a stored cover.");
+        foreach (var id in ids)
+        {
+            using var preview = await CoverChecks.Image(member, id);
+            using var hidden = await CoverChecks.Image(guest, id);
+            using var privateToMember = await CoverChecks.Image(other, id);
+            Check(preview.IsSuccessStatusCode && hidden.StatusCode == HttpStatusCode.NotFound && privateToMember.StatusCode == HttpStatusCode.NotFound,
+                "A candidate had the wrong visibility.");
+        }
+        var retry = await Lookup();
+        Check(retry.GetProperty("covers").EnumerateArray().Select(c => c.GetProperty("id").GetString()).SequenceEqual(ids),
+            "Repeating a lookup generated new asset IDs.");
+
+        foreach (var isbnFields in new[] { "\"isbn_13\":[\"9781439123386\"]", "\"isbn_13\":[\"9780671002381\",\"9781439123386\"]", "\"title\":\"Similar book\"" })
+        {
+            fixture.Respond = uri => uri.AbsoluteUri switch
+            {
+                direct => Artwork(120, 180),
+                metadata => Json("{" + isbnFields + ",\"covers\":[99]}"),
+                publisher => new(HttpStatusCode.NotFound),
+                _ => throw new InvalidOperationException("Artwork from another or unverified edition was fetched.")
+            };
+            var exact = await Lookup();
+            Check(!exact.GetProperty("incomplete").GetBoolean() && exact.GetProperty("covers").GetArrayLength() == 1,
+                "An unrelated edition record was accepted or treated as a network outage.");
+        }
+
+        fixture.Requests.Clear();
+        fixture.Respond = uri => uri.AbsoluteUri switch
+        {
+            metadata => Json("""{"isbn_13":["9780671002381"],"covers":[1,2,3,4,5,6,7,8,9,10]}"""),
+            direct or publisher => new(HttpStatusCode.NotFound),
+            _ => Artwork(100 + fixture.Requests.Count, 180)
+        };
+        var limited = await Lookup();
+        Check(limited.GetProperty("covers").GetArrayLength() == 6 && fixture.Requests.Count(u => u.AbsoluteUri.StartsWith(byId)) == 6,
+            "The picker did not stop after six distinct images.");
+
+        fixture.Respond = _ => new(HttpStatusCode.NotFound);
+        using var missing = await member.PostAsync(endpoint, null);
+        Check(missing.StatusCode == HttpStatusCode.NotFound, "Definitive cover misses should return 404.");
+        foreach (var redirect in new[] { "https://example.org/books/OL12345M.json", "https://openlibrary.org/works/OL12345W.json" })
+        {
+            fixture.Respond = uri => uri.AbsoluteUri switch
+            {
+                metadata => Redirect(redirect),
+                direct or publisher => new(HttpStatusCode.NotFound),
+                _ => throw new InvalidOperationException("The lookup followed an untrusted metadata redirect.")
+            };
+            using var unavailable = await member.PostAsync(endpoint, null);
+            Check(unavailable.StatusCode == HttpStatusCode.ServiceUnavailable, "An unavailable provider was reported as no artwork.");
+        }
+        fixture.Respond = _ => new(HttpStatusCode.NotFound);
+    }
+
     public static async Task Publisher(HttpClient member, IsbnCoverFixture fixture)
     {
         const string endpoint = "/api/covers/isbn/";
