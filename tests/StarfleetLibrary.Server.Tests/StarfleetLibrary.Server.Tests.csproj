@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\StarfleetLibrary.Server\StarfleetLibrary.Server.csproj" />
+    <ProjectReference Include="..\..\tools\StarfleetLibrary.Admin\StarfleetLibrary.Admin.csproj" Aliases="adminops" />
   </ItemGroup>
 
   <ItemGroup>

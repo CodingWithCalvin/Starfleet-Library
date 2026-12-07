@@ -51,6 +51,7 @@ struct DefinitionDraft {
             }
             values["publicationType"] = row["kind"].isNull || row["kind"].int != 1 ? "" : "1"
         }
+        finishAuthorEntry()
     }
 
     subscript(_ key: String) -> String {
@@ -80,12 +81,17 @@ struct DefinitionDraft {
         values[key] = value
     }
 
+    mutating func finishAuthorEntry() {
+        values["authors"] = CurationLabels.authorCredit(self["authors"])
+    }
+
     mutating func applyLookup(_ candidate: JSON) {
         clearSuggestions()
         for key in ["title", "authors", "publisher", "publicationYear", "pageCount", "series", "bookNumber", "format", "officialSourceUrl"] {
             guard !manual.contains(key), !readOnly(key) else { continue }
             if (key == "format" || key == "officialSourceUrl") && !self[key].isEmpty { continue }
-            let value = CurationLabels.value(candidate[key == "format" ? "suggestedFormat" : key])
+            let suggested = candidate[key == "format" ? "suggestedFormat" : key]
+            let value = key == "authors" ? CurationLabels.display(key, suggested) : CurationLabels.value(suggested)
             guard !value.isEmpty, key != "pageCount" || value != "0" else { continue }
             originalSuggestions[key] = self[key]
             values[key] = value
@@ -107,6 +113,7 @@ struct DefinitionDraft {
     var submission: JSON {
         var fields: [String: JSON] = [:]
         for key in Self.textKeys { fields[key] = .string(self[key]) }
+        fields["authors"] = .string(CurationLabels.authorCredit(self["authors"]))
         for key in Self.numericKeys {
             if let number = Int(self[key]) { fields[key] = .number(Double(number)) }
             else { fields[key] = key == "pageCount" ? .number(0) : .null }

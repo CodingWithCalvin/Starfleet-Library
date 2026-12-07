@@ -28,12 +28,18 @@ test('the publisher picker searches aliases and submits the canonical name behin
   await expect(field).toHaveValue('DK (Dorling Kindersley)');
   await expect(field).toHaveAttribute('aria-expanded','false');
   await dialog.getByLabel('Title',{exact:true}).fill('Publisher picker fixture');
+  const authors = dialog.getByLabel('Authors',{exact:true});
+  await authors.fill('Author One, Jr.;  Author Two; Author Three');
+  await authors.press('Tab');
+  await expect(authors).toHaveValue('Author One, Jr., Author Two, Author Three');
   await dialog.getByRole('combobox',{name:'Format',exact:true}).selectOption('1');
   await dialog.getByLabel('Publisher / issue identifier').fill('PICKER-LABEL-FIXTURE');
   await page.route('**/api/proposals', route => route.fulfill({json:{id:'fixture'}}));
   const posted = page.waitForRequest(r => r.url().endsWith('/api/proposals') && r.method()==='POST');
   await dialog.getByRole('button',{name:'Submit for review'}).click();
-  expect((await posted).postDataJSON().metadata.publisher).toBe('DK');
+  const metadata = (await posted).postDataJSON().metadata;
+  expect(metadata.publisher).toBe('DK');
+  expect(metadata.authors).toBe('Author One, Jr., Author Two, Author Three');
 });
 
 test('a proposed new publisher becomes a choice after its edition is approved', async ({page,browserName}) => {

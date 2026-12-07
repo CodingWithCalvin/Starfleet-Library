@@ -28,7 +28,7 @@ public sealed record EditionMetadata
 
     public EditionMetadata Normalize(EditionMetadata? previous = null) => this with
     {
-        Title = Title.Trim(), Authors = Authors.Trim(), Isbn = IsbnUtility.Canonical(Isbn) ?? Isbn.Trim(),
+        Title = Title.Trim(), Authors = CatalogAuthors.Standardize(Authors), Isbn = IsbnUtility.Canonical(Isbn) ?? Isbn.Trim(),
         PublisherIdentifier = PublisherIdentifier.Trim(), Publisher = PublisherNames.Standardize(Publisher), PublicationYear = PublicationYear.Trim(),
         Edition = Edition.Trim(), BookNumber = BookNumber.Trim(),
         OfficialSourceUrl = OfficialSourceUrl?.Trim() ?? previous?.OfficialSourceUrl ?? "",
@@ -52,6 +52,7 @@ public sealed record EditionMetadata
         const string tooLong = "A metadata field is too long.";
         foreach (var field in fields)
             if (field.Text?.Length > field.MaxLength) return new(tooLong, field.Name);
+        if (CatalogAuthors.Standardize(Authors).Length > 1000) return new(tooLong, "authors");
         if (OfficialSourceUrl?.Length > 2000) return new(tooLong, "officialSourceUrl");
         if (EligibilityNotes?.Length > 4000) return new(tooLong, "eligibilityNotes");
         if (!Enum.IsDefined(PublicationType)) return new("Choose a publication type.", "publicationType");

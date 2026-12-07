@@ -516,6 +516,10 @@ const catalogTitleStandard = `<details class="catalog-title-standard">
   </ul>
 </details>`;
 
+function standardAuthors(value) {
+  return value.split(';').map(name => name.trim()).filter(Boolean).join(', ');
+}
+
 function connectBookLookup(form, scannedCode, publishers) {
   const fields = form.elements;
   const lookup = form.querySelector('#lookup');
@@ -538,7 +542,7 @@ function connectBookLookup(form, scannedCode, publishers) {
   function fillEdition(result, status = isbnStatus) {
     restoreDraft();
     const suggestions = {
-      title: result.title, authors: result.authors, publisher: result.publisher,
+      title: result.title, authors: standardAuthors(result.authors || ''), publisher: result.publisher,
       publicationYear: result.publicationYear, pageCount: result.pageCount || null,
       series: result.series, bookNumber: result.bookNumber,
       format: result.suggestedFormat, officialSourceUrl: result.officialSourceUrl
@@ -697,7 +701,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       <small id="catalog-title-hint">${titleHint}</small>
       ${catalogTitleStandard}
     </div>
-    <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId">${choiceOptions([['none','No story arc'], ...state.arcs.map(a => [a.id, a.name])], 'Infer from references')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
+    <div class="full"><label>Authors<input name="authors" maxlength="1000" aria-describedby="authors-hint"></label><small id="authors-hint">Separate multiple authors with commas.</small></div><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId">${choiceOptions([['none','No story arc'], ...state.arcs.map(a => [a.id, a.name])], 'Infer from references')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section"><legend>COVER ARTWORK</legend><div id="cover-preview"></div><div class="actions"><label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp"></label><button type="button" id="isbn-cover">Find cover by ISBN</button><button type="button" id="publisher-cover">Find publisher cover</button><button type="button" id="remove-cover">Remove cover</button></div><p id="cover-status" class="muted" role="status" hidden></p><small>JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small></fieldset>
     <fieldset class="form-section"><legend>PUBLICATION SOURCE</legend><div class="form-grid">
       <label class="full">Publisher or license-holder page (optional)<input name="officialSourceUrl" type="url" placeholder="https://…" maxlength="2000"></label>
@@ -738,6 +742,10 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     const field = form.elements[key];
     if (field && field.type !== 'file') field.value = value ?? '';
   }
+  const authorField = form.elements.authors;
+  function formatAuthors() { authorField.value = standardAuthors(authorField.value); }
+  formatAuthors();
+  authorField.addEventListener('blur', formatAuthors);
   const coverPreview = form.querySelector('#cover-preview');
   const coverFile = form.elements.coverAssetId;
   const coverLookup = form.querySelector('#isbn-cover');
@@ -829,6 +837,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   $('#remove-cover').onclick = () => { coverRequest?.abort(); setCover(null); };
   form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{
     if (!await publishers.validate()) return;
+    formatAuthors();
     m.publisher=publishers.value();
     for(const key of ['title','authors','isbn','publisherIdentifier','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
     for(const key of ['format','publicationType','series','pageCount'])m[key]=Number(form.elements[key].value);

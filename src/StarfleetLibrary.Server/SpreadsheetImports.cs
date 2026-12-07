@@ -14,6 +14,7 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
     private sealed record Edition(Definition Definition, EditionMetadata Metadata, Guid? ProposalId);
     private static string Key(string value) => value.Trim().ToUpperInvariant();
     private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+    private static bool SameAuthors(string a, string b) => Same(CatalogAuthors.Standardize(a), CatalogAuthors.Standardize(b));
 
     public async Task<SpreadsheetResult> UploadAsync(Guid member, Stream input, CancellationToken ct)
     {
@@ -112,7 +113,7 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
         if (candidate.Isbn.Length == 0 && (candidate.Title.Length == 0 || candidate.Authors.Length == 0)) return null;
         var matches = editions.Where(e => Compatible(candidate, e.Metadata) &&
             (candidate.Title.Length == 0 || Same(candidate.Title, e.Metadata.Title)) &&
-            (candidate.Authors.Length == 0 || Same(candidate.Authors, e.Metadata.Authors))).Take(2).ToArray();
+            (candidate.Authors.Length == 0 || SameAuthors(candidate.Authors, e.Metadata.Authors))).Take(2).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }
 
@@ -149,7 +150,7 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
             select new { c.Id, c.Title, c.Authors, c.Isbn, c.Format, c.Kind, c.EditionId,
                 proposalId = db.Proposals.Where(p => p.EditionId == c.EditionId && p.State == ReviewState.Pending)
                     .OrderByDescending(p => p.SubmittedAt).ThenByDescending(p => p.Id).Select(p => (Guid?)p.Id).FirstOrDefault() }).ToListAsync(ct);
-        return rows.Select(c => new { c.Id, c.Title, c.Authors, c.Isbn, c.Format, c.Kind, c.EditionId, c.proposalId,
+        return rows.Select(c => new { c.Id, c.Title, authors = CatalogAuthors.Standardize(c.Authors), c.Isbn, c.Format, c.Kind, c.EditionId, c.proposalId,
             status = c.proposalId.HasValue ? "pending" : "queued" });
     }
 
@@ -195,7 +196,7 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
         if (submission.Metadata is null || !Compatible(candidate, submission.Metadata))
             throw new CatalogException("Keep the submitted ISBN, format and publication kind.");
         if (candidate.Isbn.Length == 0 &&
-            (!Same(candidate.Title, submission.Metadata.Title) || !Same(candidate.Authors, submission.Metadata.Authors)))
+            (!Same(candidate.Title, submission.Metadata.Title) || !SameAuthors(candidate.Authors, submission.Metadata.Authors)))
             throw new CatalogException("A title-and-author request must reference that same publication.");
         if (submission.BaseVersion != 0 || submission.Supersedes.HasValue)
             throw new CatalogException("Submit a new edition for validation.");

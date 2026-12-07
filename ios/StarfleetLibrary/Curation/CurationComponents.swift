@@ -32,8 +32,16 @@ enum CurationLabels {
         return names[Int(n)]
     }
 
+    static func authorCredit(_ text: String) -> String {
+        text.components(separatedBy: ";")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+    }
+
     static func display(_ field: String, _ json: JSON) -> String {
         switch field {
+        case "authors": return authorCredit(json.text)
         case "kind": return choice(["Book", "Comic"], json)
         case "format": return choice(formats, json)
         case "publicationType": return choice(types, json)

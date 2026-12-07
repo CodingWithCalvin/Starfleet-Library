@@ -2,10 +2,11 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using StarfleetLibrary.Server.Data;
+using StarfleetLibrary.Admin;
 
 if (args.Length == 0)
 {
-    Console.WriteLine("Commands: migrate | grant-service <managed-identity-client-id> | grant-migrator <managed-identity-client-id> | list-members | grant-owner <member-id> | reserve-email <existing-member-id> <address>");
+    Console.WriteLine("Commands: migrate | grant-service <managed-identity-client-id> | grant-migrator <managed-identity-client-id> | list-members | grant-owner <member-id> | reserve-email <existing-member-id> <address> | standardize-catalog-credits [--apply]");
     Console.WriteLine("Set STARFLEET_SQL_CONNECTION and STARFLEET_SQL_ACCESS_TOKEN in the process environment. Credentials are never printed.");
     return 1;
 }
@@ -14,6 +15,11 @@ await using var connection = new SqlConnection(connectionString) { AccessToken =
 await using var database = new LibraryDatabase(new DbContextOptionsBuilder<LibraryDatabase>().UseSqlServer(connection).Options);
 switch (args[0])
 {
+    case "standardize-catalog-credits" when args.Length == 1 || args is [_, "--apply"]:
+        var apply = args.Length == 2;
+        var summary = await CatalogCreditMaintenance.RunAsync(database, apply, Console.Out);
+        Console.WriteLine($"{(apply ? "Applied" : "Preview")} | {summary.Examined} approved editions examined | {summary.Editions} editions | {summary.Publishers} publishers | {summary.Authors} author lists | {summary.Held} held");
+        break;
     case "migrate":
         await database.Database.MigrateAsync(); Console.WriteLine("Database migrations applied."); break;
     case "grant-service" or "grant-migrator" when args.Length == 2 && Guid.TryParse(args[1], out var clientId):

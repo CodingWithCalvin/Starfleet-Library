@@ -37,7 +37,7 @@ struct ReviewScreen: View {
                                 } label: {
                                     VStack(alignment: .leading) {
                                         Text(row["title"].text.isEmpty ? row["isbn"].text : row["title"].text)
-                                        Text(row["authors"].text).font(.caption).foregroundStyle(.secondary)
+                                        Text(CurationLabels.display("authors", row["authors"])).font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                             }
@@ -91,7 +91,7 @@ private struct ProposalDetail: View {
         List {
             Section {
                 Text(metadata["title"].text).font(.title2.bold())
-                Text(metadata["authors"].text)
+                Text(CurationLabels.display("authors", metadata["authors"]))
                 if proposal["state"].int == 1 {
                     Text(CurationLabels.approval(proposal["approvalSource"].text))
                 } else {

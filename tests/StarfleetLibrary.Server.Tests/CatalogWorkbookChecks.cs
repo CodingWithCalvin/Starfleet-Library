@@ -34,7 +34,7 @@ internal static class CatalogWorkbookChecks
             Check(response.StatusCode == HttpStatusCode.Forbidden, "Administrator import accepted an invalid CSRF token.");
         }
 
-        var original = new EditionMetadata { Title = "Workbook fixture", Authors = "Fixture Writer", Publisher = "Pocket Books/Star Trek",
+        var original = new EditionMetadata { Title = "Workbook fixture", Authors = "Fixture Writer, Jr.;  Second Author", Publisher = "Pocket Books/Star Trek",
             PublisherIdentifier = "Workbook-Original", Format = BookFormat.Hardcover, PageCount = 210, Series = TrekSeries.Voyager };
         var work = new Work { Title = original.Title };
         var edition = new Definition { WorkId = work.Id, Title = original.Title, Version = 2,
@@ -55,6 +55,8 @@ internal static class CatalogWorkbookChecks
             Check((await CatalogWorkbook.ReadAsync(new MemoryStream(template))).Count == 0, "The starter workbook contains editions.");
             var export = await Download(curator, "export");
             var rows = await CatalogWorkbook.ReadAsync(new MemoryStream(export));
+            Check(rows.Single(r => r.EditionId == edition.Id).Metadata.Authors == "Fixture Writer, Jr., Second Author",
+                "The workbook did not standardize legacy author separators.");
             Check(rows.Count == approvedCount && rows.Any(r => r.EditionId == edition.Id && r.Version == 2 && r.Metadata.Publisher == "Pocket Books") &&
                 rows.All(r => r.EditionId != retired.Id), "The export did not select current available editions.");
             using var zip = new ZipArchive(new MemoryStream(export));

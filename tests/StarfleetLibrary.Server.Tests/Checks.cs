@@ -64,6 +64,8 @@ foreach (var member in members) clients.Add(await SignIn(member));
 var checks = 0;
 try
 {
+    await CatalogCreditMaintenanceChecks.Run();
+    Pass("catalog maintenance previews, audits verified credit changes, and preserves pending reviews and private records");
     await Status(await anonymous.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
     await Status(await anonymous.PostAsJsonAsync("/api/collection", new CollectionCopy()), HttpStatusCode.Unauthorized);
     Pass("anonymous requests cannot access personal collections");
