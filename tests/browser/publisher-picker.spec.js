@@ -28,7 +28,8 @@ test('the publisher picker searches aliases and submits the canonical name behin
   await expect(field).toHaveValue('DK (Dorling Kindersley)');
   await expect(field).toHaveAttribute('aria-expanded','false');
   await dialog.getByLabel('Title',{exact:true}).fill('Publisher picker fixture');
-  const authors = dialog.getByLabel('Authors',{exact:true});
+  const authors = dialog.getByRole('textbox',{name:'Authors',exact:true});
+  await expect(authors).toHaveAccessibleDescription('Separate multiple authors with commas.');
   await authors.fill('Author One, Jr.;  Author Two; Author Three');
   await authors.press('Tab');
   await expect(authors).toHaveValue('Author One, Jr., Author Two, Author Three');

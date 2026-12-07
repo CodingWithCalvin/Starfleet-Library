@@ -701,7 +701,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       <small id="catalog-title-hint">${titleHint}</small>
       ${catalogTitleStandard}
     </div>
-    <div class="full"><label>Authors<input name="authors" maxlength="1000" aria-describedby="authors-hint"></label><small id="authors-hint">Separate multiple authors with commas.</small></div><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId">${choiceOptions([['none','No story arc'], ...state.arcs.map(a => [a.id, a.name])], 'Infer from references')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
+    <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId">${choiceOptions([['none','No story arc'], ...state.arcs.map(a => [a.id, a.name])], 'Infer from references')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section"><legend>COVER ARTWORK</legend><div id="cover-preview"></div><div class="actions"><label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp"></label><button type="button" id="isbn-cover">Find cover by ISBN</button><button type="button" id="publisher-cover">Find publisher cover</button><button type="button" id="remove-cover">Remove cover</button></div><p id="cover-status" class="muted" role="status" hidden></p><small>JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small></fieldset>
     <fieldset class="form-section"><legend>PUBLICATION SOURCE</legend><div class="form-grid">
       <label class="full">Publisher or license-holder page (optional)<input name="officialSourceUrl" type="url" placeholder="https://…" maxlength="2000"></label>
@@ -743,6 +743,17 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     if (field && field.type !== 'file') field.value = value ?? '';
   }
   const authorField = form.elements.authors;
+  if (!authorField.readOnly) {
+    const label = authorField.labels[0];
+    const group = document.createElement('div');
+    group.className = 'full';
+    const hint = document.createElement('small');
+    hint.id = 'authors-hint';
+    hint.textContent = 'Separate multiple authors with commas.';
+    label.replaceWith(group);
+    group.append(label, hint);
+    authorField.setAttribute('aria-describedby', hint.id);
+  }
   function formatAuthors() { authorField.value = standardAuthors(authorField.value); }
   formatAuthors();
   authorField.addEventListener('blur', formatAuthors);

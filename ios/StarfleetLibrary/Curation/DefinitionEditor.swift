@@ -66,6 +66,9 @@ struct DefinitionEditor: View {
                     Text("Three other members or an administrator can approve this definition.")
                 }.id("submit")
             }
+            .onChange(of: focusedField) { previous, _ in
+                if previous == "authors" { draft.finishAuthorEntry() }
+            }
             .onChange(of: scrollRequest) { _, _ in
                 withAnimation { proxy.scrollTo(errorField, anchor: .center) }
             }
@@ -78,9 +81,6 @@ struct DefinitionEditor: View {
                                     loadError: publisherLoadError, retry: loadPublishers)
         }
         .onChange(of: draft["isbn"]) { _, _ in coverSearch?.cancel() }
-        .onChange(of: focusedField) { previous, _ in
-            if previous == "authors" { draft.finishAuthorEntry() }
-        }
         .onDisappear { coverSearch?.cancel() }
         .sheet(isPresented: $showingScanner) {
             LookupScanner { raw in
