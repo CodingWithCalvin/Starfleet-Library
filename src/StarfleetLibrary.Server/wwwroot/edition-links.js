@@ -8,8 +8,13 @@ export function editionComparison(source, target) {
     ['ISBN', m => m.isbn], ['Publisher identifier', m => m.publisherIdentifier],
     ['Series', m => [seriesNames[m.series], m.bookNumber && '#' + m.bookNumber].filter(Boolean).join(' · ')]
   ];
+  const visible = rows.filter(([label, get]) => {
+    if (label === 'Title' || label === 'Format') return true;
+    if (label === 'ISBN' || label === 'Publisher identifier') return get(source) || get(target);
+    return get(source) !== get(target);
+  });
   return `<div class="table-wrap"><table class="edition-comparison" aria-label="Compare editions"><thead><tr><th scope="col">Detail</th><th scope="col">Edition to move</th><th scope="col">Edition to join</th></tr></thead>
-    <tbody>${rows.map(([label, get]) => `<tr><th scope="row">${label}</th><td>${escape(get(source) || '—')}</td><td>${escape(get(target) || '—')}</td></tr>`).join('')}</tbody></table></div>`;
+    <tbody>${visible.map(([label, get]) => `<tr><th scope="row">${label}</th><td>${escape(get(source) || '—')}</td><td>${escape(get(target) || '—')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 export function linkEditions(source, {modal, api, busy, submitted}) {

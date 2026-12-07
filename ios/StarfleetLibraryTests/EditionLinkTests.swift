@@ -2,6 +2,48 @@ import XCTest
 @testable import StarfleetLibrary
 
 final class EditionLinkTests: XCTestCase {
+    func testCombinedReviewNeedsBothSelectedConfirmationsAndSendsBoth() {
+        let target = edition(id: "target", work: "story", version: 3, isbn: "123", cover: "image")
+        let link: JSON = .object(["targetEdition": target])
+        let cover: JSON = .object(["edition": target])
+        let review = ProposalWorkReview(.object(["workLink": link, "workCover": cover]))
+        XCTAssertTrue(review.summary?.contains("selected artwork") == true)
+        XCTAssertFalse(review.allowsApproval(linkConfirmed: true, coverConfirmed: false))
+        XCTAssertFalse(review.allowsApproval(linkConfirmed: false, coverConfirmed: true))
+        XCTAssertTrue(review.allowsApproval(linkConfirmed: true, coverConfirmed: true))
+        XCTAssertEqual(review.confirmationFields(linkConfirmed: true, coverConfirmed: true),
+                       ["confirmsWorkLink": .bool(true), "confirmsWorkCover": .bool(true)])
+        let linkOnly = ProposalWorkReview(.object(["workLink": link]))
+        XCTAssertEqual(linkOnly.confirmationFields(linkConfirmed: true, coverConfirmed: false), ["confirmsWorkLink": .bool(true)])
+        let stale = ProposalWorkReview(.object(["workLink": .object(["targetEdition": target, "stale": .bool(true)])]))
+        XCTAssertFalse(stale.allowsApproval(linkConfirmed: true, coverConfirmed: true))
+    }
+
+    func testReviewUsesExactBaseAndOnlyShowsChangedPublicFields() throws {
+        let old: JSON = .object(["title": .string("Same title"), "format": .number(0), "coverAssetId": .string("old"), "pageCount": .number(0)])
+        let new: JSON = .object(["title": .string("Same title"), "format": .number(1), "coverAssetId": .string("new"), "internalId": .string("private")])
+        var fields: [String: JSON] = ["baseVersion": .number(1), "metadata": new, "baseMetadata": old,
+                                      "current": .object(["version": .number(4), "metadata": new])]
+        let compared = ProposalMetadataReview(proposal: .object(fields))
+        XCTAssertEqual(compared.fields.map(\.id), ["format", "coverAssetId"])
+        XCTAssertEqual(compared.fields.last?.before, .string("old"))
+        XCTAssertEqual(compared.fields.last?.after, .string("new"))
+        XCTAssertEqual(ProposalMetadataReview.display("format", .number(1)), "Hardcover")
+        fields["baseMetadata"] = nil
+        let unavailable = ProposalMetadataReview(proposal: .object(fields))
+        XCTAssertTrue(unavailable.missingBaseline)
+        XCTAssertTrue(unavailable.fields.isEmpty)
+        fields["current"] = .object(["version": .number(1), "metadata": old])
+        XCTAssertEqual(ProposalMetadataReview(proposal: .object(fields)).fields.map(\.id), ["format", "coverAssetId"])
+        fields["baseVersion"] = .number(0)
+        XCTAssertEqual(ProposalMetadataReview(proposal: .object(fields)).fields.map(\.id), ["title", "format", "coverAssetId"])
+        XCTAssertEqual(ProposalMetadataReview.display("storyArcId", .null), "Infer from references")
+        XCTAssertEqual(ProposalMetadataReview.display("storyArcId", .string("none")), "No story arc")
+        XCTAssertEqual(ProposalMetadataReview.display("storyArcPart", .number(0)), "Omnibus")
+        let arc = try XCTUnwrap(ShelfReference.shared.arcs.first)
+        XCTAssertEqual(ProposalMetadataReview.display("storyArcId", .string(arc.id)), arc.name)
+    }
+
     private func edition(id: String, work: String, version: Int, isbn: String, kind: Int = 0, cover: String = "") -> JSON {
         .object(["id": .string(id), "workId": .string(work), "version": .number(Double(version)),
                  "metadata": .object(["title": .string("A Fury Scorned"), "kind": .number(Double(kind)),

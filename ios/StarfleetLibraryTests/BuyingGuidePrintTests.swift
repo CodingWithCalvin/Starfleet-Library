@@ -78,4 +78,24 @@ final class BuyingGuidePrintTests: XCTestCase {
         XCTAssertEqual(empty.pageCount, 1)
         XCTAssertTrue(empty.page(at: 0)?.string?.contains("No titles match this selection.") == true)
     }
+
+    func testNextCardRowStartsAfterTheTallestCardAndRespectsPrinterInset() throws {
+        var tall = GuideItem(id: "tall", title: "FIRSTCARD")
+        tall.reasons = ["Part of a missing story arc", "Missing volume in a numbered series",
+                        "This longer note wraps onto several lines on the printed shopping card."]
+        tall.isbn = "9780671527037"
+        tall.referenceISBN = true
+        let items = [tall, GuideItem(id: "second", title: "SECONDCARD"), GuideItem(id: "third", title: "THIRDCARD"),
+                     GuideItem(id: "fourth", title: "NEXTROW")]
+        let pdf = try document(items)
+        let first = try position("FIRSTCARD", in: pdf)
+        let third = try position("THIRDCARD", in: pdf)
+        let lastDetail = try position("9780671527037", in: pdf)
+        let next = try position("NEXTROW", in: pdf)
+        XCTAssertEqual(first.bounds.midY, third.bounds.midY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(first.bounds.minX, 70)
+        XCTAssertEqual(first.bounds.minX, next.bounds.minX, accuracy: 1)
+        XCTAssertEqual(lastDetail.page, next.page)
+        XCTAssertLessThan(next.bounds.maxY, lastDetail.bounds.minY - 6)
+    }
 }

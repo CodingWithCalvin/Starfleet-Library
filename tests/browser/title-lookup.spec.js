@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 
 test.beforeEach(async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
-  await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.titleLookupCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
   await page.getByRole('button', {name:'Submit a book', exact:true}).click();
   await page.getByRole('dialog').getByText('Search by title', {exact:true}).click();

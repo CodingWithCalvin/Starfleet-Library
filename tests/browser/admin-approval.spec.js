@@ -12,8 +12,16 @@ test('an administrator publishes their submission, adds it, and approves a corre
   const sourceUrl = 'https://www.simonandschuster.com/books/fixture';
   let copy;
   const uploadedPictures = [];
+  async function verifyTitleOnly() {
+    const table = dialog.locator('.metadata-comparison');
+    await expect(table.getByRole('rowheader')).toHaveText(['Title']);
+    await expect(table.getByRole('cell')).toHaveText([title,title+' revised']);
+    await expect(dialog.getByText('View license evidence', {exact:true})).toBeVisible();
+  }
   async function publish(note = '') {
     await dialog.getByRole('button', {name:'Approve as administrator', exact:true}).click();
+    if (note) await verifyTitleOnly();
+    else await expect(dialog.getByRole('link', {name:/publisher or license-holder page/i})).toHaveAttribute('href',sourceUrl);
     await dialog.getByRole('checkbox', {name:/officially licensed Star Trek/i}).check();
     const metadataCheck = dialog.getByRole('checkbox', {name:/edition, ISBN, format, artwork and metadata/i});
     await expect(metadataCheck).toHaveJSProperty('required', true);
@@ -36,6 +44,9 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await expect(publisherLink).toHaveJSProperty('required', false);
     await expect(publisherLink).toHaveValue('');
     await expect(dialog.getByLabel('Source note (optional)')).toBeHidden();
+    await publisherLink.fill(sourceUrl);
+    await dialog.getByText('Source note (optional)', {exact:true}).click();
+    await dialog.getByRole('textbox', {name:'Source note (optional)'}).fill(note);
     const [submission] = await Promise.all([
       page.waitForResponse(r => r.url().endsWith('/api/proposals') && r.request().method() === 'POST'),
       dialog.getByRole('button', {name:'Submit for review'}).click()
@@ -46,7 +57,9 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await page.locator(`[data-proposal="${proposal.id}"]`).click();
     await expect(dialog.getByRole('button', {name:'Approve this revision', exact:true})).toHaveCount(0);
     await expect(dialog).toContainText('0 / 3');
-    await expect(dialog.getByRole('link', {name:/publisher|license/i})).toHaveCount(0);
+    await expect(dialog.getByRole('link', {name:/publisher or license-holder page/i})).toHaveCount(1);
+    await expect(dialog.getByRole('link', {name:/publisher or license-holder page/i})).toHaveAttribute('href',sourceUrl);
+    await expect(dialog.getByText(note,{exact:true})).toHaveCount(1);
 
     await reader.goto('/?view=reviews');
     await reader.locator(`[data-proposal="${proposal.id}"]`).click();
@@ -87,12 +100,10 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await row.getByRole('button', {name:'Propose correction'}).click();
     const corrected = title + ' revised';
     await dialog.getByLabel('Title', {exact:true}).fill(corrected);
-    await publisherLink.fill(sourceUrl);
-    await dialog.getByText('Source note (optional)', {exact:true}).click();
-    await dialog.getByRole('textbox', {name:'Source note (optional)'}).fill(note);
     await dialog.getByRole('button', {name:'Submit for review'}).click();
     await expect(dialog).toBeHidden();
     await row.getByRole('button', {name:'Review pending revision'}).click();
+    await verifyTitleOnly();
     await publish('Verified the updated edition title.');
     await page.goto('/?view=collection');
     await page.getByRole('searchbox').fill(corrected);
@@ -104,10 +115,11 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await expect(dialog.getByText(note, {exact:true})).toBeVisible();
     await dialog.getByRole('button', {name:'Revision history'}).click();
     await expect(dialog.getByText(/Approved by administrator/i)).toHaveCount(2);
-    await expect(dialog.getByText(note, {exact:true})).toBeVisible();
+    const currentRevision = dialog.locator('.revision[open]');
+    await expect(currentRevision.getByText(note, {exact:true})).toBeVisible();
     const contributorPhotos = dialog.locator('.revision summary img');
-    await expect(dialog.locator('.revision a')).toHaveCount(1);
-    await expect(dialog.locator('.revision a')).toHaveAttribute('href', sourceUrl);
+    await expect(currentRevision.locator('a')).toHaveCount(1);
+    await expect(currentRevision.locator('a')).toHaveAttribute('href', sourceUrl);
     await expect(contributorPhotos).toHaveCount(2);
     await expect.poll(() => contributorPhotos.evaluateAll(images => images.every(i => i.naturalWidth > 0))).toBe(true);
   } finally {

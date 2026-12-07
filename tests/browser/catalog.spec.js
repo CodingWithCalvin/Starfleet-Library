@@ -372,9 +372,8 @@ test('ISBN cover search shows progress, retries beside the artwork, and previews
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
-  await page.getByRole('combobox', {name:'Layout', exact:true}).selectOption('covers');
-  const coverUrl = await page.locator('.cover-tile img').first().getAttribute('src');
-  const assetId = coverUrl.split('/').pop();
+  const assetId = fixture.coverId;
+  const coverUrl = '/api/covers/' + assetId;
   await page.getByRole('button', {name:'Submit a book', exact:true}).click();
   const dialog = page.getByRole('dialog');
   const isbn = dialog.getByLabel('ISBN', {exact:true});
