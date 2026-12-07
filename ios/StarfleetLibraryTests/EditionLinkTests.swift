@@ -30,7 +30,7 @@ final class EditionLinkTests: XCTestCase {
         XCTAssertEqual(pending.editionLabels.first, "E-book")
         XCTAssertEqual(pending.editionLabels.second, "Paperback")
         let summary = try XCTUnwrap(pending.summary)
-        XCTAssertEqual(summary, "Approval will link the e-book and paperback editions of “A Fury Scorned” as one book in Cover view. Each edition keeps its ISBN, and members keep their individual copies.")
+        XCTAssertEqual(summary, "Approval will link the e-book and paperback editions of “A Fury Scorned” as one book. Cover view groups linked editions under one cover. In the catalog table, expand their shared row to see each edition’s format and ISBN. Members keep their individual copies.")
         XCTAssertNil(pending.existingLinksNote)
         proposal["relatedEditions"] = .array([.object(["id": .string("another-edition")])])
         let group = try XCTUnwrap(ProposalWorkReview(.object(proposal)).existingLinksNote)

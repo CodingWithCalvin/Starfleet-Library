@@ -140,7 +140,7 @@ private struct ProposalDetail: View {
                 Section("Other editions of this work") {
                     ForEach(proposal["relatedEditions"].items, id: \.recordID) { edition in
                         NavigationLink {
-                            EditionScreen(edition: edition)
+                            CatalogBookScreen(id: edition["id"].text, edition: edition)
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(edition["metadata"]["title"].text)
@@ -172,7 +172,7 @@ private struct ProposalDetail: View {
                 }
             }
             if proposal["state"].int == 1 && !proposal["current"].isNull && !proposal["withdrawn"].flag {
-                NavigationLink("View approved edition") { EditionScreen(edition: proposal["current"]) }
+                NavigationLink("View approved edition") { CatalogBookScreen(id: proposal["current"]["id"].text, edition: proposal["current"]) }
                 NavigationLink("Revision history") { HistoryScreen(editionID: proposal["editionId"].text) }
             }
             Section("Reviews") {

@@ -1,7 +1,7 @@
 import {expect, test} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
-test('an administrator publishes their submission, adds it, and approves a correction from Administration', async ({page, context, browser, browserName, baseURL}) => {
+test('an administrator publishes their submission, adds it, and approves a correction from the book catalog', async ({page, context, browser, browserName, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   const reader = await browser.newPage({baseURL});
@@ -61,6 +61,25 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await expect(dialog.getByRole('link', {name:/publisher or license-holder page/i})).toHaveAttribute('href',sourceUrl);
     await expect(dialog.getByText(note,{exact:true})).toHaveCount(1);
 
+    const moderation = await context.newPage();
+    await moderation.goto('/?view=catalog');
+    const status = moderation.getByRole('combobox', {name:'Catalog status'});
+    const pendingEdition = moderation.locator('#content tbody tr').filter({hasText:title});
+    await moderation.getByRole('searchbox').fill(title);
+    await expect(moderation.locator('#result-count')).toHaveText('0 editions');
+    await status.selectOption({label:'Awaiting review'});
+    await expect(pendingEdition).toBeVisible();
+    await expect(pendingEdition.getByRole('button', {name:'Propose correction'})).toHaveCount(0);
+    await pendingEdition.getByRole('button', {name:title, exact:true}).click();
+    const catalogDetail = moderation.getByRole('dialog');
+    await expect(catalogDetail.locator(`[data-proposal="${proposal.id}"]`)).toBeVisible();
+    await expect(catalogDetail.getByRole('button', {name:'Add owned copy'})).toHaveCount(0);
+    await moderation.close();
+
+    await reader.goto('/?view=catalog');
+    const readerSearch = reader.getByRole('searchbox');
+    await readerSearch.fill(title);
+    await expect(reader.getByRole('heading', {name:'No matching books'})).toBeVisible();
     await reader.goto('/?view=reviews');
     await reader.locator(`[data-proposal="${proposal.id}"]`).click();
     await expect(reader.getByRole('dialog').getByRole('button', {name:'Approve this revision', exact:true})).toBeVisible();
@@ -95,8 +114,9 @@ test('an administrator publishes their submission, adds it, and approves a corre
     copy = await added.json();
     expect(copy.editionId).toBe(proposal.editionId);
 
-    await page.goto('/?view=admin');
-    const row = page.locator('#admin-definitions').getByRole('row').filter({has:page.getByRole('button', {name:title, exact:true})});
+    await page.goto('/?view=catalog');
+    await page.getByRole('searchbox').fill(title);
+    const row = page.locator('#content').getByRole('row').filter({has:page.getByRole('button', {name:title, exact:true})});
     await row.getByRole('button', {name:'Propose correction'}).click();
     const corrected = title + ' revised';
     await dialog.getByLabel('Title', {exact:true}).fill(corrected);
@@ -122,6 +142,25 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await expect(currentRevision.locator('a')).toHaveAttribute('href', sourceUrl);
     await expect(contributorPhotos).toHaveCount(2);
     await expect.poll(() => contributorPhotos.evaluateAll(images => images.every(i => i.naturalWidth > 0))).toBe(true);
+
+    await page.goto('/?view=catalog&definition=' + proposal.editionId);
+    await dialog.getByRole('button', {name:'Withdraw definition'}).click();
+    await dialog.getByLabel('Reason').fill('Checking visibility of this browser test edition.');
+    await dialog.getByRole('button', {name:'Save decision'}).click();
+    await expect(dialog.getByRole('button', {name:'Restore approved definition'})).toBeVisible();
+    await dialog.getByRole('button', {name:'Close and return to the list'}).click();
+    await page.getByRole('searchbox').fill(corrected);
+    await expect(page.locator('#result-count')).toHaveText('0 editions');
+    await page.getByRole('combobox', {name:'Catalog status'}).selectOption({label:'Withdrawn'});
+    await page.locator('#content').getByRole('button', {name:corrected, exact:true}).click();
+    await expect(dialog.getByRole('button', {name:'Add owned copy'})).toHaveCount(0);
+    await reader.goto('/?view=catalog');
+    await readerSearch.fill(corrected);
+    await expect(reader.getByRole('heading', {name:'No matching books'})).toBeVisible();
+    await dialog.getByRole('button', {name:'Restore approved definition'}).click();
+    await dialog.getByLabel('Reason').fill('Finished checking the browser test edition.');
+    await dialog.getByRole('button', {name:'Save decision'}).click();
+    await expect(dialog.getByRole('button', {name:'Withdraw definition'})).toBeVisible();
   } finally {
     for (const {session, csrf} of uploadedPictures) {
       const cleanup = await session.request.delete('/api/account/profile/avatar', {headers:{'X-CSRF-Token':csrf}});

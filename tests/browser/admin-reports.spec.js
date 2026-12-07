@@ -40,7 +40,12 @@ test('administrators can inspect and resolve reports in a dedicated queue', asyn
   await report(proposalReason);
 
   await signIn(fixture.cookie);
-  await page.goto('/?view=admin');
+  await page.goto('/?view=catalog');
+  await page.getByRole('navigation', {name:'Library', exact:true}).getByRole('button', {name:'Administration'}).click();
+  await expect(page).toHaveURL(/\?view=members$/);
+  await expect(navigation.locator('[aria-current="page"]')).toHaveText('Members');
+  await expect(navigation.locator(':scope > *').first()).toHaveText('Members');
+  await expect(navigation.getByRole('button', {name:'Book definitions'})).toHaveCount(0);
   const overview = await page.request.get('/api/admin/overview');
   expect(overview.ok()).toBe(true);
   const {reports:count} = await overview.json();

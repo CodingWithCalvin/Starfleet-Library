@@ -77,7 +77,11 @@ If sources disagree, check the edition and explain your choice in the submission
 
 To publish a book you submitted as an administrator or owner, open the pending revision in **My submissions**. Verify the edition details and its official Star Trek licensing, choose **Approve as administrator**, and confirm both checks. You can leave the approval note blank. The edition is available immediately to add to Collection or Wishlist. The same action works for corrections. Revision history identifies administrator approvals, and the administration audit records who approved each revision, when, and any note they added.
 
-In **Administration → Book definitions**, open an approved edition and choose **Propose correction**. Administrators can also withdraw or restore an edition with a recorded reason. A withdrawn definition becomes unavailable for new additions. Existing owners retain their personal records.
+**Book catalog** opens on approved editions for everyone. In Table view, expand a linked title to see the formats and ISBNs of its matching editions. A search or filter that matches one edition shows that edition directly.
+
+Administrators and owners can use **Catalog status** to find pending submissions, unpublished editions, and withdrawn editions. Open an edition for its submissions and audit history. Choose **Propose correction** to submit a revision. Withdrawing or restoring an edition requires a reason. Existing owners keep their copies when an edition is withdrawn.
+
+**Administration** opens on **Members**, followed by **Reports**.
 
 **Administration → Reports** shows reports awaiting review, oldest first. The tab shows the open count. Inspect the reported edition or submission, then choose **Resolve report** to record the outcome and remove it from the queue.
 
@@ -85,7 +89,7 @@ In **Administration → Book definitions**, open an approved edition and choose 
 
 ### Catalog workbooks
 
-Administrators and owners can download the approved, available editions from **Administration → Book definitions** on the website or iPhone. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
+Administrators and owners can download the approved, available editions from **Book catalog → Catalog workbook** on the website or iPhone. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
 
 For new editions, enter a title, format, publisher and either an ISBN or a publisher/issue identifier. Add authors, series, story arc, and other details as available. To correct existing editions, edit the exported rows and keep their Edition ID, Work ID and Version. Blank cells preserve the current values. If a row has gone stale, export it again before submitting the correction.
 

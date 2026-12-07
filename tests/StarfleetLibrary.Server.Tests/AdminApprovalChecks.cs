@@ -28,6 +28,28 @@ internal static class AdminApprovalChecks
         var id = submission.GetProperty("id").GetGuid();
         var editionId = submission.GetProperty("editionId").GetGuid();
         var publicUrl = $"/api/catalog/{editionId}";
+        const string query = "?q=Zenith%20approval%20fixture";
+        const string adminList = "/api/admin/definitions" + query + "&includeMetadata=true";
+        const string publicList = "/api/catalog" + query + "&includeMetadata=true";
+        async Task<JsonElement> AdminRow(HttpClient client) =>
+            (await Json(client.GetAsync(adminList))).GetProperty("items").EnumerateArray().Single();
+        await Expect(guest.GetAsync(adminList), HttpStatusCode.Unauthorized);
+        await Expect(reader.GetAsync(adminList), HttpStatusCode.Forbidden);
+        var unpublished = await AdminRow(admin);
+        Check(unpublished.GetProperty("id").GetGuid() == editionId && unpublished.GetProperty("workId").GetGuid() != Guid.Empty &&
+            unpublished.GetProperty("version").GetInt32() == 0 && !unpublished.GetProperty("withdrawn").GetBoolean() &&
+            unpublished.GetProperty("pendingProposalId").GetGuid() == id && unpublished.GetProperty("pendingProposal").GetProperty("id").GetGuid() == id &&
+            unpublished.GetProperty("metadata").GetProperty("publisherIdentifier").GetString() == edition.PublisherIdentifier &&
+            unpublished.GetProperty("featuredCoverAssetId").ValueKind == JsonValueKind.Null && unpublished.GetProperty("linkedEditionCount").GetInt32() == 0,
+            "The admin catalog did not return the pending edition and its proposed metadata.");
+        var compact = (await Json(admin.GetAsync("/api/admin/definitions" + query))).GetProperty("items")[0];
+        Check(!compact.TryGetProperty("metadata", out _) && !compact.TryGetProperty("featuredCoverAssetId", out _),
+            "The summary list began returning full edition data without an opt-in.");
+        var emptyPage = await Json(admin.GetAsync(adminList + "&skip=1"));
+        Check(emptyPage.GetProperty("total").GetInt32() == 1 && emptyPage.GetProperty("items").GetArrayLength() == 0,
+            "The enriched catalog ignored the page offset.");
+        Check((await Json(reader.GetAsync(publicList))).GetProperty("total").GetInt32() == 0,
+            "An unpublished edition appeared in the member catalog.");
         Task<HttpResponseMessage> Approve(HttpClient actor, Guid proposal, string explanation = reason, bool license = true, bool metadata = true) =>
             actor.PostAsJsonAsync($"/api/admin/proposals/{proposal}/approve", new { reason = explanation, confirmsLicense = license, confirmsMetadata = metadata });
         await Expect(Approve(guest, id), HttpStatusCode.Unauthorized);
@@ -62,12 +84,23 @@ internal static class AdminApprovalChecks
         var correction = request with { EditionId = editionId, BaseVersion = 1, Metadata = edition with { Title = edition.Title + " revised" } };
         var winning = (await Json(reader.PostAsJsonAsync("/api/proposals", correction))).GetProperty("id").GetGuid();
         var stale = (await Json(owner.PostAsJsonAsync("/api/proposals", correction))).GetProperty("id").GetGuid();
+        var current = await AdminRow(owner);
+        var memberRow = (await Json(reader.GetAsync(publicList))).GetProperty("editions")[0];
+        Check(current.GetProperty("metadata").GetProperty("title").GetString() == edition.Title &&
+            current.GetProperty("pendingProposalId").ValueKind == JsonValueKind.String && current.GetProperty("linkedEditionCount").GetInt32() == 1 &&
+            memberRow.GetProperty("metadata").GetProperty("title").GetString() == edition.Title && !memberRow.TryGetProperty("pendingProposalId", out _),
+            "The catalog replaced published metadata with a pending correction or exposed its moderation data to a member.");
         var reviewUrl = $"/api/proposals/{stale}/review";
         await Expect(reader.PostAsJsonAsync(reviewUrl, new { approve = false, confirmsLicense = false, confirmsMetadata = false }), HttpStatusCode.BadRequest);
         await Expect(reader.PostAsJsonAsync(reviewUrl, new { approve = true, confirmsLicense = true, confirmsMetadata = true }), HttpStatusCode.OK);
         Task<HttpResponseMessage> Availability(bool withdrawn) =>
             owner.PostAsJsonAsync($"/api/admin/definitions/{editionId}/availability", new { withdrawn, reason = "Fixture availability change" });
         await Expect(Availability(true), HttpStatusCode.NoContent);
+        var withdrawn = await AdminRow(owner);
+        Check(withdrawn.GetProperty("withdrawn").GetBoolean() && withdrawn.GetProperty("metadata").GetProperty("title").GetString() == edition.Title &&
+            withdrawn.GetProperty("pendingProposalId").ValueKind == JsonValueKind.Null && withdrawn.GetProperty("linkedEditionCount").GetInt32() == 0 &&
+            (await Json(guest.GetAsync(publicList))).GetProperty("total").GetInt32() == 0,
+            "The admin catalog failed to preserve withdrawn metadata or the public catalog exposed the withdrawn edition.");
         await Expect(Approve(owner, winning), HttpStatusCode.Conflict);
         await Expect(Availability(false), HttpStatusCode.NoContent);
         await Expect(owner.PostAsJsonAsync($"/api/admin/proposals/{winning}/approve", new { confirmsLicense = true, confirmsMetadata = true }), HttpStatusCode.NoContent);
@@ -80,6 +113,14 @@ internal static class AdminApprovalChecks
         var updated = shelf.GetProperty("editions").EnumerateArray().Single(e => e.GetProperty("id").GetGuid() == editionId);
         Check(updated.GetProperty("metadata").GetProperty("title").GetString() == correction.Metadata.Title && updated.GetProperty("version").GetInt32() == 2,
             "An approved correction did not reach an existing copy or a stale proposal published over it.");
+
+        var orphan = new Definition { Title = "Unpublished catalog fallback", WorkId = unpublished.GetProperty("workId").GetGuid(), Isbn13 = "9780000000002" };
+        db.Add(orphan);
+        await db.SaveChangesAsync();
+        var orphanPage = await Json(admin.GetAsync("/api/admin/definitions?q=Unpublished%20catalog%20fallback&includeMetadata=true"));
+        var fallback = orphanPage.GetProperty("items")[0].GetProperty("metadata");
+        Check(fallback.GetProperty("title").GetString() == orphan.Title && fallback.GetProperty("isbn").GetString() == orphan.Isbn13 &&
+            !fallback.TryGetProperty("format", out _), "Missing metadata should preserve known identifiers without inventing an edition format.");
 
         async Task CheckDecision(Guid proposal, Guid actor, Guid author, string expectedReason)
         {

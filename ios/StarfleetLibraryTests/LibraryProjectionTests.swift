@@ -54,6 +54,64 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertEqual(group.formatBadges, ["Paperback ×2", "E-book"])
     }
 
+    @MainActor func testCatalogStatusAndDetailsUseApprovedMetadataUntilARevisionIsApproved() {
+        let definition: JSON = .object(["id": .string("book"), "workId": .string("work"), "version": .number(1), "withdrawn": .bool(false),
+                                        "approvedMetadata": .object(["title": .string("Published title")])])
+        let pending: JSON = .object(["id": .string("change"), "state": .number(0), "baseVersion": .number(1),
+                                     "metadata": .object(["title": .string("Revised title")])])
+        let response: JSON = .object(["definition": definition, "linkedEditionCount": .number(2), "proposals": .array([pending])])
+        let edition = CatalogBookScreen.managedEdition(response)
+        XCTAssertEqual(edition["metadata"]["title"].text, "Published title")
+        XCTAssertEqual(edition.linkedEditionLabel, "2 linked editions")
+        XCTAssertEqual(CatalogStatus.allCases.filter { $0.includes(edition) }, [.all, .approved, .awaitingReview])
+
+        var withdrawn = edition.fields
+        withdrawn["withdrawn"] = .bool(true)
+        XCTAssertEqual(CatalogStatus.allCases.filter { $0.includes(.object(withdrawn)) }, [.all, .withdrawn])
+    }
+
+    func testGroupedCatalogCoverOpensTheEditionAwaitingReview() throws {
+        let paperback = ShelfRow(edition: .object(["id": .string("paper"), "workId": .string("work"), "version": .number(1),
+                                                   "metadata": .object(["coverAssetId": .string("cover")])]))
+        let ebook = ShelfRow(edition: .object(["id": .string("ebook"), "workId": .string("work"), "version": .number(1),
+                                               "pendingProposalId": .string("revision")]))
+        let group = try XCTUnwrap(ShelfGroup.group([paperback, ebook], separateUnavailable: true).first)
+        XCTAssertEqual(group.representative.id, "paper")
+        XCTAssertEqual(group.managementRepresentative.id, "ebook")
+        XCTAssertEqual(group.coverAssetID, "cover")
+    }
+
+    func testCatalogTableGroupsOnlyMatchingPublishedEditionsOfAnExplicitWork() {
+        func book(_ id: String, work: String, format: Int, version: Int = 1, withdrawn: Bool = false) -> ShelfRow {
+            ShelfRow(edition: .object(["id": .string(id), "workId": .string(work), "version": .number(Double(version)),
+                                       "withdrawn": .bool(withdrawn),
+                                       "metadata": .object(["title": .string("Same title"), "format": .number(Double(format))])]))
+        }
+        let editions = [book("paper", work: "one", format: 0), book("ebook", work: "one", format: 2),
+                        book("draft", work: "one", format: 0, version: 0), book("withdrawn", work: "one", format: 0, withdrawn: true),
+                        book("unrelated", work: "two", format: 0)]
+        let groups = ShelfGroup.group(editions, separateUnavailable: true)
+        XCTAssertEqual(groups.map { $0.rows.map(\.id) }, [["paper", "ebook"], ["draft"], ["withdrawn"], ["unrelated"]])
+        var filter = ShelfFilter()
+        filter.format = 2
+        let filtered = ShelfGroup.group(filter.apply(editions, query: "Same title"), separateUnavailable: true)
+        XCTAssertEqual(filtered.map { $0.rows.map(\.id) }, [["ebook"]])
+    }
+
+    @MainActor func testUnpublishedEditionsAreSearchableAndIndividuallyReachableInCovers() {
+        let definition: JSON = .object(["id": .string("draft"), "workId": .string("work"), "version": .number(0)])
+        let proposal: JSON = .object(["id": .string("new"), "state": .number(0), "baseVersion": .number(0),
+                                      "metadata": .object(["title": .string("Q-Space"), "authors": .string("Greg Cox")])])
+        let edition = CatalogBookScreen.managedEdition(.object(["definition": definition, "proposals": .array([proposal])]))
+        XCTAssertEqual(CatalogStatus.allCases.filter { $0.includes(edition) }, [.all, .awaitingReview, .unpublished])
+        let draft = ShelfRow(edition: edition)
+        XCTAssertEqual(ShelfFilter().apply([draft], query: "Q Space").count, 1)
+        XCTAssertEqual(ShelfFilter().apply([draft], query: "Greg Cox").count, 1)
+        XCTAssertEqual(draft.formatLabel, "Unknown")
+        let existing = ShelfRow(edition: .object(["id": .string("published"), "workId": .string("work"), "version": .number(1)]))
+        XCTAssertEqual(ShelfGroup.group([draft, existing], separateUnavailable: true).count, 2)
+    }
+
     func testDoubleHelixCombinesMissingPartNumberAndWishlist() throws {
         let arc = try XCTUnwrap(ShelfReference.shared.arcs.first { $0.id == "double-helix" })
         let shelf = arc.parts.map { p in row(p.title, wish: p.number == 6, isbn: p.isbns[0]) }

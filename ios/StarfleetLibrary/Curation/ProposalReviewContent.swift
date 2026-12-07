@@ -40,13 +40,15 @@ struct EditionLinkLabels {
         }
     }
 
+    static let groupingDescription = "Cover view groups linked editions under one cover. In the catalog table, expand their shared row to see each edition’s format and ISBN."
+
     func explanation(state: Int) -> String {
         let action = switch state {
         case 0: "Approval will link"
         case 1: "Approval linked"
         default: "This proposal requested a link between"
         }
-        return "\(action) \(editions) as one \(publication) in Cover view. Each edition keeps its ISBN, and members keep their individual copies."
+        return "\(action) \(editions) as one \(publication). \(Self.groupingDescription) Members keep their individual copies."
     }
 
     var existingLinksNote: String {

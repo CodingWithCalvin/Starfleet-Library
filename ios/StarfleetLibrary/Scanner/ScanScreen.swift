@@ -74,7 +74,7 @@ struct ScanScreen: View {
         let edition = item["edition"]
         let metadata = edition["metadata"]
         return NavigationLink {
-            EditionScreen(edition: edition)
+            CatalogBookScreen(id: edition["id"].text, edition: edition)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Text(metadata["title"].text).font(.headline)

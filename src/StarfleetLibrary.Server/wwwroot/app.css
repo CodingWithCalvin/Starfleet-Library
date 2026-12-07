@@ -299,3 +299,15 @@ td .linked-edition-count { display: flex; width: max-content; }
 .linked-edition-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .linked-edition-list button { display: grid; justify-content: stretch; gap: 2px; text-align: left; width: 100%; overflow-wrap: anywhere; }
 .linked-edition-current { color: var(--accent); font-weight: 650; }
+
+#catalog-admin-tools .form-section { margin: 12px 0; }
+#catalog-admin-tools summary { width: fit-content; cursor: pointer; font-weight: 650; }
+.edition-management { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 8px; }
+.catalog-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.catalog-row-actions button { min-height: 32px; padding: 4px 9px; font-size: 13px; }
+.catalog-cover-status { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.catalog-work-toggle { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; text-align: left; justify-content: start; padding: 5px 0; color: var(--accent); border: none; background: transparent; }
+.catalog-work-count { color: var(--muted); font-size: 12px; font-weight: 500; }
+.catalog-edition-row[data-work-edition] td:first-child { padding-inline-start: 32px; border-inline-start: 3px solid var(--line); }
+.catalog-work-chevron { display: inline-block; font-size: 1.2em; line-height: 1; }
+.catalog-work-toggle[aria-expanded=true] .catalog-work-chevron { transform: rotate(90deg); }

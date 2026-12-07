@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 test('an administrator can download the template and re-import an unchanged catalog export', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
-  await page.goto('/?view=admin');
+  await page.goto('/?view=catalog');
   await page.getByText('Catalog workbook', {exact:true}).click();
   const download = async name => {
     const pending = page.waitForEvent('download');
@@ -27,16 +27,31 @@ test('only administrators can see the catalog workbook and its row-level import 
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   const signIn = cookie => context.addCookies([{name:'Starfleet.Session', value:cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   const panel = page.getByText('Catalog workbook', {exact:true});
-  await page.goto('/?view=catalog');
-  await expect(page.getByRole('heading', {name:'Book catalog'})).toBeVisible();
-  await expect(panel).toHaveCount(0);
-  await signIn(fixture.scannerCookie);
-  await page.goto('/?view=admin');
-  await expect(page.getByText('Administrator access is required.')).toBeVisible();
-  await expect(panel).toHaveCount(0);
+  const managementRequests = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/admin/')) managementRequests.push(request.url());
+  });
+  for (const cookie of [null, fixture.scannerCookie]) {
+    if (cookie) await signIn(cookie);
+    await page.goto('/?view=admin');
+    await expect(page).toHaveURL(/\?view=catalog$/);
+    await expect(page.getByRole('heading', {name:'Book catalog', exact:true})).toBeVisible();
+    await page.getByRole('searchbox').fill('Genesis');
+    await page.getByRole('combobox', {name:'Format', exact:true}).selectOption({label:'Paperback'});
+    const edition = page.locator(`#content [data-edition="${fixture.editionId}"]`);
+    await expect(edition).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByRole('combobox', {name:'Catalog status'})).toHaveCount(0);
+    await edition.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', {name:'Definition details'})).toBeVisible();
+    await expect(dialog.getByRole('button', {name:'Withdraw definition'})).toHaveCount(0);
+    await expect(dialog.getByRole('heading', {name:'Audit history'})).toHaveCount(0);
+  }
+  expect(managementRequests).toEqual([]);
 
   await signIn(fixture.cookie);
-  await page.goto('/?view=admin');
+  await page.goto('/?view=catalog');
   await panel.click();
   await expect(page.getByRole('link', {name:'Export catalog (.xlsx)'})).toHaveAttribute('href', '/api/admin/catalog-workbook/export');
   await expect(page.getByRole('link', {name:'download the blank template (.xlsx)'})).toHaveAttribute('href', '/api/admin/catalog-workbook/template');

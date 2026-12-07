@@ -17,7 +17,27 @@ test('public catalog exposes approved definitions and preserves filters after de
   await page.getByRole('button',{name:'Close and return to the list'}).click();
   await expect(page.getByRole('searchbox')).toHaveValue('Genesis');
   await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('table');
-  await expect(page.locator('tbody tr')).toHaveCount(2);
+  const table=page.getByRole('table');
+  const toggle=table.locator('[data-toggle-work]');
+  const editions=table.locator('tbody [data-edition]:visible');
+  await expect(table.locator('tbody tr:visible')).toHaveCount(1);
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await expect(editions).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await expect(editions).toHaveCount(2);
+  await expect(table.getByRole('cell',{name:'Paperback',exact:true})).toBeVisible();
+  await expect(table.getByRole('cell',{name:'E-book',exact:true})).toBeVisible();
+  await editions.first().click();
+  await expect(page.getByRole('dialog').getByRole('heading',{name:'Definition details'})).toBeVisible();
+  await page.getByRole('button',{name:'Close and return to the list'}).click();
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await toggle.click();
+  await expect(editions).toHaveCount(0);
+  await page.getByRole('combobox',{name:'Format',exact:true}).selectOption({label:'Paperback'});
+  await expect(toggle).toHaveCount(0);
+  await expect(editions).toHaveCount(1);
+  await expect(table.getByRole('cell',{name:'Paperback',exact:true})).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -127,10 +147,15 @@ test('alternate title separators find the same book on both shelves, in the cata
   for (const view of ['collection', 'wishlist', 'catalog', 'guide']) {
     await page.goto('/?view=' + view);
     const search = page.getByRole('searchbox');
-    const books = view === 'guide' ? page.locator('.guide-item h3') : page.locator('tbody [data-edition]');
+    const books = view === 'guide' ? page.locator('.guide-item h3') : page.locator('tbody [data-edition]:visible');
     if (view !== 'guide') await page.getByRole('combobox', {name:'Layout', exact:true}).selectOption('table');
     for (const query of ['genesis wave book one', 'Genesis Wave — Book One']) {
       await search.fill(query);
+      if (view === 'catalog') {
+        const group = page.locator('[data-toggle-work]');
+        await expect(group).toBeVisible();
+        if (await group.getAttribute('aria-expanded') === 'false') await group.click();
+      }
       await expect(books).toHaveCount(view === 'catalog' ? 2 : 1);
       await expect(books.first()).toContainText('The Genesis Wave');
     }
@@ -142,15 +167,34 @@ test('alternate title separators find the same book on both shelves, in the cata
 test('owner reviews underlying catalog data and adds approved copies without exposing administration publicly',async({page,context})=>{
   const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
   await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
-  await page.goto('/?view=admin');
-  await expect(page.getByRole('heading',{name:'Administration',exact:true})).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Book definitions',exact:true})).toBeVisible();
-  await expect(page.locator(`[data-admin-definition="${fixture.editionId}"]`)).toBeVisible();
-  await page.locator('#admin-definitions button').first().click();
-  await expect(page.getByRole('heading',{name:'Audit history'})).toBeVisible();
+  await page.goto('/?view=admin&definition=' + fixture.editionId);
+  await expect(page).toHaveURL(url=>url.searchParams.get('view')==='catalog'&&url.searchParams.get('definition')===fixture.editionId);
+  await expect(page.getByRole('dialog').getByRole('heading',{name:'Audit history'})).toBeVisible();
   await page.getByRole('button',{name:'Close and return to the list'}).click();
-  await page.getByRole('button',{name:'Book catalog',exact:true}).click();
-  await page.locator('tbody [data-edition]').first().click();
+  await expect(page.getByRole('heading',{name:'Book catalog',exact:true})).toBeVisible();
+  const status=page.getByRole('combobox',{name:'Catalog status'});
+  await expect(status.locator('option:checked')).toHaveText('All statuses');
+  await page.goto('/?view=catalog');
+  await expect(status.locator('option:checked')).toHaveText('Approved');
+  const content=page.locator('#content');
+  const layout=page.getByRole('combobox',{name:'Layout'});
+  const dialog=page.getByRole('dialog');
+  const search=page.getByRole('searchbox');
+  const selector=`[data-edition="${fixture.editionId}"]`;
+  const edition=content.locator(selector);
+  const approved=await page.request.get('/api/catalog/'+fixture.editionId);
+  expect(approved.ok()).toBe(true);
+  const {metadata}=await approved.json();
+  await search.fill(metadata.isbn);
+  for(const view of ['cards','covers','table']){
+    await layout.selectOption(view);
+    await edition.click();
+    await expect(dialog.getByRole('heading',{name:'Catalog management'})).toBeVisible();
+    await expect(dialog.getByRole('heading',{name:'Audit history'})).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'Withdraw definition'})).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'Add owned copy'})).toBeVisible();
+    if(view!=='table')await dialog.getByRole('button',{name:'Close and return to the list'}).click();
+  }
   await page.getByRole('button',{name:'Add owned copy',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Your copies',exact:true})).toBeVisible();
   await page.locator('[data-edit-copy]').click();
@@ -167,28 +211,63 @@ test('owner reviews underlying catalog data and adds approved copies without exp
   await expect(page.getByRole('alert')).toContainText('Verify the official Star Trek');
 });
 
-test('administrators can propose a correction from a filtered definition list or its details',async({page,context})=>{
+test('moderators see unpublished and withdrawn editions separately from the approved work',async({page,context,baseURL})=>{
+  const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
+  await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
+  const items=[
+    {id:'first',version:1,format:0},
+    {id:'second',version:2,format:2},
+    {id:'draft',version:0,format:1,pendingProposalId:'pending'},
+    {id:'retired',version:1,format:0,withdrawn:true}
+  ].map(({format,...edition})=>({...edition,workId:'test-work',linkedEditionCount:2,
+    metadata:{title:'An edition of the same story',authors:'A. Writer',kind:0,series:1,format}}));
+  await page.route('**/api/admin/definitions?*',route=>route.fulfill({json:{total:items.length,items}}));
+  await page.goto('/?view=catalog');
+  const status=page.getByRole('combobox',{name:'Catalog status'});
+  const table=page.getByRole('table');
+  const toggle=table.locator('[data-toggle-work]');
+  const draft=table.locator('[data-edition="draft"]');
+  const withdrawn=table.locator('[data-edition="retired"]');
+  await expect(table.locator('tbody tr:visible')).toHaveCount(1);
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await status.selectOption({label:'All statuses'});
+  await expect(table.locator('tbody tr:visible')).toHaveCount(3);
+  await expect(draft).toBeVisible();
+  await expect(withdrawn).toBeVisible();
+  await toggle.click();
+  await expect(table.locator('tr[data-work-edition="test-work"]:visible')).toHaveCount(2);
+  await status.selectOption({label:'Unpublished'});
+  await expect(draft).toBeVisible();
+  await expect(withdrawn).toHaveCount(0);
+  await expect(toggle).toHaveCount(0);
+  await status.selectOption({label:'Withdrawn'});
+  await expect(withdrawn).toBeVisible();
+  await expect(draft).toHaveCount(0);
+  await expect(toggle).toHaveCount(0);
+});
+
+test('administrators can propose a correction from a filtered catalog or its edition details',async({page,context})=>{
   const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
   await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
-  await page.goto('/?view=admin');
-  const list=page.locator('#admin-definitions');
-  const pending=list.getByRole('row').filter({has:page.getByRole('cell',{name:'Pending',exact:true})}).first();
-  await expect(pending).toBeVisible();
-  await expect(pending.getByRole('button',{name:'Propose correction'})).toHaveCount(0);
-  const selector=`[data-admin-definition="${fixture.editionId}"]`;
+  await page.goto('/?view=catalog');
+  const list=page.locator('#content');
+  const selector=`[data-edition="${fixture.editionId}"]`;
   const details=list.locator(selector);
   const row=list.getByRole('row').filter({has:page.locator(selector)});
-  const title=await details.innerText();
-  const isbn=await row.getByRole('cell').nth(1).innerText();
-  const search=page.getByRole('searchbox',{name:'Search all definitions'});
+  const approved=await page.request.get('/api/catalog/'+fixture.editionId);
+  expect(approved.ok()).toBe(true);
+  const {metadata:{title,isbn}}=await approved.json();
+  const search=page.getByRole('searchbox');
   await search.fill('Genesis Wave — Book Twenty');
-  await page.locator('#admin-search').getByRole('button',{name:'Search'}).click();
   await expect(details).toHaveCount(0);
   await search.fill('Genesis Wave — Book One');
-  await page.locator('#admin-search').getByRole('button',{name:'Search'}).click();
-  await expect(details).toBeVisible();
+  const group=list.locator('[data-toggle-work]');
+  await expect(group).toHaveAttribute('aria-expanded','false');
+  await group.click();
+  await expect(row.getByRole('button',{name:'Propose correction'})).toBeVisible();
+  await expect(row.locator('[data-proposal]')).toBeVisible();
   await search.fill(isbn);
-  await page.locator('#admin-search').getByRole('button',{name:'Search'}).click();
+  await expect(group).toHaveCount(0);
   await expect(list.getByRole('row')).toHaveCount(2);
   await row.getByRole('button',{name:'Propose correction'}).click();
   const dialog=page.getByRole('dialog');

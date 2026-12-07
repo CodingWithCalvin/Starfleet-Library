@@ -5,7 +5,7 @@ export function adminSections(view, reportCount) {
     ? `<span aria-current="page">${label}</span>`
     : `<button type="button" data-go="${name}">${label}</button>`;
   return `<div class="admin-sections" role="navigation" aria-label="Administration sections">
-    ${section('admin', 'Book definitions')}${section('reports', `Reports (${reportCount})`)}${section('members', 'Members')}
+    ${section('members', 'Members')}${section('reports', `Reports (${reportCount})`)}
   </div>`;
 }
 

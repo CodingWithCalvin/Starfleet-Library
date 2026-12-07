@@ -12,6 +12,28 @@ enum LibraryKind: String {
     }
 }
 
+enum CatalogStatus: String, CaseIterable {
+    case all = "All statuses", approved = "Approved", awaitingReview = "Awaiting review",
+         unpublished = "Unpublished", withdrawn = "Withdrawn"
+
+    func includes(_ edition: JSON) -> Bool {
+        if self == .all { return true }
+        if edition["withdrawn"].flag { return self == .withdrawn }
+        switch self {
+        case .approved: return edition["version"].int > 0
+        case .awaitingReview: return !edition["pendingProposalId"].isNull
+        case .unpublished: return edition["version"].int == 0
+        default: return false
+        }
+    }
+
+    static func label(for edition: JSON) -> String {
+        if edition["withdrawn"].flag { return withdrawn.rawValue }
+        let status = edition["version"].int > 0 ? approved : unpublished
+        return edition["pendingProposalId"].isNull ? status.rawValue : status.rawValue + " · " + awaitingReview.rawValue
+    }
+}
+
 enum CopyCondition: Int, CaseIterable {
     case poor = 0, fair, good, veryGood, nearMint, mint
 
@@ -50,7 +72,7 @@ struct ShelfRow: Identifiable {
     var work: String { edition["workId"].text.isEmpty ? edition["id"].text : edition["workId"].text }
     var title: String { metadata["title"].text }
     var authors: String { metadata["authors"].text }
-    var format: Int { metadata["format"].int }
+    var format: Int { metadata["format"].isNull ? -1 : metadata["format"].int }
     var formatLabel: String { ShelfText.label(CurationLabels.formats, format) }
     var condition: CopyCondition? { CopyCondition.saved(on: copy, format: metadata["format"]) }
     var seriesLabel: String {
@@ -63,7 +85,7 @@ struct ShelfRow: Identifiable {
         self.edition = edition
         self.copy = copy
         let m = edition["metadata"]
-        let mainSeries = ShelfText.series(m)
+        let mainSeries = m["series"].isNull ? -1 : ShelfText.series(m)
         series = mainSeries
         let membership = reference.memberships(m, series: mainSeries)
         self.membership = membership
@@ -135,6 +157,9 @@ struct ShelfGroup: Identifiable {
     let id: String
     let rows: [ShelfRow]
     var representative: ShelfRow { rows.first { !$0.metadata["coverAssetId"].text.isEmpty } ?? rows[0] }
+    var managementRepresentative: ShelfRow {
+        rows.first { CatalogStatus.awaitingReview.includes($0.edition) } ?? representative
+    }
     var coverAssetID: String {
         rows.first { !$0.edition["featuredCoverAssetId"].text.isEmpty }?.edition["featuredCoverAssetId"].text
             ?? representative.metadata["coverAssetId"].text
@@ -146,11 +171,12 @@ struct ShelfGroup: Identifiable {
             return ShelfText.label(CurationLabels.formats, n) + (count > 1 ? " ×\(count)" : "")
         }
     }
-    static func group(_ rows: [ShelfRow]) -> [Self] {
+    static func group(_ rows: [ShelfRow], separateUnavailable: Bool = false) -> [Self] {
         var order = [String](), works = [String: [ShelfRow]]()
         for row in rows {
-            if works[row.work] == nil { order.append(row.work) }
-            works[row.work, default: []].append(row)
+            let key = separateUnavailable && !CatalogStatus.approved.includes(row.edition) ? "edition/" + row.id : row.work
+            if works[key] == nil { order.append(key) }
+            works[key, default: []].append(row)
         }
         return order.compactMap { key in works[key].map { Self(id: key, rows: $0) } }
     }

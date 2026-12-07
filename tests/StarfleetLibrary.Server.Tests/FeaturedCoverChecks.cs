@@ -59,6 +59,10 @@ internal static class FeaturedCoverChecks
         var approved = await Public(paperback);
         Check(Featured(approved) == hardcover.CoverAssetId && approved.GetProperty("metadata").GetProperty("coverAssetId").GetString() == paperback.CoverAssetId,
             "The work preference replaced or failed to accompany the paperback cover.");
+        var adminList = (await Json(admin.GetAsync("/api/admin/definitions?q=Featured%20cover%20fixture&includeMetadata=true"))).GetProperty("items");
+        var adminPaperback = adminList.EnumerateArray().Single(e => e.GetProperty("id").GetGuid() == paperback.Id);
+        Check(Featured(adminPaperback) == hardcover.CoverAssetId && adminPaperback.GetProperty("metadata").GetProperty("coverAssetId").GetString() == paperback.CoverAssetId,
+            "The admin catalog failed to distinguish the featured group cover from the edition cover.");
         var own = (await Json(reader.GetAsync("/api/collection"))).GetProperty("editions").EnumerateArray().Single(e => e.GetProperty("id").GetGuid() == paperback.Id);
         Check(Featured(own) == hardcover.CoverAssetId, "The member cannot see the featured cover of a format they don't own.");
         var publicToken = (await Json(reader.PutAsJsonAsync("/api/sharing/public", new { enabled = true }))).GetProperty("publicToken").GetString();

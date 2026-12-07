@@ -1,5 +1,5 @@
 import {seriesNames, seriesCodes, mainSeries} from './series.js';
-import {inArc, arcLabel} from './story-arcs.js';
+import {inArc, arcLabel, arcIsbnKey} from './story-arcs.js';
 export {seriesNames, seriesCodes, mainSeries};
 export const formats = ['Paperback', 'Hardcover', 'E-book', 'Audiobook'];
 export const readingStates = ['Unread', 'Reading', 'Finished'];
@@ -40,13 +40,15 @@ export function bookSearch(query) {
 export {groupCovers, sameCoverGroup, sameCoverTitle} from './cover-groups.js';
 export function filterBooks(entries, filters, arcs = []) {
   const matches = bookSearch(filters.search);
+  const isbn = arcIsbnKey(filters.search);
   const results = entries.filter(({book}) => book && book.ownership === filters.ownership &&
     (filters.series === '' || mainSeries(book) === Number(filters.series)) &&
     (!filters.arc || inArc(arcs, book, filters.arc)) &&
     (filters.format === '' || book.format === Number(filters.format)) &&
     (filters.kind === '' || (book.kind ?? 0) === Number(filters.kind)) &&
     (filters.reading === '' || book.readingStatus === Number(filters.reading)) &&
-    (matches(book.title) || matches(book.authors) || matches(book.isbn) || matches(book.bookNumber) ||
+    (matches(book.title) || matches(book.authors) || matches(book.isbn) || matches(book.isbn13) || matches(book.publisherIdentifier) ||
+      (isbn && isbn === (book.isbn13 || arcIsbnKey(book.isbn))) || matches(book.bookNumber) ||
       matches(seriesNames[mainSeries(book)]) || matches(catalogLabel(book)) || matches(arcLabel(arcs, book))));
   return results.sort((a, b) => {
     let order = 0;

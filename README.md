@@ -22,7 +22,7 @@ On the website, choose **Import collection** and download the Excel template. En
 
 ## Community catalog
 
-Administrators and owners can export the approved catalog to Excel or import contributed book details under **Administration → Book definitions**. Imported editions and corrections enter the review queue. [Working with catalog workbooks](docs/COMMUNITY-LIBRARY.md#catalog-workbooks)
+Administrators and owners can export the approved catalog to Excel or import contributed book details under **Book catalog → Catalog workbook**. Imported editions and corrections enter the review queue. [Working with catalog workbooks](docs/COMMUNITY-LIBRARY.md#catalog-workbooks)
 
 Edition definitions cover officially licensed Star Trek publications, including novels, comics, guides and reference books. Any member can propose a definition or correction. A publisher or license-holder link is optional. Three independent member approvals publish a revision. An administrator or owner can also verify and publish it directly, including their own submission. Approved metadata and artwork are shared across collections. Wishlists, ratings, reading progress and notes stay private. [Accounts and catalog review](docs/COMMUNITY-LIBRARY.md)
 

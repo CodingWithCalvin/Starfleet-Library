@@ -2,27 +2,32 @@ import SwiftUI
 
 struct AdminScreen: View {
     @EnvironmentObject private var session: LibrarySession
+    private enum Tab: String, CaseIterable {
+        case members = "Members", reports = "Reports"
+    }
+    @State private var tab = Tab.members
+
     var body: some View {
         Group {
             if session.isAdmin {
                 CurationContent(path: "/api/admin/overview") { summary in
-                    List {
-                        Section("Moderation") {
-                            NavigationLink { AdminReportsScreen() } label: {
-                                LabeledContent("Reports", value: String(summary["reports"].int))
-                            }
-                            NavigationLink { ReviewScreen(mine: false) } label: {
-                                LabeledContent("Pending submissions", value: String(summary["pending"].int))
-                            }
+                    VStack(spacing: 0) {
+                        Picker("Administration", selection: $tab) {
+                            ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.pickerStyle(.segmented).padding(.horizontal).padding(.vertical, 8)
+                        switch tab {
+                        case .members: AdminMembersDirectory()
+                        case .reports: AdminReportsScreen()
                         }
-                        Section("Administration") {
-                            NavigationLink { AdminDirectory(members: false) } label: {
-                                LabeledContent("Book definitions", value: "\(summary["approved"].int) approved")
-                            }
-                            NavigationLink("Members") { AdminDirectory(members: true) }
-                        }
-                        if summary["bootstrap"]["closedAt"].isNull {
-                            Section { NavigationLink("Initial catalog import") { BootstrapScreen() } }
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Menu {
+                                NavigationLink("Pending submissions") { ReviewScreen(mine: false) }
+                                if summary["bootstrap"]["closedAt"].isNull {
+                                    NavigationLink("Initial catalog import") { BootstrapScreen() }
+                                }
+                            } label: { Label("Administration options", systemImage: "ellipsis.circle") }
                         }
                     }
                 }
@@ -33,40 +38,22 @@ struct AdminScreen: View {
     }
 }
 
-private struct AdminDirectory: View {
-    let members: Bool
+private struct AdminMembersDirectory: View {
     @EnvironmentObject private var session: LibrarySession
     @State private var search = ""
     @State private var query = ""
     @State private var offset = 0
-    private var limit: Int { members ? 50 : 100 }
-    private var endpoint: String { members ? "/api/admin/members" : "/api/admin/definitions" }
+    private let limit = 50
 
     var body: some View {
-        CurationContent(path: endpoint, query: ["q": query, "skip": String(offset)]) { page in
+        CurationContent(path: "/api/admin/members", query: ["q": query, "skip": String(offset)]) { page in
             List {
-                if !members && session.isAdmin {
-                    NavigationLink { CatalogWorkbookScreen() } label: {
-                        Label("Catalog workbook", systemImage: "tablecells")
-                    }
-                }
-                if page["items"].items.isEmpty { Text(members ? "No matching members." : "No matching book definitions.") }
+                if page["items"].items.isEmpty { Text("No matching members.") }
                 ForEach(page["items"].items, id: \.recordID) { item in
-                    if members {
-                        NavigationLink { AdminMember(member: item) } label: {
-                            VStack(alignment: .leading) {
-                                CurationPerson(name: item["displayName"].text, avatar: item["avatarUrl"].text)
-                                Text(memberAccess(item)).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    } else {
-                        NavigationLink { AdminDefinition(id: item["id"].text) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item["title"].text).font(.headline)
-                                Text([item["isbn13"].text, definitionStatus(item)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption)
-                                if let label = item.linkedEditionLabel { LinkedEditionBadge(text: label) }
-                                if !item["pendingProposalId"].isNull { Text("Revision awaiting review").font(.caption).foregroundStyle(.tint) }
-                            }
+                    NavigationLink { AdminMember(member: item) } label: {
+                        VStack(alignment: .leading) {
+                            CurationPerson(name: item["displayName"].text, avatar: item["avatarUrl"].text)
+                            Text(memberAccess(item)).font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -74,23 +61,17 @@ private struct AdminDirectory: View {
                     HStack {
                         Button("Previous") { offset = max(0, offset - limit) }.disabled(offset == 0)
                         Spacer()
-                        Text("\(page["total"].int) \(members ? "members" : "definitions")").font(.caption)
+                        Text("\(page["total"].int) members").font(.caption)
                         Spacer()
                         Button("Next") { offset += limit }.disabled(offset + limit >= page["total"].int)
                     }.buttonStyle(.borderless)
                 }
             }
         }
-        .searchable(text: $search, prompt: members ? (session.isOwner ? "Name or email" : "Member name") : "Title or ISBN")
+        .searchable(text: $search, prompt: session.isOwner ? "Name or email" : "Member name")
         .onSubmit(of: .search) { query = search; offset = 0 }
         .onChange(of: search) { _, new in if new.isEmpty { query = ""; offset = 0 } }
-        .navigationTitle(members ? "Members" : "Book definitions")
     }
-}
-
-private func definitionStatus(_ definition: JSON) -> String {
-    if definition["withdrawn"].flag { return "Withdrawn" }
-    return definition["version"].int == 0 ? "Awaiting approval" : "Approved revision \(definition["version"].int)"
 }
 
 private func memberAccess(_ member: JSON) -> String {
@@ -98,67 +79,46 @@ private func memberAccess(_ member: JSON) -> String {
     return member["suspended"].flag ? role + " · Suspended" : role
 }
 
-private struct AdminDefinition: View {
-    let id: String
+struct CatalogManagementSections: View {
+    let response: JSON
+    let edition: JSON
+
     var body: some View {
-        CurationContent(path: "/api/admin/definitions/" + id) { response in
-            let definition = response["definition"]
-            let metadata = CurationLabels.unpack(definition["approvedMetadata"])
-            let published = definition["version"].int > 0
-            let withdrawn = definition["withdrawn"].flag
-            List {
-                Section(definition["title"].text) {
-                    Text(definitionStatus(definition))
-                    if let label = response.linkedEditionLabel {
-                        NavigationLink {
-                            LinkedEditionsScreen(editionID: id) { linked in AdminDefinition(id: linked["id"].text) }
-                        } label: { LinkedEditionBadge(text: label) }
-                    }
-                    if published { MetadataRows(metadata: metadata) }
+        Section("Catalog management") {
+            LabeledContent("Status", value: CatalogStatus.label(for: edition))
+            if edition["version"].int > 0 {
+                let withdrawn = edition["withdrawn"].flag
+                NavigationLink(withdrawn ? "Restore approved definition" : "Withdraw definition") {
+                    ReasonScreen(title: withdrawn ? "Restore definition" : "Withdraw definition",
+                                 detail: withdrawn ? "Restore this definition to the catalog." : "Withdrawing a definition prevents new additions. Existing owners keep their copies.",
+                                 path: "/api/admin/definitions/\(edition["id"].text)/availability", fields: ["withdrawn": .bool(!withdrawn)], destructive: !withdrawn)
                 }
-                if published {
-                    Section {
-                        if !withdrawn {
-                            let edition: JSON = .object(["id": .string(id), "workId": definition["workId"], "version": definition["version"], "metadata": metadata])
-                            NavigationLink("Propose correction") {
-                                DefinitionEditor(edition: edition)
-                            }
-                            NavigationLink("Link editions") { EditionLinkScreen(edition: edition) }
-                            NavigationLink("Choose featured cover") { FeaturedCoverScreen(edition: edition) }
-                        }
-                        NavigationLink(withdrawn ? "Restore approved definition" : "Withdraw definition") {
-                            ReasonScreen(title: withdrawn ? "Restore definition" : "Withdraw definition",
-                                         detail: withdrawn ? "Restore this definition to the catalog." : "Withdrawing a definition prevents new additions. Existing owners keep their copies.",
-                                         path: "/api/admin/definitions/\(id)/availability", fields: ["withdrawn": .bool(!withdrawn)], destructive: !withdrawn)
-                        }
-                    }
-                }
-                Section("Submissions") {
-                    ForEach(response["proposals"].items, id: \.recordID) { row in
-                        NavigationLink {
-                            ProposalScreen(id: row["id"].text)
-                        } label: {
-                            VStack(alignment: .leading) {
-                                Text(CurationLabels.choice(CurationLabels.states, row["state"]))
-                                if !row["targetEditionId"].isNull { Label(EditionLinkLabels.heading(for: row["state"].int), systemImage: "link").font(.caption) }
-                                if !row["coverEditionId"].isNull { Label("Featured cover", systemImage: "photo").font(.caption) }
-                                Text("Based on revision \(row["baseVersion"].int) · \(CurationLabels.date(row["submittedAt"]))").font(.caption)
-                            }
-                        }
-                    }
-                }
-                Section("Audit history") {
-                    if response["audit"].items.isEmpty { Text("No recorded decisions.") }
-                    ForEach(response["audit"].items, id: \.recordID) { entry in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(entry["action"].text).font(.headline)
-                            Text(entry["reason"].text)
-                            Text(CurationLabels.date(entry["createdAt"])).font(.caption)
-                        }
+            }
+        }
+        Section("Submissions") {
+            ForEach(response["proposals"].items, id: \.recordID) { row in
+                NavigationLink {
+                    ProposalScreen(id: row["id"].text)
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(CurationLabels.choice(CurationLabels.states, row["state"]))
+                        if !row["targetEditionId"].isNull { Label(EditionLinkLabels.heading(for: row["state"].int), systemImage: "link").font(.caption) }
+                        if !row["coverEditionId"].isNull { Label("Featured cover", systemImage: "photo").font(.caption) }
+                        Text("Based on revision \(row["baseVersion"].int) · \(CurationLabels.date(row["submittedAt"]))").font(.caption)
                     }
                 }
             }
-        }.navigationTitle("Book definition").navigationBarTitleDisplayMode(.inline)
+        }
+        Section("Audit history") {
+            if response["audit"].items.isEmpty { Text("No recorded decisions.") }
+            ForEach(response["audit"].items, id: \.recordID) { entry in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry["action"].text).font(.headline)
+                    Text(entry["reason"].text)
+                    Text(CurationLabels.date(entry["createdAt"])).font(.caption)
+                }
+            }
+        }
     }
 }
 
@@ -175,7 +135,7 @@ private struct AdminReportsScreen: View {
                         if item["isProposal"].flag {
                             NavigationLink("Inspect submission") { ProposalScreen(id: item["subjectId"].text) }
                         } else {
-                            NavigationLink("Inspect book definition") { AdminDefinition(id: item["subjectId"].text) }
+                            NavigationLink("Open catalog book") { CatalogBookScreen(id: item["subjectId"].text) }
                         }
                         NavigationLink("Resolve report") {
                             ReasonScreen(title: "Resolve report", detail: "Record the outcome of your investigation.", path: "/api/admin/reports/\(item["id"].text)/resolve")
@@ -190,7 +150,7 @@ private struct AdminReportsScreen: View {
                     }.buttonStyle(.borderless)
                 }
             }
-        }.navigationTitle("Reports")
+        }
     }
 }
 

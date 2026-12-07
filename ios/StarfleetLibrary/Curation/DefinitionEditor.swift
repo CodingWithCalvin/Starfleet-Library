@@ -107,11 +107,11 @@ struct DefinitionEditor: View {
             NavigationStack {
                 Group {
                     if knownEditions.count == 1, let edition = knownEditions.first {
-                        EditionScreen(edition: edition)
+                        CatalogBookScreen(id: edition["id"].text, edition: edition)
                     } else {
                         List(knownEditions, id: \.recordID) { edition in
                             NavigationLink {
-                                EditionScreen(edition: edition)
+                                CatalogBookScreen(id: edition["id"].text, edition: edition)
                             } label: {
                                 VStack(alignment: .leading) {
                                     Text(edition["metadata"]["title"].text)

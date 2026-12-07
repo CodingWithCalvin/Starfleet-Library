@@ -2,20 +2,19 @@ import {compareLabels, formats, seriesNames} from './shared/catalog.js';
 import {escape} from './member-avatar.js';
 import {coverChoices} from './featured-covers.js';
 
-export function linkedEditionButton(id, count, admin = false) {
+export function linkedEditionButton(id, count) {
   if (!Number.isInteger(count) || count < 2) return '';
   const label = count + ' linked editions';
-  return `<button type="button" class="linked-edition-count" data-linked-editions="${escape(id)}"${admin ? ' data-admin-group' : ''} aria-label="${label}" title="${label}" aria-haspopup="dialog">
+  return `<button type="button" class="linked-edition-count" data-linked-editions="${escape(id)}" aria-label="${label}" title="${label}" aria-haspopup="dialog">
     <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a4 4 0 0 0 6 1l4-4a4 4 0 0 0-6-6l-2 2m2 5a4 4 0 0 0-6-1l-4 4a4 4 0 0 0 6 6l2-2"/></svg>
     <span>${count}<span class="linked-edition-words"> linked editions</span></span></button>`;
 }
 
-export function linkedEditionList(editions, admin, selectedId) {
-  const attribute = admin ? 'data-admin-definition' : 'data-edition';
+export function linkedEditionList(editions, selectedId) {
   return `<ul class="linked-edition-list">${editions.map(({id, metadata:m}) => {
     const identifier = m.isbn ? 'ISBN ' + m.isbn : m.publisherIdentifier && 'Publisher ID ' + m.publisherIdentifier;
     const details = [formats[m.format], identifier, m.publisher, m.publicationYear].filter(Boolean).join(' · ');
-    return `<li><button type="button" ${attribute}="${escape(id)}"><strong>${escape(m.title)}</strong><small>${escape(details)}</small>${id === selectedId ? '<small class="linked-edition-current">This edition</small>' : ''}</button></li>`;
+    return `<li><button type="button" data-edition="${escape(id)}"><strong>${escape(m.title)}</strong><small>${escape(details)}</small>${id === selectedId ? '<small class="linked-edition-current">This edition</small>' : ''}</button></li>`;
   }).join('')}</ul>`;
 }
 
@@ -33,7 +32,7 @@ export function editionLinkDescription(source, target, state = 0) {
   const outcome = state === 1 ? 'Approval linked ' + editions
     : state === 0 ? 'Approval will link ' + editions : 'This proposal requested a link between ' + editions;
   const publication = source.kind === 1 ? 'comic' : 'book';
-  return outcome + ' as one ' + publication + ' in Cover view. Each edition keeps its ISBN, and members keep their individual copies.';
+  return outcome + ' as one ' + publication + ' in Cover view and one expandable row in the catalog table. Each edition keeps its ISBN, and members keep their individual copies.';
 }
 
 export function editionComparison(source, target, hasExistingLinks = false) {
@@ -62,7 +61,7 @@ export function editionComparison(source, target, hasExistingLinks = false) {
 }
 
 export function linkEditions(source, {modal, api, busy, submitted}) {
-  modal('Link editions', `<p>Find another edition of <strong>${escape(source.metadata.title)}</strong> to link with this one. Once approved, the editions appear together in Cover view.</p>
+  modal('Link editions', `<p>Find another edition of <strong>${escape(source.metadata.title)}</strong> to link with this one. Once approved, the editions share one expandable row in the catalog table and appear together in Cover view.</p>
     <form id="link-search" class="lookup-row"><label>Search the catalog by title or ISBN<input name="query" type="search" maxlength="200" value="${escape(source.metadata.title)}" required></label><button type="submit">Find editions</button></form>
     <p id="link-results" role="status"></p>
     <form id="link-proposal" hidden><label>Edition to link with<select name="targetEditionId" required></select></label><div id="link-comparison" class="form-section"></div>
