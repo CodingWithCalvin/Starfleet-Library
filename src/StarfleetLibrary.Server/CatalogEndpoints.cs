@@ -166,7 +166,7 @@ public static class CatalogEndpoints
     internal static EditionMetadata ApprovedMetadata(string json)
     {
         var metadata = JsonSerializer.Deserialize<EditionMetadata>(json, CatalogService.Json)!;
-        return metadata with { Publisher = PublisherNames.Standardize(metadata.Publisher ?? "") };
+        return metadata with { Publisher = PublisherNames.Standardize(metadata.Publisher) };
     }
     public sealed record Submission(EditionMetadata Metadata, Guid? EditionId, long BaseVersion, Guid? WorkId, Guid? Supersedes);
     public sealed record ReviewRequest(bool Approve, bool ConfirmsLicense, bool ConfirmsMetadata, string? Comment, bool ConfirmsWorkLink = false, bool ConfirmsWorkCover = false);
