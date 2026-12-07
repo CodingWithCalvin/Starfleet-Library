@@ -315,6 +315,58 @@ test('ISBN lookup leaves a publisher title editable alongside the catalog naming
   await expect(dialog.getByLabel('ISBN', {exact:true})).toHaveValue(isbn);
 });
 
+test('ISBN cover search shows progress, retries beside the artwork, and previews the found image', async ({page, context, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await page.goto('/?view=catalog');
+  await page.getByRole('combobox', {name:'Layout', exact:true}).selectOption('covers');
+  const coverUrl = await page.locator('.cover-tile img').first().getAttribute('src');
+  const assetId = coverUrl.split('/').pop();
+  await page.getByRole('button', {name:'Submit a book', exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  const isbn = dialog.getByLabel('ISBN', {exact:true});
+  const artwork = dialog.getByRole('group', {name:'Cover artwork'});
+  const lookup = artwork.getByRole('button', {name:'Find cover by ISBN'});
+  let captureRequest;
+  await page.route('**/api/covers/isbn/*', route => captureRequest(route));
+  const search = async () => {
+    const request = new Promise(resolve => { captureRequest = resolve; });
+    await lookup.click();
+    await expect(artwork.getByRole('status')).toHaveText('Finding cover…');
+    return await request;
+  };
+  await isbn.fill('9780671002381');
+  const first = await search();
+  expect(first.request().method()).toBe('POST');
+  expect(first.request().url()).toContain('/api/covers/isbn/9780671002381');
+  await first.fulfill({status:503, json:{error:'Cover providers are temporarily unavailable.'}});
+  await expect(lookup).toHaveAccessibleDescription(/temporarily unavailable/);
+  await expect(artwork.getByRole('status')).toBeHidden();
+
+  const retry = await search();
+  await retry.fulfill({json:{id:assetId}});
+  const preview = artwork.getByRole('img');
+  await expect(preview).toHaveAttribute('src', coverUrl);
+  await expect.poll(() => preview.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(artwork.getByRole('alert')).toHaveCount(0);
+
+  const stale = await search();
+  await isbn.fill('9798217305872');
+  await stale.fulfill({status:404, json:{error:'No cover for the previous ISBN.'}});
+  await expect(lookup).toBeEnabled();
+  await expect(artwork.getByRole('status')).toBeHidden();
+  await expect(artwork.getByRole('alert')).toHaveCount(0);
+  await expect(preview).toHaveAttribute('src', coverUrl);
+
+  const closed = await search();
+  await dialog.getByRole('button', {name:'Close and return to the list'}).click();
+  await page.getByRole('button', {name:'Submit a book', exact:true}).click();
+  await closed.fulfill({json:{id:assetId}});
+  await expect(isbn).toHaveValue('');
+  await expect(artwork.getByRole('img')).toHaveCount(0);
+  await expect(artwork.getByRole('status')).toBeHidden();
+});
+
 test('publisher fallback fills a new edition and preserves manual edits across ISBN lookups', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);

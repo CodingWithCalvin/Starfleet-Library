@@ -654,7 +654,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       ${catalogTitleStandard}
     </div>
     <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId">${choiceOptions([['none','No story arc'], ...state.arcs.map(a => [a.id, a.name])], 'Infer from references')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label><label>Publisher<input name="publisher" required maxlength="300"></label><label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
-    <fieldset class="form-section"><legend>COVER ARTWORK</legend><div id="cover-preview"></div><div class="actions"><label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp"></label><button type="button" id="isbn-cover">Find cover by ISBN</button><button type="button" id="remove-cover">Remove cover</button></div><small>JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small></fieldset>
+    <fieldset class="form-section"><legend>COVER ARTWORK</legend><div id="cover-preview"></div><div class="actions"><label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp"></label><button type="button" id="isbn-cover">Find cover by ISBN</button><button type="button" id="remove-cover">Remove cover</button></div><p id="cover-status" class="muted" role="status" hidden></p><small>JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small></fieldset>
     <fieldset class="form-section"><legend>PUBLICATION SOURCE</legend><div class="form-grid">
       <label class="full">Publisher or license-holder page (optional)<input name="officialSourceUrl" type="url" placeholder="https://…" maxlength="2000"></label>
       <details class="full" ${m.eligibilityNotes?.trim()?'open':''}><summary id="source-note-label">Source note (optional)</summary>
@@ -697,6 +697,10 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   const coverPreview = form.querySelector('#cover-preview');
   const coverFile = form.elements.coverAssetId;
   const coverLookup = form.querySelector('#isbn-cover');
+  const coverStatus = form.querySelector('#cover-status');
+  const isbn = form.elements.isbn;
+  const dialog = form.closest('dialog');
+  let coverRequest;
   coverPreview.innerHTML = m.coverAssetId ? cover(m,'upload-preview') : '';
   connectBookLookup(form, scannedCode);
   function setCover(id) {
@@ -705,23 +709,46 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     clearFormError(coverFile);
     clearFormError(coverLookup);
   }
-  coverFile.onchange = () => busy(coverLookup, async () => {
+  function loadCover(control, path, file, status, stillSelected) {
+    coverRequest?.abort();
+    const request = new AbortController();
+    coverRequest = request;
+    const {signal} = request;
+    const cancel = () => request.abort();
+    dialog.addEventListener('close', cancel, {once:true, signal});
+    if (control === coverLookup) isbn.addEventListener('input', cancel, {once:true, signal});
+    const current = () => !signal.aborted && form.isConnected && dialog.open && stillSelected();
+    coverStatus.hidden = false;
+    coverStatus.textContent = status;
+    return busy(control, async () => {
+      try {
+        const asset = await api(path, 'POST', file, signal);
+        if (current()) setCover(asset.id);
+      } catch (error) {
+        if (current()) throw error;
+      } finally {
+        request.abort();
+        if (coverRequest === request) {
+          coverRequest = null;
+          coverStatus.hidden = true;
+        }
+      }
+    });
+  }
+  coverFile.onchange = () => {
     const file = coverFile.files[0];
-    if (!file) return;
-    const asset = await api('/api/covers', 'POST', file);
-    if (form.isConnected && file === coverFile.files[0]) setCover(asset.id);
-  }, coverFile);
-  coverLookup.onclick = () => busy(coverLookup, async () => {
-    const isbn = form.elements.isbn;
+    if (file) loadCover(coverFile, '/api/covers', file, 'Uploading cover…', () => file === coverFile.files[0]);
+  };
+  isbn.addEventListener('input', () => clearFormError(coverLookup));
+  coverLookup.onclick = () => {
     const value = isbn.value.trim();
     if (!value) {
       showFormError(isbn, 'Enter an ISBN to find a cover.', {invalid:true});
       return;
     }
-    const asset = await api('/api/covers/isbn/' + encodeURIComponent(value), 'POST');
-    if (form.isConnected && isbn.value.trim() === value) setCover(asset.id);
-  });
-  $('#remove-cover').onclick = () => setCover(null);
+    loadCover(coverLookup, '/api/covers/isbn/' + encodeURIComponent(value), undefined, 'Finding cover…', () => isbn.value.trim() === value);
+  };
+  $('#remove-cover').onclick = () => { coverRequest?.abort(); setCover(null); };
   form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{
     for(const key of ['title','authors','isbn','publisherIdentifier','publisher','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
     for(const key of ['format','publicationType','series','pageCount'])m[key]=Number(form.elements[key].value);

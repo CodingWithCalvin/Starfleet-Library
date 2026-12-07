@@ -24,6 +24,7 @@ var localLibrary = "Data Source=" + Path.Combine(root, "library.db");
 var archivedMembers = await MemberChecks.PrepareArchivedImports(localLibrary);
 var browserTests = args.Contains("--browser");
 var mailbox = new TestMailbox();
+var coverLookup = new IsbnCoverFixture();
 await using var factory = new WebApplicationFactory<CatalogService>().WithWebHostBuilder(builder =>
 {
     builder.UseContentRoot(serverRoot);
@@ -32,6 +33,7 @@ await using var factory = new WebApplicationFactory<CatalogService>().WithWebHos
         services.AddSingleton<IAccountEmailSender>(mailbox);
         services.AddHttpClient("gravatar").ConfigurePrimaryHttpMessageHandler(() => new GravatarFixture());
         services.AddHttpClient("titleLookup").ConfigurePrimaryHttpMessageHandler(() => new TitleLookupFixture());
+        services.AddHttpClient("coverLookup").ConfigurePrimaryHttpMessageHandler(() => coverLookup);
         foreach (var name in new[] { "openLibraryIsbn", "publisherIsbn", "googleBooksIsbn" })
             services.AddHttpClient(name).ConfigurePrimaryHttpMessageHandler(() => new ScannerIsbnHandler());
         services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(root, "keys")));
@@ -252,6 +254,8 @@ try
     Pass("barcode lookups distinguish exact copies, linked formats and comic issues while isolating member shelves");
     await TitleLookupChecks.Run(anonymous, clients[7]);
     Pass("title lookup finds and ranks external editions, handles missing sources, and requires a signed-in member");
+    await IsbnCoverChecks.Run(anonymous, clients[7], coverLookup);
+    Pass("ISBN cover lookup follows artwork redirects, falls back by edition and distinguishes outages from missing covers");
     using var secondSession = await SignIn(members[0]);
     await Status(await clients[0].PostAsync("/api/account/revoke-all", null), HttpStatusCode.NoContent);
     await Status(await clients[0].GetAsync("/api/collection"), HttpStatusCode.Unauthorized);

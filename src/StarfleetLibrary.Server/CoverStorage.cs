@@ -15,6 +15,7 @@ internal sealed class FirstPartyImage;
 public sealed class CoverStorage
 {
     public const int MaximumBytes = 5 * 1024 * 1024;
+    internal const int MaximumEdge = 1600;
     private const string ImageEndpoint = "ReadCoverImage";
     private readonly BlobContainerClient? container;
     private readonly string? localDirectory;
@@ -37,7 +38,12 @@ public sealed class CoverStorage
 
     public async Task<CoverAsset> SaveAsync(Stream input, Guid member, LibraryDatabase db, CancellationToken ct)
     {
-        var image = await UploadedImage.ReadAsync(input, 1600, square: false, ct);
+        var image = await UploadedImage.ReadAsync(input, MaximumEdge, square: false, ct);
+        return await SaveAsync(image, member, db, ct);
+    }
+
+    private async Task<CoverAsset> SaveAsync(UploadedImage image, Guid member, LibraryDatabase db, CancellationToken ct)
+    {
         var (content, width, height) = image;
         var hash = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
         var asset = await db.CoverAssets.FindAsync([hash], ct);
@@ -126,10 +132,8 @@ public sealed class CoverStorage
         {
             var canonical = IsbnUtility.Canonical(isbn) ?? throw new CatalogException("Enter a valid ISBN first.", field: "isbn");
             using var client = clients.CreateClient("coverLookup");
-            using var response = await client.GetAsync($"https://covers.openlibrary.org/b/isbn/{canonical}-L.jpg?default=false", HttpCompletionOption.ResponseHeadersRead, context.RequestAborted);
-            if (!response.IsSuccessStatusCode) throw new CatalogException("No cover was found for this ISBN. Upload an image instead.", 404);
-            await using var stream = await response.Content.ReadAsStreamAsync(context.RequestAborted);
-            return Results.Ok(await storage.SaveAsync(stream, AccountAuthentication.UserId(context.User), db, context.RequestAborted));
+            var image = await IsbnCoverLookup.FindAsync(client, canonical, context.RequestAborted);
+            return Results.Ok(await storage.SaveAsync(image, AccountAuthentication.UserId(context.User), db, context.RequestAborted));
         }).RequireAuthorization().RequireRateLimiting("write");
         app.MapMethods("/api/covers/{id}", [HttpMethods.Get, HttpMethods.Head], async (string id, HttpContext context, LibraryDatabase db, CoverStorage storage) =>
         {
