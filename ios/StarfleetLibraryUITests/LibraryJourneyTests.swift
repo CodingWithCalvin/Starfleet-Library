@@ -63,9 +63,10 @@ final class LibraryJourneyTests: XCTestCase {
         for _ in 0..<6 where !addOwned.isHittable { app.swipeUp() }
         addOwned.tap()
         XCTAssertTrue(app.staticTexts["Added an owned copy."].waitForExistence(timeout: 12))
-        let ungraded = app.buttons.matching(identifier: "Unread").firstMatch
+        let ungraded = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "copy-", "Unread")).firstMatch
         for _ in 0..<4 where !ungraded.isHittable { app.swipeUp() }
         XCTAssertTrue(ungraded.isHittable)
+        let copyRowID = ungraded.identifier
         ungraded.tap()
         let condition = app.buttons["copy-condition"]
         XCTAssertTrue(condition.waitForExistence(timeout: 10))
@@ -74,8 +75,19 @@ final class LibraryJourneyTests: XCTestCase {
         let save = app.buttons["Save changes"]
         for _ in 0..<4 where !save.isHittable { app.swipeUp() }
         save.tap()
-        let graded = app.buttons.matching(identifier: "Unread · Near Mint").firstMatch
-        XCTAssertTrue(graded.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 12), "Saving should return to the same edition.")
+        let graded = app.buttons[copyRowID]
+        for _ in 0..<6 where !graded.isHittable { app.swipeUp() }
+        XCTAssertTrue(graded.isHittable, "The edited copy should still be in this edition.")
+        XCTAssertEqual(graded.label, "Unread · Near Mint")
+        app.navigationBars["Book details"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Scan a book"].waitForExistence(timeout: 10))
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        result.tap()
+        XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 10))
+        for _ in 0..<6 where !graded.isHittable { app.swipeUp() }
+        XCTAssertTrue(graded.isHittable, "Reopening the edition should load the same copy from the library.")
+        XCTAssertEqual(graded.label, "Unread · Near Mint")
         let add = app.buttons["Add to wishlist"]
         for _ in 0..<4 where !add.isHittable { app.swipeDown() }
         for _ in 0..<6 where !add.isHittable { app.swipeUp() }
