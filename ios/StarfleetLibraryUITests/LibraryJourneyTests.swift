@@ -159,12 +159,13 @@ final class LibraryJourneyTests: XCTestCase {
         findCovers.tap()
         let missingCoverInput = app.descendants(matching: .any).matching(identifier: "definition-cover-error-title").firstMatch
         XCTAssertTrue(missingCoverInput.waitForExistence(timeout: 10))
-        let title = app.descendants(matching: .any).matching(identifier: "definition-title").firstMatch
+        let title = app.textFields["definition-title"]
         XCTAssertTrue(title.isHittable)
         title.tap()
         title.typeText("A Time to Heal")
+        XCTAssertEqual(title.value as? String, "A Time to Heal", "Typing after cover validation must edit the book title.")
         let missingCleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: missingCoverInput)
-        XCTAssertEqual(XCTWaiter.wait(for: [missingCleared], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [missingCleared], timeout: 5), .completed, "Entering a title must clear the inline Find Covers prompt.")
         for _ in 0..<12 where !findCovers.isHittable { app.swipeUp() }
         XCTAssertTrue(findCovers.isHittable)
         findCovers.tap()

@@ -89,7 +89,7 @@ final class EditionLinkTests: XCTestCase {
 
     private func edition(id: String, work: String, version: Int, isbn: String, kind: Int = 0, cover: String = "") -> JSON {
         .object(["id": .string(id), "workId": .string(work), "version": .number(Double(version)),
-                 "metadata": .object(["title": .string("A Fury Scorned"), "kind": .number(Double(kind)),
+                 "metadata": .object(["title": .string("A Fury Scorned"), "kind": .number(Double(kind)), "format": .number(0),
                                       "isbn": .string(isbn), "coverAssetId": .string(cover)])])
     }
 

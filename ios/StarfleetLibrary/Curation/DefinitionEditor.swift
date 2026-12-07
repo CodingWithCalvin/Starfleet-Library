@@ -28,7 +28,7 @@ struct DefinitionEditor: View {
     @State private var status = ""
     @State private var titleStatus = ""
     @State private var workStatus = ""
-    @State private var coverError: (field: String, message: String)?
+    @State private var coverError: (field: String, message: String, context: CoverSearchContext)?
     @State private var coverCaption = ""
     @State private var coverActivity = ""
     @State private var coverSearch: Task<Void, Never>?
@@ -85,9 +85,9 @@ struct DefinitionEditor: View {
             PublisherSelectionSheet(value: binding("publisher"), directory: draft.publishers,
                                     loadError: publisherLoadError, retry: loadPublishers)
         }
-        .onChange(of: coverSearchContext) { previous, current in
+        .onChange(of: coverSearchContext) { _, _ in
             endCoverLookup()
-            if let issue = coverError, current.changedInput(for: issue.field, since: previous) { coverError = nil }
+            clearChangedCoverError()
         }
         .onDisappear {
             if coverSearch != nil { endCoverLookup() }
@@ -368,7 +368,14 @@ struct DefinitionEditor: View {
             if key == "isbn" { resetLookup() }
             if errorField == key { errorText = "" }
             draft.edit(key, value)
+            clearChangedCoverError()
         })
+    }
+
+    private func clearChangedCoverError() {
+        if let issue = coverError, coverSearchContext.changedInput(for: issue.field, since: issue.context) {
+            coverError = nil
+        }
     }
 
     @ViewBuilder private func errorLine(_ key: String) -> some View {
@@ -376,7 +383,7 @@ struct DefinitionEditor: View {
             CurationNotice(message: errorText)
                 .accessibilityIdentifier("definition-error-" + key)
         }
-        if let issue = coverError, issue.field == key {
+        if let issue = coverError, issue.field == key, !coverSearchContext.changedInput(for: key, since: issue.context) {
             CurationNotice(message: issue.message)
                 .accessibilityIdentifier("definition-cover-error-" + key)
         }
@@ -384,7 +391,10 @@ struct DefinitionEditor: View {
 
     private func setError(_ key: String, _ error: String, forCoverSearch: Bool = false) {
         if forCoverSearch {
-            coverError = (field: key, message: error)
+            coverError = (field: key, message: error, context: coverSearchContext)
+            if ["title", "isbn", "authors"].contains(key) && !draft.readOnly(key) {
+                focusedField = key
+            }
         } else {
             errorField = key
             errorText = error
