@@ -75,7 +75,8 @@ public static class StoryArcs
     private static readonly string[] words = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
     private static readonly string[] roman = ["", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix"];
     private static readonly Lazy<Dictionary<string, (string Arc, int Part)>> isbnIndex = new(() => Reference
-        .SelectMany(arc => arc.Parts.SelectMany(part => part.Isbns.Select(isbn => (Isbn: IsbnUtility.Canonical(isbn)!, Arc: arc.Id, Part: part.Number))))
+        .SelectMany(arc => arc.Parts.SelectMany(part => part.Isbns.Select(isbn => (Isbn: IsbnUtility.Canonical(isbn)!, Arc: arc.Id, Part: part.Number)))
+            .Concat(arc.OmnibusIsbns.Select(isbn => (Isbn: IsbnUtility.Canonical(isbn)!, Arc: arc.Id, Part: 0))))
         .ToDictionary(entry => entry.Isbn, entry => (entry.Arc, entry.Part)));
     private static readonly Lazy<Dictionary<(string Arc, int Part), HashSet<string>>> titleIndex = new(() => Reference
         .SelectMany(arc => arc.Parts.Select(part => (arc, part))).ToDictionary(pair => (pair.arc.Id, pair.part.Number), pair => CandidateTitles(pair.arc, pair.part).Select(Key).ToHashSet(StringComparer.Ordinal)));
@@ -99,11 +100,17 @@ public static class StoryArcs
         normalized = Regex.Replace(normalized, @"^star trek\s+", "");
         return Regex.Replace(normalized, @"^the\s+", "");
     }
-    private static bool SameIsbn(IEnumerable<string> values, string? isbn) => isbn is not null && values.Any(value => IsbnUtility.Canonical(value) == isbn);
-    public static bool IsOmnibus(StoryArc arc, Book book) => book.Kind == BookKind.Book &&
-        (book.StoryArcId.Length > 0 && (book.StoryArcId != arc.Id || book.StoryArcPart is not null)
-            ? book.StoryArcId == arc.Id && book.StoryArcPart == 0
-            : SameIsbn(arc.OmnibusIsbns, IsbnUtility.Canonical(book.Isbn)) || arc.Series.Contains(BookClassification.MainSeries(book)) && arc.OmnibusTitles.Any(title => Key(title) == Key(book.Title)));
+    private static bool OmnibusTitleMatches(StoryArc arc, Book book) =>
+        arc.Series.Contains(BookClassification.MainSeries(book)) && arc.OmnibusTitles.Any(title => Key(title) == Key(book.Title));
+    public static bool IsOmnibus(StoryArc arc, Book book)
+    {
+        if (book.Kind != BookKind.Book) return false;
+        if (book.StoryArcId.Length > 0 && (book.StoryArcId != arc.Id || book.StoryArcPart is not null))
+            return book.StoryArcId == arc.Id && book.StoryArcPart == 0;
+        if (IsbnUtility.Canonical(book.Isbn) is { } isbn && isbnIndex.Value.TryGetValue(isbn, out var known))
+            return known.Arc == arc.Id && known.Part == 0;
+        return OmnibusTitleMatches(arc, book);
+    }
     public static bool Matches(StoryArc arc, StoryArcPart part, Book book)
     {
         if (book.Kind != BookKind.Book) return false;
@@ -114,14 +121,10 @@ public static class StoryArcs
         }
         var isbn = IsbnUtility.Canonical(book.Isbn);
         // A known ISBN takes precedence over conflicting title text or an incorrect saved franchise.
-        if (isbn is not null)
-        {
-            if (isbnIndex.Value.TryGetValue(isbn, out var identified)) return identified.Arc == arc.Id && identified.Part == part.Number;
-            var omnibus = Reference.FirstOrDefault(set => SameIsbn(set.OmnibusIsbns, isbn));
-            if (omnibus is not null) return omnibus.Id == arc.Id;
-        }
+        if (isbn is not null && isbnIndex.Value.TryGetValue(isbn, out var known))
+            return known.Arc == arc.Id && (known.Part == 0 || known.Part == part.Number);
+        if (OmnibusTitleMatches(arc, book)) return true;
         if (book.StoryArcId.Length == 0 && !IncludesSeries(arc, part, BookClassification.MainSeries(book)) && BookClassification.MainSeries(book) != TrekSeries.Other) return false;
-        if (IsOmnibus(arc, book)) return true;
         // Other/Crossover may infer a known exact title, but ambiguous bare titles stay unassigned.
         var title = Key(book.Title);
         return titleIndex.Value[(arc.Id, part.Number)].Contains(title) && (BookClassification.MainSeries(book) != TrekSeries.Other ||

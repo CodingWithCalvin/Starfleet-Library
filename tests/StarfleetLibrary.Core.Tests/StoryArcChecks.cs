@@ -4,8 +4,8 @@ internal static class StoryArcChecks
 {
     public static void Coverage()
     {
-        Check.Equal(12, StoryArcs.Reference.Count);
-        Check.Equal(56, StoryArcs.Reference.Sum(arc => arc.Parts.Length));
+        Check.Equal(15, StoryArcs.Reference.Count);
+        Check.Equal(73, StoryArcs.Reference.Sum(arc => arc.Parts.Length));
         foreach (var arc in StoryArcs.Reference)
         {
             Check.Equal(Enumerable.Range(1, arc.Parts.Length).ToArray(), arc.Parts.Select(part => part.Number).ToArray(), true);
@@ -68,5 +68,24 @@ internal static class StoryArcChecks
         Check.Equal("Tunnel Through the Stars", BuyingGuide.Build(books, TrekSeries.NextGeneration, null, 1, 63, true, true, arc.Id).Items.Single().Title);
         Check.Equal(0, BuyingGuide.Build(books, null, BookFormat.Ebook, 1, 63, false, true, arc.Id).Items.Length);
         Check.False(StoryArcs.Matches(arc, arc.Parts[0], new Book { Title = "Tales of the Dominion War", Series = TrekSeries.NextGeneration }));
+    }
+    public static void DayOfHonor()
+    {
+        var arc = StoryArcs.Reference.Single(a => a.Id == "day-of-honor");
+        Book[] books =
+        [
+            new() { Title = "Day of Honor: Ancient Blood", Isbn = "9780671002381", Series = TrekSeries.NextGeneration },
+            new() { Title = "Day of Honor: Armageddon Sky", Isbn = "9780671006754", Series = TrekSeries.Other },
+            new() { Title = "Her Klingon Soul: Day of Honor", Series = TrekSeries.Voyager },
+            new() { Title = "Treaty’s Law: Day of Honor", Series = TrekSeries.Other }
+        ];
+        var missing = StoryArcs.Analyze(books, arc, null).Slots.Where(s => s.Missing).Select(s => s.Part.Label).ToArray();
+        Check.Equal(new[] { "Television novelization", "Young-reader companion" }, missing, true);
+        var voyager = StoryArcs.Analyze(books, arc, null, series: TrekSeries.Voyager);
+        Check.Equal(new[] { 3, 5 }, voyager.Slots.Select(s => s.Part.Number).ToArray(), true);
+        Check.False(StoryArcs.InArc(books[2] with { StoryArcId = "none", Isbn = "9780671002404" }, arc.Id));
+        var omnibus = new Book { Title = "Day of Honor", Isbn = "9780743455909", Format = BookFormat.Ebook };
+        Check.Equal(6, StoryArcs.Analyze([omnibus], arc, BookFormat.Ebook).OwnedCount);
+        Check.Equal(0, StoryArcs.Analyze([omnibus], arc, null, true).OwnedCount);
     }
 }

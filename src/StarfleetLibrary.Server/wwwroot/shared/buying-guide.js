@@ -47,7 +47,7 @@ function shelfIndex(entries, arcs, numbers) {
         numbers.lookup({title:part.title, series:(part.series ?? arc.series)[0]});
       const key = number ? numberKey(number.series, number.number) : `arc:${arc.id}:${part.number}`;
       for (const {book} of [...owned, ...wishlist]) {
-        const omnibus = isArcOmnibus(arc, book);
+        const omnibus = isArcOmnibus(arc, book, arcs);
         if (!omnibus && !membership.has(book)) membership.set(book, {key, number});
         if (book.ownership === 0) recordOwned(key, book.format, omnibus);
       }
@@ -122,11 +122,12 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     }
     for (const {arc, slots, unmatched} of reports) {
       if ((series != null && !arc.series.includes(series)) || (arcId && arc.id !== arcId)) continue;
-      const eligible = slots.filter(({part}) => includesSeries(arc, part, series) && (!part.formats || part.formats.some(scope.matches)));
-      const started = eligible.some(slot => slot.owned.some(({book}) => scope.matches(book.format))) ||
-        unmatched.some(({book}) => inSeries(book) && scope.matches(book.format));
+      const available = slots.filter(({part}) => !part.formats || part.formats.some(scope.matches));
+      const started = available.some(slot => slot.owned.some(({book}) => scope.matches(book.format))) ||
+        unmatched.some(({book}) => scope.matches(book.format));
       if (!arcId && startedArcsOnly && !started) continue;
-      for (const {part, key, isbn} of eligible) {
+      for (const {part, key, isbn} of available) {
+        if (!includesSeries(arc, part, series)) continue;
         const detail = part.label ?? `part ${part.number} of ${arc.parts.length}`;
         addGap(key, part.title, isbn, `Missing ${arc.name} · ${detail}`, scope, part.formats);
       }

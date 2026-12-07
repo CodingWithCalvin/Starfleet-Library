@@ -13,7 +13,7 @@ export function titleKey(title) {
 function describe(book, arcs) {
   let reference=null, referenceTitle=null;
   if((book.kind??0)===0) {
-    const omnibus=arcs.find(arc=>isArcOmnibus(arc,book));
+    const omnibus=arcs.find(arc=>isArcOmnibus(arc,book,arcs));
     if(omnibus)reference='omnibus:'+omnibus.id;
     else {
       const matches=arcs.flatMap(arc=>arc.parts.filter(part=>arcMatches(arcs,arc,part,book)).map(part=>({arc,part})));
