@@ -290,6 +290,9 @@ try
     Pass("barcode lookups distinguish exact copies, linked formats and comic issues while isolating member shelves");
     if (!browserTests)
     {
+        await using (var snapshotScope = factory.Services.CreateAsyncScope())
+            await ProposalBaseChecks.Run(snapshotScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), clients[3], anonymous, members[3].Id, members[5].Id);
+        Pass("signed revision details preserve exact base metadata across publications and unknown legacy history");
         await using var linkScope = factory.Services.CreateAsyncScope();
         await EditionLinkChecks.Run(linkScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients);
         Pass("reviewed edition links preserve exact ISBNs and copies, and surface other owned formats after approval");

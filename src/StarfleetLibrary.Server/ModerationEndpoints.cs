@@ -71,10 +71,16 @@ public static class ModerationEndpoints
             var query = db.Definitions.AsNoTracking(); var search = q?.Trim() ?? "";
             if (search.Length > 200) return Results.BadRequest();
             var (total, page) = await CatalogSearch.PageAsync(query, search, skip, ct);
-            return Results.Ok(new { total, items = await page
+            var rows = await page
                 .Select(x => new { x.Id, x.WorkId, x.Title, x.Isbn13, x.Version, x.Withdrawn,
                     pendingProposalId = db.Proposals.Where(p => !x.Withdrawn && p.EditionId == x.Id && p.BaseVersion == x.Version && p.State == ReviewState.Pending)
-                        .OrderByDescending(p => p.SubmittedAt).ThenBy(p => p.Id).Select(p => (Guid?)p.Id).FirstOrDefault() }).ToArrayAsync(ct) });
+                        .OrderByDescending(p => p.SubmittedAt).ThenBy(p => p.Id).Select(p => (Guid?)p.Id).FirstOrDefault() }).ToArrayAsync(ct);
+            var pendingIds = rows.Where(row => row.pendingProposalId.HasValue).Select(row => row.pendingProposalId!.Value).ToArray();
+            var pending = await db.Proposals.AsNoTracking().Where(p => pendingIds.Contains(p.Id) && p.State == ReviewState.Pending)
+                .Select(p => new { p.Id, TargetEditionId = p.WorkLink == null ? (Guid?)null : p.WorkLink.TargetEditionId,
+                    CoverEditionId = p.WorkCover == null ? (Guid?)null : p.WorkCover.CoverEditionId }).ToDictionaryAsync(p => p.Id, ct);
+            return Results.Ok(new { total, items = rows.Select(row => new { row.Id, row.WorkId, row.Title, row.Isbn13, row.Version, row.Withdrawn,
+                row.pendingProposalId, pendingProposal = row.pendingProposalId is { } id ? pending.GetValueOrDefault(id) : null }) });
         });
         admin.MapGet("/definitions/{id:guid}", async (Guid id, LibraryDatabase db) =>
         {

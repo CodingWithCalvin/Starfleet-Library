@@ -1,6 +1,5 @@
-export function escape(value) {
-  return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
+import {escape} from './shared/html.js';
+export {escape};
 
 function avatarUrl(value) {
   if (!value) return '';

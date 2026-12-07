@@ -75,12 +75,9 @@ private struct ProposalDetail: View {
     private var metadata: JSON { proposal["metadata"] }
     private var mine: Bool { proposal["submitterId"].text == session.member["id"].text }
     private var pending: Bool { proposal["state"].int == 0 }
-    private var workLink: JSON { proposal["workLink"] }
-    private var isLink: Bool { !workLink.isNull }
-    private var staleLink: Bool { isLink && (workLink["stale"].flag || workLink["targetEdition"].isNull) }
-    private var workCover: JSON { proposal["workCover"] }
-    private var changesCover: Bool { !workCover.isNull }
-    private var staleCover: Bool { changesCover && (workCover["stale"].flag || workCover["edition"].isNull) }
+    private var work: ProposalWorkReview { ProposalWorkReview(proposal) }
+    private var isLink: Bool { work.linksEditions }
+    private var changesCover: Bool { work.changesCover }
     private var approvalLabel: String {
         if isLink && changesCover { return "Approve link and cover" }
         if isLink { return "Approve edition link" }
@@ -91,7 +88,6 @@ private struct ProposalDetail: View {
         List {
             Section {
                 Text(metadata["title"].text).font(.title2.bold())
-                Text(metadata["authors"].text)
                 if proposal["state"].int == 1 {
                     Text(CurationLabels.approval(proposal["approvalSource"].text))
                 } else {
@@ -99,20 +95,24 @@ private struct ProposalDetail: View {
                 }
             }
 
+            if let summary = work.summary {
+                Section("Review action") { Text(summary) }
+            }
             if isLink {
-                Section("Edition to move") { EditionLinkFacts(metadata: metadata) }
-                Section("Edition whose work this will join") {
-                    if !workLink["targetEdition"].isNull {
-                        EditionLinkFacts(metadata: workLink["targetEdition"]["metadata"])
+                Section("Edition to add to the group") { EditionLinkFacts(metadata: metadata) }
+                Section("Edition in the destination group") {
+                    if !work.link["targetEdition"].isNull {
+                        EditionLinkFacts(metadata: work.link["targetEdition"]["metadata"])
                     }
-                    if pending && staleLink {
+                    if pending && work.linkStale {
                         Text("One of these editions changed. This link requires a new proposal using the current editions.")
                             .foregroundStyle(.secondary)
                     }
                 }
             } else if !changesCover {
-                Section("Submitted metadata") {
-                    if pending, let directory = publisherDirectory, !metadata["publisher"].text.isEmpty,
+                let comparison = ProposalMetadataReview(proposal: proposal)
+                Section(comparison.heading) {
+                    if pending, comparison.fields.contains(where: { $0.id == "publisher" }), let directory = publisherDirectory, !metadata["publisher"].text.isEmpty,
                        !directory.isApproved(metadata["publisher"].text) {
                         VStack(alignment: .leading, spacing: 4) {
                             Label("Proposed publisher", systemImage: "building.2").font(.headline)
@@ -120,28 +120,16 @@ private struct ProposalDetail: View {
                                 .font(.subheadline)
                         }
                     }
-                    MetadataRows(metadata: metadata)
+                    ProposalMetadataRows(review: comparison, title: metadata["title"].text)
                 }
             }
             if changesCover {
-                FeaturedCoverComparison(change: workCover)
-                if pending && staleCover {
+                FeaturedCoverComparison(change: work.cover)
+                if pending && work.coverStale {
                     Text("The cover or edition changed. Submit a new proposal with the current artwork.").foregroundStyle(.secondary)
                 }
             }
-            let current = proposal["current"]["metadata"]
-            if pending && !isLink && !changesCover && !current.isNull {
-                Section("Proposed changes") {
-                    ForEach(metadata.fields.keys.filter { metadata[$0] != current[$0] }.sorted(), id: \.self) { key in
-                        VStack(alignment: .leading) {
-                            Text(CurationLabels.labels[key] ?? key).font(.caption)
-                            Text(CurationLabels.display(key, current[key])).strikethrough().foregroundStyle(.secondary)
-                            Text(CurationLabels.display(key, metadata[key]))
-                        }
-                    }
-                }
-            }
-            if !proposal["relatedEditions"].items.isEmpty {
+            if !isLink && !changesCover && !proposal["relatedEditions"].items.isEmpty {
                 Section("Other editions of this work") {
                     ForEach(proposal["relatedEditions"].items, id: \.recordID) { edition in
                         NavigationLink {
@@ -163,14 +151,12 @@ private struct ProposalDetail: View {
             }
             if pending && session.isAdmin {
                 Section("Administrator decision") {
-                    if !proposal["withdrawn"].flag && !staleLink && !staleCover && proposal["baseVersion"].int == proposal["current"]["version"].int {
+                    if !proposal["withdrawn"].flag && !work.linkStale && !work.coverStale && proposal["baseVersion"].int == proposal["current"]["version"].int {
                         NavigationLink("Approve as administrator") {
                             ReasonScreen(title: "Approve as administrator",
-                                         detail: changesCover ? "Review the featured cover for \(metadata["title"].text)." :
-                                            (isLink ? "Group these catalog editions as one work." : "Publish \(metadata["title"].text) in the shared catalog."),
+                                         detail: work.summary ?? "Publish \(metadata["title"].text) in the shared catalog.",
                                          path: "/api/admin/proposals/\(id)/approve", verifies: true, requiresReason: false,
-                                         linkEditions: isLink ? (source: metadata, target: workLink["targetEdition"]["metadata"]) : nil,
-                                         workCover: workCover)
+                                         work: work)
                         }
                     }
                     NavigationLink("Reject submission") {
@@ -227,8 +213,8 @@ private struct ProposalDetail: View {
                 .onChange(of: comment) { _, _ in reviewFeedback.clear("comment") }
             reviewFeedback.feedback("comment")
             Button(approvalLabel) { reviewFeedback.run("vote") { try await vote(true) } }
-                .disabled(!license || !verified || (isLink && !confirmsLink) || (changesCover && !confirmsCover)
-                    || staleLink || staleCover || reviewFeedback.active != nil)
+                .disabled(!license || !verified || !work.allowsApproval(linkConfirmed: confirmsLink, coverConfirmed: confirmsCover)
+                    || reviewFeedback.active != nil)
             Button("Request a correction") { reviewFeedback.run("vote") { try await vote(false) } }
                 .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reviewFeedback.active != nil)
             reviewFeedback.feedback("vote")
@@ -239,8 +225,7 @@ private struct ProposalDetail: View {
             "approve": .bool(approve), "confirmsLicense": .bool(license),
             "confirmsMetadata": .bool(verified), "comment": .string(comment)
         ]
-        if isLink && approve { fields["confirmsWorkLink"] = .bool(confirmsLink) }
-        if changesCover && approve { fields["confirmsWorkCover"] = .bool(confirmsCover) }
+        if approve { fields.merge(work.confirmationFields(linkConfirmed: confirmsLink, coverConfirmed: confirmsCover)) { _, new in new } }
         _ = try await session.post("/api/proposals/\(id)/review", .object(fields))
         session.changed()
         comment = ""
@@ -264,11 +249,19 @@ struct HistoryScreen: View {
                 if revisions.items.isEmpty { Text("No published revisions.") }
                 ForEach(revisions.items, id: \.recordID) { row in
                     Section("Revision \(row["version"].int)") {
+                        if !row["targetEditionId"].isNull { Label("Edition link", systemImage: "link") }
                         if !row["coverEditionId"].isNull { Label("Featured cover", systemImage: "photo") }
                         CurationPerson(name: row["contributor"].text, avatar: row["avatarUrl"].text)
                         Text(CurationLabels.approval(row["approvalSource"].text)).font(.subheadline)
                         Text(CurationLabels.date(row["submittedAt"])).font(.caption)
-                        DisclosureGroup("Edition details") { MetadataRows(metadata: row["metadata"]) }
+                        if row["targetEditionId"].isNull && row["coverEditionId"].isNull {
+                            let base = row["version"].int - 1
+                            let previous = revisions.items.first { $0["version"].int == base }?["metadata"]
+                            let comparison = ProposalMetadataReview(metadata: row["metadata"], baseVersion: base, baseline: previous)
+                            DisclosureGroup(comparison.heading) {
+                                ProposalMetadataRows(review: comparison, title: row["metadata"]["title"].text)
+                            }
+                        }
                     }
                 }
             }

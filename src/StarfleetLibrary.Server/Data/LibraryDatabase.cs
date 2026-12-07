@@ -172,6 +172,8 @@ public sealed class Proposal
     public Guid EditionId { get; set; }
     public Guid SubmitterId { get; set; }
     public long BaseVersion { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? BaseMetadata { get; set; }
     public string Metadata { get; set; } = "";
     public ReviewState State { get; set; }
     public long SubmittedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
