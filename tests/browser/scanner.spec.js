@@ -189,7 +189,7 @@ test('a real video stream of barcode pixels finds the owned edition and releases
 });
 
 async function openDraft(page, context, baseURL) {
-  await signIn(context, 'cookie', baseURL);
+  await signIn(context, 'scannerCookie', baseURL);
   await page.goto('/?view=catalog');
   await page.getByRole('button', {name:'Submit a book', exact:true}).click();
   return page.getByRole('dialog', {name:'Submit a book definition'});
