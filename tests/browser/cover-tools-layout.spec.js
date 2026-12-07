@@ -1,9 +1,11 @@
 import {expect, test} from '@playwright/test';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC5kAAAAASUVORK5CYII=', 'base64');
-const covers = ['Open Library','Google Books','Simon & Schuster'].map((source,index) => ({
-  id:'test-cover-' + index, source, width:600 + index, height:900 + index
-}));
+const covers = [
+  {source:'Open Library',matchType:'title',title:'A Time to Heal',authors:'A. Writer',year:1999},
+  {source:'Open Library',matchType:'titleAuthor',title:'A Time to Heal: An Alternate Printing',authors:'David Mack',year:2004},
+  {source:'Simon & Schuster',matchType:'isbn'}
+].map((cover,index) => ({...cover,id:'test-cover-' + index,width:600 + index,height:900 + index}));
 
 function luminance(color) {
   const rgb = color.match(/\d+(\.\d+)?/g).slice(0,3).map(value => Number(value) / 255);
@@ -27,7 +29,7 @@ for (const device of [
       await page.route('**/api/collection', route => route.fulfill({json:{copies:[],editions:[],withdrawn:[]}}));
       await page.route('**/api/covers', route => route.fulfill({json:{id:'test-cover-upload'}}));
       await page.route('**/api/covers/test-cover-*', route => route.fulfill({contentType:'image/png',body:png}));
-      await page.route('**/api/covers/isbn/*/choices*', route => route.fulfill({json:{covers,incomplete:false}}));
+      await page.route('**/api/covers/choices', route => route.fulfill({json:{covers,incomplete:false}}));
       await page.goto('/?view=catalog');
       await expect(page.locator('html')).toHaveAttribute('data-theme',device.theme);
       await page.getByRole('button', {name:'Submit a book',exact:true}).click();
@@ -50,7 +52,7 @@ for (const device of [
       await expect(buttons).toHaveCount(covers.length);
       await expect(artwork.locator('#cover-preview img')).toHaveAttribute('src','/api/covers/test-cover-upload');
       const publisherChoice = choices.getByRole('button', {name:/Simon & Schuster/});
-      await expect(publisherChoice).toHaveAccessibleName(/Simon & Schuster, 602 × 902 px/);
+      await expect(publisherChoice).toHaveAccessibleName(/Simon & Schuster.*602 × 902 px/);
       await expect.poll(() => buttons.locator('img').evaluateAll(images => images.every(image => image.naturalWidth > 0))).toBe(true);
 
       const geometry = await artwork.evaluate(panel => {

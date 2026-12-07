@@ -473,9 +473,9 @@ test('Find Covers keeps the current artwork through searches, incomplete results
   const lookup = artwork.getByRole('button', {name:'Find Covers', exact:true});
   await expect(artwork.locator('.cover-tools button')).toHaveCount(2);
   await lookup.click();
-  await expect(isbn).toHaveAccessibleDescription(/Enter an ISBN/);
+  await expect(isbn).toHaveAccessibleDescription('Enter an ISBN or a title to find covers.');
   let captureRequest;
-  await page.route('**/api/covers/isbn/*/choices*', route => captureRequest(route));
+  await page.route('**/api/covers/choices', route => captureRequest(route));
   const search = async () => {
     const request = new Promise(resolve => { captureRequest = resolve; });
     await lookup.click();
@@ -485,19 +485,21 @@ test('Find Covers keeps the current artwork through searches, incomplete results
   await isbn.fill('9780671002381');
   const first = await search();
   expect(first.request().method()).toBe('POST');
-  expect(first.request().url()).toContain('/api/covers/isbn/9780671002381');
+  expect(first.request().postDataJSON().isbn).toBe('9780671002381');
   await first.fulfill({status:503, json:{error:'Cover providers are temporarily unavailable.'}});
   await expect(lookup).toHaveAccessibleDescription(/temporarily unavailable/);
   await expect(artwork.getByRole('status')).toBeHidden();
 
   const retry = await search();
-  const candidate = {id:assetId, source:'Open Library', width:300, height:480};
+  const candidate = {id:assetId, source:'Open Library', matchType:'isbn', width:300, height:480};
   const preview = artwork.locator('#cover-preview img');
   const choices = artwork.getByRole('region', {name:'Cover choices', exact:true});
   await retry.fulfill({json:{covers:[candidate], incomplete:false}});
   await expect(choices.getByText('1 cover found. Choose a cover to use.')).toBeVisible();
   await expect(preview).toHaveCount(0);
-  await choices.getByRole('button', {name:'Use cover 1 from Open Library, 300 × 480 px'}).click();
+  const exact = choices.getByRole('button', {name:/Open Library.*300 × 480 px/});
+  await expect(exact.getByText('ISBN match', {exact:true})).toBeVisible();
+  await exact.click();
   await expect(preview).toHaveAttribute('src', coverUrl);
   await expect.poll(() => preview.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await expect(artwork.getByRole('alert')).toHaveCount(0);
@@ -513,7 +515,7 @@ test('Find Covers keeps the current artwork through searches, incomplete results
   await expect(preview).toHaveAttribute('src', coverUrl);
   await expect(lookup).toBeFocused();
   await (await search()).fulfill({json:multiple});
-  await choices.getByRole('button', {name:/Penguin Random House, 600 × 960 px/}).click();
+  await choices.getByRole('button', {name:/Penguin Random House.*600 × 960 px/}).click();
   const alternateUrl = '/api/covers/' + alternate.id;
   await expect(preview).toHaveAttribute('src', alternateUrl);
   await (await search()).fulfill({status:404, json:{error:'No cover was found for this ISBN.'}});
@@ -539,6 +541,13 @@ test('Find Covers keeps the current artwork through searches, incomplete results
   await expect(choices).toBeHidden();
   await expect(preview).toHaveAttribute('src', alternateUrl);
 
+  const changedAuthors = await search();
+  await dialog.getByLabel('Authors', {exact:true}).fill('Updated Author');
+  await changedAuthors.fulfill({json:multiple});
+  await expect(lookup).toBeEnabled();
+  await expect(choices).toBeHidden();
+  await expect(preview).toHaveAttribute('src', alternateUrl);
+
   const closed = await search();
   await dialog.getByRole('button', {name:'Close and return to the list'}).click();
   await page.getByRole('button', {name:'Submit a book', exact:true}).click();
@@ -546,6 +555,61 @@ test('Find Covers keeps the current artwork through searches, incomplete results
   await expect(isbn).toHaveValue('');
   await expect(artwork.getByRole('img')).toHaveCount(0);
   await expect(artwork.getByRole('status')).toBeHidden();
+});
+
+test('Find Covers searches by title without an ISBN and identifies broader candidates before selection', async ({page,context,baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await page.goto('/?view=catalog');
+  await page.getByRole('button', {name:'Submit a book',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  const title = 'The Missing Cover';
+  const authors = 'A. Reader, B. Writer';
+  const artwork = dialog.getByRole('group', {name:'Cover artwork'});
+  const choices = artwork.getByRole('region', {name:'Cover choices',exact:true});
+  const search = artwork.getByRole('button', {name:'Find Covers',exact:true});
+  const tile = {id:fixture.coverId,source:'Open Library',width:300,height:480};
+  const titleOnly = {...tile,matchType:'title',title:'The Missing Cover',authors:'Another Writer',year:2019};
+  const both = {...tile,id:'author-match-cover',matchType:'titleAuthor',title:'The Missing Cover: A Story',authors,year:1991};
+  const requests = [];
+  await page.route('**/api/covers/choices', async route => {
+    const request = route.request();
+    const body = request.postDataJSON();
+    requests.push({method:request.method(),...body});
+    await route.fulfill({json:{covers:body.authors ? [both,titleOnly] : [titleOnly],incomplete:false}});
+  });
+  await page.route('**/api/covers/author-match-cover', route => route.fulfill({contentType:'image/png',
+    body:readFileSync(new URL('../../src/StarfleetLibrary.Server/wwwroot/email/starfleet-library.png', import.meta.url))}));
+  const isbnField = dialog.getByLabel('ISBN', {exact:true});
+  await search.click();
+  await expect(isbnField).toHaveAccessibleDescription('Enter an ISBN or a title to find covers.');
+  await dialog.getByLabel('Title', {exact:true}).fill(title);
+  await expect(isbnField).not.toHaveAttribute('aria-invalid','true');
+  await search.click();
+  const titleMatch = choices.getByRole('button').filter({has:page.getByText('Title match', {exact:true})});
+  await expect(titleMatch).toContainText(titleOnly.authors);
+  await expect(titleMatch).toContainText('First published '+titleOnly.year);
+  await expect(titleMatch).toContainText(titleOnly.title);
+  await expect(titleMatch).toHaveAccessibleName(/Open Library.*300 × 480 px/);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({method:'POST',title});
+  expect(requests[0].isbn||'').toBe('');
+  expect(requests[0].authors||'').toBe('');
+  await expect(artwork.locator('#cover-preview img')).toHaveCount(0);
+  await dialog.getByLabel('Authors', {exact:true}).fill(authors);
+  await expect(choices).toBeHidden();
+  await search.click();
+  const authorMatch = choices.getByRole('button').filter({has:page.getByText('Title and author match', {exact:true})});
+  await expect(authorMatch).toContainText(both.title);
+  await expect(authorMatch).toContainText(authors);
+  await expect(authorMatch).toContainText('First published '+both.year);
+  await expect(authorMatch).toHaveAccessibleName(/Open Library.*300 × 480 px/);
+  await expect(titleMatch).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toMatchObject({method:'POST',title,authors});
+  expect(requests[1].isbn||'').toBe('');
+  await authorMatch.click();
+  await expect(artwork.locator('#cover-preview img')).toHaveAttribute('src','/api/covers/author-match-cover');
 });
 
 test('Find Covers includes the official publisher image with its source and dimensions', async ({page, context, baseURL}) => {
@@ -561,20 +625,19 @@ test('Find Covers includes the official publisher image with its source and dime
   const product = 'https://www.simonandschuster.com/books/A-Star-Trek-The-Next-Generation-Time-8-A-Time-to-Heal/David-Mack/Star-Trek-The-Next-Generation/' + isbn;
   const sourceField = dialog.getByLabel('Publisher or license-holder page');
   await sourceField.fill(product + '?campaign=private#details');
+  await dialog.getByLabel('Authors', {exact:true}).fill('David Mack');
   const artwork = dialog.getByRole('group', {name:'Cover artwork'});
   const search = () => Promise.all([
-    page.waitForRequest(req => req.method() === 'POST' && req.url().includes('/api/covers/isbn/')),
+    page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/covers/choices'),
     artwork.getByRole('button', {name:'Find Covers', exact:true}).click()
   ]);
   const [request] = await search();
-  const url = new URL(request.url());
-  expect(url.pathname).toBe('/api/covers/isbn/' + isbn + '/choices');
-  expect(url.searchParams.has('source')).toBe(false);
-  expect(url.searchParams.get('title')).toBe(title);
-  expect(url.searchParams.get('page')).toBe(product);
+  expect(request.postDataJSON()).toMatchObject({isbn,title,authors:'David Mack',page:product});
   const choices = artwork.getByRole('region', {name:'Cover choices',exact:true});
-  const publisher = choices.getByRole('button', {name:/Simon & Schuster, 600 × 900 px/});
-  await expect(publisher).toBeVisible();
+  const publisher = choices.getByRole('button', {name:/Simon & Schuster.*600 × 900 px/});
+  // Open Library returns the same image for this title and author as the official ISBN lookup.
+  await expect(choices.getByRole('button', {name:/^Use cover /})).toHaveCount(1);
+  await expect(publisher.getByText('ISBN match', {exact:true})).toBeVisible();
   const preview = artwork.locator('#cover-preview').getByRole('img', {name:'Cover of ' + title});
   await expect(preview).toHaveCount(0);
   await publisher.click();
@@ -586,7 +649,7 @@ test('Find Covers includes the official publisher image with its source and dime
 
   await sourceField.fill('https://example.org/private-reading-notes');
   const [unrelated] = await search();
-  expect(new URL(unrelated.url()).searchParams.has('page')).toBe(false);
+  expect(unrelated.postDataJSON().page||'').toBe('');
 });
 
 test('publisher fallback fills a new edition and preserves manual edits across ISBN lookups', async ({page, context, baseURL}) => {

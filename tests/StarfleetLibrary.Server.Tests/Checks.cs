@@ -317,6 +317,8 @@ try
     using var coverClient = await SignIn(coverMember);
     await IsbnCoverChecks.Choices(anonymous, coverClient, clients[7], coverLookup);
     Pass("exact ISBN cover choices protect private previews, deduplicate artwork, bound results and distinguish partial outages");
+    await IsbnCoverChecks.Combined(anonymous, coverClient, coverLookup);
+    Pass("combined cover search ranks ISBN and title matches, preserves work context and deduplicates concurrent searches");
     using var secondSession = await SignIn(members[0]);
     await Status(await clients[0].PostAsync("/api/account/revoke-all", null), HttpStatusCode.NoContent);
     await Status(await clients[0].GetAsync("/api/collection"), HttpStatusCode.Unauthorized);

@@ -202,6 +202,95 @@ internal static class IsbnCoverChecks
         fixture.Respond = _ => new(HttpStatusCode.NotFound);
     }
 
+    public static async Task Combined(HttpClient guest, HttpClient member, IsbnCoverFixture fixture)
+    {
+        const string endpoint = "/api/covers/choices";
+        const string isbn = "9781439123386";
+        var query = new { isbn, title = "Full Circle", authors = "Kirsten Beyer" };
+        static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
+        async Task<JsonElement> Lookup(object input)
+        {
+            using var response = await member.PostAsJsonAsync(endpoint, input);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        fixture.Requests.Clear();
+        using var denied = await guest.PostAsJsonAsync(endpoint, query);
+        Check(denied.StatusCode == HttpStatusCode.Unauthorized, "Anonymous cover search was accepted.");
+        foreach (var (input, field) in new (object, string)[] { (new { authors = "Author only" }, "title"),
+            (new { isbn = "11111", title = "Full Circle" }, "isbn"), (new { title = new string('A', 501) }, "title"),
+            (new { title = "T", authors = new string('A', 1001) }, "authors"), (new { isbn, page = new string('x', 2001) }, "officialSourceUrl") })
+        {
+            using var response = await member.PostAsJsonAsync(endpoint, input);
+            Check(response.StatusCode == HttpStatusCode.BadRequest && (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("field").GetString() == field,
+                $"Cover search did not validate {field}.");
+        }
+        Check(fixture.Requests.IsEmpty, "Invalid searches contacted external providers.");
+
+        const string titleOnly = """{"docs":[{"title":"Full Circle","author_name":["Kirsten Beyer"],"cover_i":20},{"title":"Full Circle","author_name":["Other Writer"],"cover_i":30},{"title":"Full Moon","cover_i":93}]}""";
+        const string withAuthor = """{"docs":[{"title":"Full Circle"},{"title":"Star Trek Voyager - Full Circle","author_name":["Kirsten Beyer"],"cover_i":20,"first_publish_year":2009},{"title":"Full Circle","author_name":["Kirsten Beyer"],"cover_i":11},{"title":"Full Circle","author_name":["Different Writer"],"cover_i":91},{"title":"Unrelated","author_name":["Kirsten Beyer"],"cover_i":92}]}""";
+        var broadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.BeforeResponse = (uri, ct) =>
+        {
+            if (uri.AbsolutePath != "/search.json") return Task.CompletedTask;
+            if (uri.Query.Contains("&author=")) return broadStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            broadStarted.TrySetResult();
+            return Task.CompletedTask;
+        };
+        fixture.Respond = uri =>
+        {
+            if (uri.AbsolutePath == "/search.json")
+            {
+                var parameters = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query);
+                Check(parameters["title"] == "Full Circle" && parameters["limit"] == "8", "Work search lost its title or result limit.");
+                Check(!parameters.ContainsKey("author") || parameters["author"] == "Kirsten Beyer", "Title and author query lost the requested credit.");
+                return Json(parameters.ContainsKey("author") ? withAuthor : titleOnly);
+            }
+            if (uri.Host == "d28hgpri8am2if.cloudfront.net") return Artwork(600, 900);
+            if (uri.AbsolutePath == "/isbn/" + isbn + ".json") return Json("""{"isbn_13":["9781439123386"],"covers":[11,12,13,14,15,16,17]}""");
+            if (uri.AbsolutePath == "/b/isbn/" + isbn + "-L.jpg") return Redirect("https://covers.openlibrary.org/b/id/11-L.jpg");
+            if (uri.AbsolutePath.StartsWith("/b/id/"))
+            {
+                var id = int.Parse(uri.Segments[^1].Split('-')[0]);
+                Check(id < 90, "Downloaded artwork for a mismatched title or author.");
+                return Artwork(90 + id, 180);
+            }
+            return new(HttpStatusCode.NotFound);
+        };
+        JsonElement result;
+        try { result = await Lookup(query); }
+        finally { fixture.BeforeResponse = null; }
+        var covers = result.GetProperty("covers").EnumerateArray().ToArray();
+        Check(!result.GetProperty("incomplete").GetBoolean() && covers.Length == 6 &&
+            covers.Select(c => c.GetProperty("matchType").GetString()).SequenceEqual(["isbn","isbn","isbn","isbn","titleAuthor","title"]) &&
+            covers[4].GetProperty("title").GetString() == "Star Trek Voyager - Full Circle" && covers[4].GetProperty("authors").GetString() == "Kirsten Beyer" &&
+            covers[4].GetProperty("year").GetInt32() == 2009 && covers[5].GetProperty("authors").GetString() == "Other Writer",
+            "Combined search lost exact priority, plausible alternatives, or work-level attribution.");
+        Check(fixture.Requests.Count(u => u.AbsolutePath == "/b/id/11-L.jpg") == 1 && fixture.Requests.Count(u => u.AbsolutePath == "/b/id/20-L.jpg") == 1 &&
+            fixture.Requests.Count(u => u.AbsolutePath == "/search.json") == 2, "Duplicate edition or search cover IDs caused redundant outbound requests.");
+
+        fixture.Requests.Clear();
+        var titleOnlyResult = await Lookup(new { title = "Full Circle" });
+        Check(titleOnlyResult.GetProperty("covers").GetArrayLength() == 2 &&
+            titleOnlyResult.GetProperty("covers").EnumerateArray().All(c => c.GetProperty("matchType").GetString() == "title") &&
+            fixture.Requests.All(u => u.AbsolutePath == "/search.json" || u.AbsolutePath.StartsWith("/b/id/")) &&
+            fixture.Requests.Count(u => u.AbsolutePath == "/search.json") == 1, "A title-only query lost alternatives or contacted ISBN providers.");
+        fixture.Requests.Clear();
+        var exactOnly = await Lookup(new { isbn });
+        Check(exactOnly.GetProperty("covers").EnumerateArray().All(c => c.GetProperty("matchType").GetString() == "isbn") &&
+            !fixture.Requests.Any(u => u.AbsolutePath == "/search.json"), "An ISBN-only search ran a title query.");
+
+        fixture.Respond = uri => uri.AbsolutePath == "/search.json"
+            ? uri.Query.Contains("&author=") ? new(HttpStatusCode.ServiceUnavailable) : Json(titleOnly)
+            : uri.AbsolutePath.StartsWith("/b/id/") ? Artwork(90, 180) : new(HttpStatusCode.NotFound);
+        var partial = await Lookup(new { title = "Full Circle", authors = "Kirsten Beyer" });
+        Check(partial.GetProperty("incomplete").GetBoolean() && partial.GetProperty("covers").GetArrayLength() == 1 &&
+            partial.GetProperty("covers")[0].GetProperty("matchType").GetString() == "title",
+            "An author-search outage lost valid title choices or identical pixels were repeated.");
+        fixture.Respond = _ => new(HttpStatusCode.NotFound);
+    }
+
     public static async Task Publisher(HttpClient member, IsbnCoverFixture fixture)
     {
         const string endpoint = "/api/covers/isbn/";
@@ -266,6 +355,10 @@ internal static class IsbnCoverChecks
             <img src="https://d28hgpri8am2if.cloudfront.net/book_images/onix/cvr9780743499927/a-time-to-heal-9780743499927.jpg">
             <a href="{EbookImage}">Book Cover Image (jpg): A Time to Heal</a> eBook {EbookIsbn}
             """, System.Text.Encoding.UTF8, "text/html") },
+        var search when uri.Host == "openlibrary.org" && uri.AbsolutePath == "/search.json" &&
+            Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(uri.Query)["title"].ToString().Equals("A Time to Heal", StringComparison.OrdinalIgnoreCase)
+            => new(HttpStatusCode.OK) { Content = new StringContent("""{"docs":[{"title":"A Time to Heal","author_name":["David Mack"],"cover_i":7254,"first_publish_year":2004}]}""") },
+        "https://covers.openlibrary.org/b/id/7254-L.jpg?default=false" => Artwork(600, 900),
         EbookImage => Artwork(600, 900),
         _ => new(HttpStatusCode.NotFound)
     };
@@ -294,11 +387,14 @@ internal sealed class IsbnCoverFixture : HttpMessageHandler
     internal ConcurrentQueue<Uri> Requests { get; } = new();
     internal Func<Uri, HttpResponseMessage> Respond { get; set; } = _ => new(HttpStatusCode.NotFound);
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    internal Func<Uri, CancellationToken, Task>? BeforeResponse { get; set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var uri = request.RequestUri!;
         Requests.Enqueue(uri);
-        return Task.FromResult(Respond(uri));
+        if (BeforeResponse is { } wait) await wait(uri, ct);
+        return Respond(uri);
     }
 }

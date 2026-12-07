@@ -126,6 +126,33 @@ public sealed class CoverStorage
             Uri.Compare(source, target, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0;
     }
 
+    public sealed record CoverQuery(string? Isbn, string? Title, string? Authors, string? Page);
+
+    private static async Task<IResult> Choices(CoverQuery query, bool searchByTitle, HttpContext context, IHttpClientFactory clients,
+        CoverStorage storage, LibraryDatabase db, CancellationToken ct)
+    {
+        var isbn = IsbnUtility.Canonical(query.Isbn);
+        if (isbn == null && (!searchByTitle || !string.IsNullOrWhiteSpace(query.Isbn)))
+            throw new CatalogException("Enter a valid ISBN.", field: "isbn");
+        if (query.Title?.Length > 500) throw new CatalogException("Use a title of 500 characters or fewer.", field: "title");
+        if (query.Authors?.Length > 1000) throw new CatalogException("Use author names of 1,000 characters or fewer.", field: "authors");
+        if (searchByTitle && query.Page?.Length > 2000) throw new CatalogException("Use a publisher URL of 2,000 characters or fewer.", field: "officialSourceUrl");
+        var title = query.Title?.Trim();
+        if (isbn == null && (string.IsNullOrEmpty(title) || CatalogSearch.SearchKey(title).Length == 0))
+            throw new CatalogException("Enter a title or a valid ISBN to find covers.", field: "title");
+        var authors = string.IsNullOrWhiteSpace(query.Authors) ? null : query.Authors.Trim();
+        using var client = clients.CreateClient("coverLookup");
+        var result = await IsbnCoverLookup.FindChoicesAsync(client, isbn, title, query.Page, ct, searchByTitle, authors);
+        var covers = new List<object>();
+        foreach (var choice in result.Covers)
+        {
+            var asset = await storage.SaveAsync(choice.Image, AccountAuthentication.UserId(context.User), db, ct);
+            covers.Add(searchByTitle ? new { asset.Id, asset.Width, asset.Height, asset.Bytes, choice.Source, choice.MatchType, choice.Title, choice.Authors, choice.Year }
+                : new CoverChoice(asset.Id, asset.Width, asset.Height, asset.Bytes, choice.Source));
+        }
+        return Results.Ok(new { covers, result.Incomplete });
+    }
+
     public static void Map(WebApplication app)
     {
         app.MapPost("/api/covers", async (HttpContext context, CoverStorage storage, LibraryDatabase db) =>
@@ -142,21 +169,12 @@ public sealed class CoverStorage
             var asset = await storage.SaveAsync(image, AccountAuthentication.UserId(context.User), db, context.RequestAborted);
             return Results.Ok(new { asset.Id, asset.Width, asset.Height, asset.Bytes, source = provider });
         }).RequireAuthorization().RequireRateLimiting("write");
-        app.MapPost("/api/covers/isbn/{isbn}/choices", async (string isbn, string? title, string? page, HttpContext context, IHttpClientFactory clients,
+        app.MapPost("/api/covers/isbn/{isbn}/choices", (string isbn, string? title, string? page, HttpContext context, IHttpClientFactory clients,
             CoverStorage storage, LibraryDatabase db, CancellationToken ct) =>
-        {
-            var canonical = IsbnUtility.Canonical(isbn) ?? throw new CatalogException("Enter a valid ISBN first.", field: "isbn");
-            if (title?.Length > 500) throw new CatalogException("Use a title of 500 characters or fewer.", field: "title");
-            using var client = clients.CreateClient("coverLookup");
-            var result = await IsbnCoverLookup.FindChoicesAsync(client, canonical, title, page, ct);
-            var covers = new List<CoverChoice>();
-            foreach (var choice in result.Covers)
-            {
-                var asset = await storage.SaveAsync(choice.Image, AccountAuthentication.UserId(context.User), db, ct);
-                covers.Add(new(asset.Id, asset.Width, asset.Height, asset.Bytes, choice.Source));
-            }
-            return Results.Ok(new { covers, result.Incomplete });
-        }).RequireAuthorization().RequireRateLimiting("write");
+            Choices(new(isbn, title, null, page), false, context, clients, storage, db, ct)).RequireAuthorization().RequireRateLimiting("write");
+        app.MapPost("/api/covers/choices", (CoverQuery query, HttpContext context, IHttpClientFactory clients, CoverStorage storage,
+            LibraryDatabase db, CancellationToken ct) => Choices(query, true, context, clients, storage, db, ct))
+            .RequireAuthorization().RequireRateLimiting("write");
         app.MapMethods("/api/covers/{id}", [HttpMethods.Get, HttpMethods.Head], async (string id, HttpContext context, LibraryDatabase db, CoverStorage storage) =>
         {
             if (id.Length != 64 || id.Any(c => !char.IsAsciiHexDigit(c))) return Results.NotFound();

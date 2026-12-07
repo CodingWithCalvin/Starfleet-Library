@@ -17,6 +17,8 @@ struct DefinitionDraft {
         var query = [String: String]()
         let title = self["title"].trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty { query["title"] = title }
+        let authors = CurationLabels.authorCredit(self["authors"])
+        if !authors.isEmpty { query["authors"] = authors }
         let raw = self["officialSourceUrl"].trimmingCharacters(in: .whitespacesAndNewlines)
         if var page = URLComponents(string: raw),
            page.scheme?.lowercased() == "https", let host = page.host?.lowercased(),

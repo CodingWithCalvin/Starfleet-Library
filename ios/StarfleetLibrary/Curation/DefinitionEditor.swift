@@ -28,6 +28,7 @@ struct DefinitionEditor: View {
     @State private var status = ""
     @State private var titleStatus = ""
     @State private var workStatus = ""
+    @State private var coverError: (field: String, message: String)?
     @State private var coverCaption = ""
     @State private var coverActivity = ""
     @State private var coverSearch: Task<Void, Never>?
@@ -36,6 +37,7 @@ struct DefinitionEditor: View {
     @State private var loading = ""
     @State private var lookupRevision = 0
     @State private var scrollRequest = 0
+    @State private var scrollField = ""
     @State private var knownEditions: [JSON] = []
     @State private var matchedRetailCode: ScanCode?
     @State private var scannedOnEntry = false
@@ -73,7 +75,7 @@ struct DefinitionEditor: View {
                 if previous == "authors" { draft.finishAuthorEntry() }
             }
             .onChange(of: scrollRequest) { _, _ in
-                withAnimation { proxy.scrollTo(errorField, anchor: .center) }
+                withAnimation { proxy.scrollTo(scrollField, anchor: .center) }
             }
         }
         .navigationTitle(draft.locked ? "Revise Definition" : "Submit A Book")
@@ -83,7 +85,10 @@ struct DefinitionEditor: View {
             PublisherSelectionSheet(value: binding("publisher"), directory: draft.publishers,
                                     loadError: publisherLoadError, retry: loadPublishers)
         }
-        .onChange(of: coverSearchContext) { _, _ in endCoverLookup() }
+        .onChange(of: coverSearchContext) { previous, current in
+            endCoverLookup()
+            if let issue = coverError, current.changedInput(for: issue.field, since: previous) { coverError = nil }
+        }
         .onDisappear {
             if coverSearch != nil { endCoverLookup() }
         }
@@ -371,11 +376,20 @@ struct DefinitionEditor: View {
             CurationNotice(message: errorText)
                 .accessibilityIdentifier("definition-error-" + key)
         }
+        if let issue = coverError, issue.field == key {
+            CurationNotice(message: issue.message)
+                .accessibilityIdentifier("definition-cover-error-" + key)
+        }
     }
 
-    private func setError(_ key: String, _ error: String) {
-        errorField = key
-        errorText = error
+    private func setError(_ key: String, _ error: String, forCoverSearch: Bool = false) {
+        if forCoverSearch {
+            coverError = (field: key, message: error)
+        } else {
+            errorField = key
+            errorText = error
+        }
+        scrollField = key
         scrollRequest += 1
     }
 
@@ -417,29 +431,25 @@ struct DefinitionEditor: View {
     private func findCovers() {
         guard !busy && coverSearch == nil else { return }
         let context = coverSearchContext
-        guard !context.isbn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            setError("isbn", "Enter an ISBN to find covers.")
-            return
-        }
-        guard let path = isbnPath(context.isbn) else { setError("isbn", "Enter a valid ISBN."); return }
-        errorText = ""
+        coverError = nil
         coverActivity = "Finding covers…"
         coverSearch = Task {
             defer { if !Task.isCancelled { coverActivity = ""; coverSearch = nil } }
             do {
-                let response = try await session.post("/api/covers/isbn/" + path + "/choices", query: context.query)
+                let body = try context.requestBody()
+                let response = try await session.post("/api/covers/choices", body)
                 guard !Task.isCancelled, context == coverSearchContext else { return }
                 let choices = try ISBNCoverChoices(response: response, context: context)
                 if choices.covers.isEmpty {
                     setError("coverAssetId", choices.incomplete
                         ? "No covers were returned. Some sources could not be reached. Try again."
-                        : "No covers found for this ISBN.")
+                        : "No covers found for these book details.", forCoverSearch: true)
                 } else {
                     coverChoices = choices
                 }
             } catch {
                 if !Task.isCancelled, context == coverSearchContext {
-                    setError((error as? APIError)?.field ?? "coverAssetId", error.localizedDescription)
+                    setError((error as? APIError)?.field ?? "coverAssetId", error.localizedDescription, forCoverSearch: true)
                 }
             }
         }

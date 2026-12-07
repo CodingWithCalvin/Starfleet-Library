@@ -50,6 +50,7 @@ export function showFormError(anchor, message, {invalid = false, reveal = true} 
     if ((invalid || hadFocus) && !anchor.disabled) anchor.focus({preventScroll:true});
     box.scrollIntoView({block:'nearest', inline:'nearest'});
   }
+  return box;
 }
 
 function clearOnEdit(event) {

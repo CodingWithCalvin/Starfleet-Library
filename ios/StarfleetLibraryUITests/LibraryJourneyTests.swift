@@ -150,24 +150,41 @@ final class LibraryJourneyTests: XCTestCase {
         isbn.typeText("978")
         let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: issue)
         XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed, "Editing the ISBN should clear its error.")
-        isbn.typeText("0743499927")
+        isbn.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        lookup.tap()
+        XCTAssertTrue(issue.waitForExistence(timeout: 10))
+        let findCovers = app.buttons["Find Covers"]
+        for _ in 0..<12 where !findCovers.isHittable { app.swipeUp() }
+        XCTAssertTrue(findCovers.isHittable)
+        findCovers.tap()
+        let missingCoverInput = app.descendants(matching: .any).matching(identifier: "definition-cover-error-title").firstMatch
+        XCTAssertTrue(missingCoverInput.waitForExistence(timeout: 10))
         let title = app.descendants(matching: .any).matching(identifier: "definition-title").firstMatch
-        for _ in 0..<5 where !title.isHittable { app.swipeUp() }
         XCTAssertTrue(title.isHittable)
         title.tap()
         title.typeText("A Time to Heal")
-        let findCovers = app.buttons["Find Covers"]
+        let missingCleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: missingCoverInput)
+        XCTAssertEqual(XCTWaiter.wait(for: [missingCleared], timeout: 5), .completed)
         for _ in 0..<12 where !findCovers.isHittable { app.swipeUp() }
         XCTAssertTrue(findCovers.isHittable)
         findCovers.tap()
         let chooser = app.navigationBars["Choose A Cover"]
         XCTAssertTrue(chooser.waitForExistence(timeout: 30))
+        let titleCover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@", "cover-choice-", "Title match", "First published 2004")).firstMatch
+        XCTAssertTrue(titleCover.exists, "Title-only results should identify the possible edition.")
         chooser.buttons["Cancel"].tap()
         XCTAssertTrue(findCovers.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Remove cover"].exists)
+        for _ in 0..<12 where !isbn.isHittable { app.swipeDown() }
+        XCTAssertTrue(isbn.isHittable)
+        XCTAssertTrue(issue.exists, "An unrelated ISBN lookup error should survive a successful title-only cover search.")
+        isbn.tap()
+        isbn.typeText("9780743499927")
+        for _ in 0..<12 where !findCovers.isHittable { app.swipeUp() }
+        XCTAssertTrue(findCovers.isHittable)
         findCovers.tap()
         XCTAssertTrue(chooser.waitForExistence(timeout: 30))
-        let publisherCover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "cover-choice-", "Simon & Schuster")).firstMatch
+        let publisherCover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@", "cover-choice-", "Simon & Schuster", "ISBN match")).firstMatch
         for _ in 0..<3 where !publisherCover.isHittable { app.swipeUp() }
         XCTAssertTrue(publisherCover.isHittable)
         publisherCover.tap()
