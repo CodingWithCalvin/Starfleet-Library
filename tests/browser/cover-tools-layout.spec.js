@@ -84,6 +84,19 @@ for (const device of [
       const colors = [geometry.buttonColor,geometry.buttonBackground].map(luminance);
       expect((Math.max(...colors) + .05) / (Math.min(...colors) + .05)).toBeGreaterThanOrEqual(4.5);
 
+      if (device.touch) {
+        await page.setViewportSize({width:320,height:device.viewport.height});
+        const series = dialog.getByRole('combobox', {name:'Series',exact:true});
+        await series.selectOption({label:'Department of Temporal Investigations'});
+        const widths = await series.evaluate(select => ({
+          field:select.getBoundingClientRect().width,
+          form:select.form.getBoundingClientRect().width,
+          overflow:select.closest('dialog').scrollWidth - select.closest('dialog').clientWidth
+        }));
+        expect(widths.field, 'The Series field must fit the phone form with a long option selected').toBeLessThanOrEqual(widths.form + 1);
+        expect(widths.overflow, 'The definition dialog should scroll vertically only').toBeLessThanOrEqual(1);
+      }
+
       await buttons.last().click();
       await expect(choices).toBeHidden();
       await expect(lookup).toBeFocused();
