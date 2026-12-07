@@ -13,7 +13,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   iphone:
-    runs-on: macos-26
+    # Use the Intel pool for the first PR check. Retries and main use Apple silicon.
+    runs-on: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
