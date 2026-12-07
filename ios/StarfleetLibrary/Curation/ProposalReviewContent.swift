@@ -1,27 +1,86 @@
 import SwiftUI
 
+struct EditionLinkLabels {
+    let first: String
+    let second: String
+    private let publication: String
+    private let editions: String
+
+    init(_ firstMetadata: JSON, _ secondMetadata: JSON) {
+        let firstFormat = CurationLabels.display("format", firstMetadata["format"])
+        let secondFormat = CurationLabels.display("format", secondMetadata["format"])
+        func heading(_ format: String, ordinal: String) -> String {
+            if format == "Unspecified" { return "\(ordinal) edition" }
+            return firstFormat == secondFormat ? "\(ordinal) \(format.lowercased())" : format
+        }
+        first = heading(firstFormat, ordinal: "First")
+        second = heading(secondFormat, ordinal: "Second")
+        let firstTitle = firstMetadata["title"].text
+        let secondTitle = secondMetadata["title"].text
+        if firstTitle != secondTitle, !firstTitle.isEmpty, !secondTitle.isEmpty {
+            editions = "“\(firstTitle)” and “\(secondTitle)”"
+        } else {
+            let formats: String
+            if firstFormat == "Unspecified" || secondFormat == "Unspecified" { formats = "the two editions" }
+            else if firstFormat == secondFormat { formats = "the two \(firstFormat.lowercased()) editions" }
+            else { formats = "the \(firstFormat.lowercased()) and \(secondFormat.lowercased()) editions" }
+            let title = firstTitle.isEmpty ? secondTitle : firstTitle
+            editions = title.isEmpty ? formats : "\(formats) of “\(title)”"
+        }
+        publication = firstMetadata["kind"] == .number(1) ? "comic" : "book"
+    }
+
+    static func heading(for state: Int) -> String {
+        switch state {
+        case 0: "Link these editions"
+        case 1: "Editions linked"
+        case 2: "Edition link rejected"
+        case 3: "Edition link superseded"
+        default: "Proposed edition link"
+        }
+    }
+
+    func explanation(state: Int) -> String {
+        let action = switch state {
+        case 0: "Approval will link"
+        case 1: "Approval linked"
+        default: "This proposal requested a link between"
+        }
+        return "\(action) \(editions) as one \(publication) in Cover view. Each edition keeps its ISBN, and members keep their individual copies."
+    }
+
+    var existingLinksNote: String {
+        "Only the \(first.lowercased()) will join the \(second.lowercased())’s group. Other editions already linked to the \(first.lowercased()) will stay in their current group."
+    }
+}
+
 struct ProposalWorkReview {
     let source: JSON
     let link: JSON
     let cover: JSON
+    let state: Int
+    let hasOtherEditions: Bool
 
     init(_ proposal: JSON) {
         source = proposal["metadata"]
         link = proposal["workLink"]
         cover = proposal["workCover"]
+        state = proposal["state"].int
+        hasOtherEditions = !proposal["relatedEditions"].items.isEmpty
     }
 
     var linksEditions: Bool { !link.isNull }
     var changesCover: Bool { !cover.isNull }
     var linkStale: Bool { linksEditions && (link["stale"].flag || link["targetEdition"]["metadata"].isNull) }
     var coverStale: Bool { changesCover && (cover["stale"].flag || cover["edition"]["metadata"]["coverAssetId"].text.isEmpty) }
+    var editionLabels: EditionLinkLabels { EditionLinkLabels(source, link["targetEdition"]["metadata"]) }
+    var heading: String { linksEditions ? EditionLinkLabels.heading(for: state) : "Review action" }
+    var existingLinksNote: String? {
+        linksEditions && state == 0 && hasOtherEditions && !linkStale && !coverStale ? editionLabels.existingLinksNote : nil
+    }
     var summary: String? {
-        switch (linksEditions, changesCover) {
-        case (true, true): "Group these two editions as the same book and use the selected artwork in grouped cover views."
-        case (true, false): "Group these two editions as the same book in cover views. Each edition keeps its own ISBN and format."
-        case (false, true): "Use the selected artwork for this book in grouped cover views."
-        case (false, false): nil
-        }
+        if linksEditions { return editionLabels.explanation(state: state) }
+        return changesCover ? "Use the selected artwork for this book in grouped cover views." : nil
     }
 
     func allowsApproval(linkConfirmed: Bool, coverConfirmed: Bool) -> Bool {

@@ -12,7 +12,7 @@ struct ReviewScreen: View {
                         NavigationLink { ProposalScreen(id: row["id"].text) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(row["metadata"]["title"].text).font(.headline)
-                                if !row["targetEditionId"].isNull { Label("Edition link", systemImage: "link").font(.caption) }
+                                if !row["targetEditionId"].isNull { Label(EditionLinkLabels.heading(for: row["state"].int), systemImage: "link").font(.caption) }
                                 if !row["coverEditionId"].isNull { Label("Featured cover", systemImage: "photo").font(.caption) }
                                 Text([CurationLabels.display("format", row["metadata"]["format"]), CurationLabels.choice(CurationLabels.states, row["state"])].joined(separator: " · "))
                                 Text(row["state"].int == 1 ? CurationLabels.approval(row["approvalSource"].text) : "\(row["approvals"].int) of \(row["requiredApprovals"].int) approvals")
@@ -57,7 +57,7 @@ struct ProposalScreen: View {
         CurationContent(path: "/api/proposals/" + id) { proposal in
             ProposalDetail(proposal: proposal)
         }
-        .navigationTitle("Submission").navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -79,7 +79,7 @@ private struct ProposalDetail: View {
     private var isLink: Bool { work.linksEditions }
     private var changesCover: Bool { work.changesCover }
     private var approvalLabel: String {
-        if isLink && changesCover { return "Approve link and cover" }
+        if isLink && changesCover { return "Approve edition link and featured cover" }
         if isLink { return "Approve edition link" }
         return changesCover ? "Approve featured cover" : "Approve this revision"
     }
@@ -96,11 +96,18 @@ private struct ProposalDetail: View {
             }
 
             if let summary = work.summary {
-                Section("Review action") { Text(summary) }
+                if isLink {
+                    Section {
+                        Text(summary)
+                        if let note = work.existingLinksNote { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                } else {
+                    Section(work.heading) { Text(summary) }
+                }
             }
             if isLink {
-                Section("Edition to add to the group") { EditionLinkFacts(metadata: metadata) }
-                Section("Edition in the destination group") {
+                Section(work.editionLabels.first) { EditionLinkFacts(metadata: metadata) }
+                Section(work.editionLabels.second) {
                     if !work.link["targetEdition"].isNull {
                         EditionLinkFacts(metadata: work.link["targetEdition"]["metadata"])
                     }
@@ -124,7 +131,7 @@ private struct ProposalDetail: View {
                 }
             }
             if changesCover {
-                FeaturedCoverComparison(change: work.cover)
+                FeaturedCoverComparison(change: work.cover, approved: work.state == 1)
                 if pending && work.coverStale {
                     Text("The cover or edition changed. Submit a new proposal with the current artwork.").foregroundStyle(.secondary)
                 }
@@ -153,7 +160,7 @@ private struct ProposalDetail: View {
                 Section("Administrator decision") {
                     if !proposal["withdrawn"].flag && !work.linkStale && !work.coverStale && proposal["baseVersion"].int == proposal["current"]["version"].int {
                         NavigationLink("Approve as administrator") {
-                            ReasonScreen(title: "Approve as administrator",
+                            ReasonScreen(title: isLink ? approvalLabel : "Approve as administrator",
                                          detail: work.summary ?? "Publish \(metadata["title"].text) in the shared catalog.",
                                          path: "/api/admin/proposals/\(id)/approve", verifies: true, requiresReason: false,
                                          work: work)
@@ -183,6 +190,7 @@ private struct ProposalDetail: View {
             }
             NavigationLink("Report a problem") { ReportScreen(subjectID: id, isProposal: true) }
         }
+        .navigationTitle(isLink ? work.heading : "Submission")
         .task(id: pending) {
             guard pending, !isLink, !changesCover, !metadata["publisher"].text.isEmpty else { return }
             if let response = try? await session.get("/api/catalog/publishers"), !Task.isCancelled {
@@ -200,7 +208,7 @@ private struct ProposalDetail: View {
                 .onChange(of: verified) { _, _ in reviewFeedback.clear("confirmsMetadata") }
             reviewFeedback.feedback("confirmsMetadata")
             if isLink {
-                Toggle("I verified these editions are the same work.", isOn: $confirmsLink)
+                Toggle("I verified these are two editions of the same book or comic.", isOn: $confirmsLink)
                     .onChange(of: confirmsLink) { _, _ in reviewFeedback.clear("confirmsWorkLink") }
                 reviewFeedback.feedback("confirmsWorkLink")
             }
@@ -250,7 +258,7 @@ struct HistoryScreen: View {
                 if revisions.items.isEmpty { Text("No published revisions.") }
                 ForEach(revisions.items, id: \.recordID) { row in
                     Section("Revision \(row["version"].int)") {
-                        if !row["targetEditionId"].isNull { Label("Edition link", systemImage: "link") }
+                        if !row["targetEditionId"].isNull { Label("Editions linked", systemImage: "link") }
                         if !row["coverEditionId"].isNull { Label("Featured cover", systemImage: "photo") }
                         CurationPerson(name: row["contributor"].text, avatar: row["avatarUrl"].text)
                         Text(CurationLabels.approval(row["approvalSource"].text)).font(.subheadline)

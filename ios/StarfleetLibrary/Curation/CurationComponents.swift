@@ -246,10 +246,15 @@ struct ReasonScreen: View {
 
     var body: some View {
         Form {
-            Section { Text(detail) }
             if let work, work.linksEditions {
-                Section("Edition to add to the group") { EditionLinkFacts(metadata: work.source) }
-                Section("Edition in the destination group") { EditionLinkFacts(metadata: work.link["targetEdition"]["metadata"]) }
+                Section(work.heading) {
+                    Text(detail)
+                    if let note = work.existingLinksNote { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                }
+                Section(work.editionLabels.first) { EditionLinkFacts(metadata: work.source) }
+                Section(work.editionLabels.second) { EditionLinkFacts(metadata: work.link["targetEdition"]["metadata"]) }
+            } else {
+                Section { Text(detail) }
             }
             if let work, work.changesCover { FeaturedCoverComparison(change: work.cover) }
             if verifies {
@@ -260,7 +265,7 @@ struct ReasonScreen: View {
                     .onChange(of: metadata) { _, _ in feedback.clear("confirmsMetadata") }
                 feedback.feedback("confirmsMetadata")
                 if work?.linksEditions == true {
-                    Toggle("I verified these editions are the same work.", isOn: $confirmsLink)
+                    Toggle("I verified these are two editions of the same book or comic.", isOn: $confirmsLink)
                         .onChange(of: confirmsLink) { _, _ in feedback.clear("confirmsWorkLink") }
                     feedback.feedback("confirmsWorkLink")
                 }

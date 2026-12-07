@@ -236,7 +236,7 @@ public sealed class CatalogService(LibraryDatabase db)
     private static void CheckWorkConfirmations(Proposal proposal, bool confirmsLink, bool confirmsCover)
     {
         if (proposal.WorkLink is not null && !confirmsLink)
-            throw new CatalogException("Confirm that both editions contain the same work.", field: "confirmsWorkLink");
+            throw new CatalogException("Confirm that these are two editions of the same book or comic.", field: "confirmsWorkLink");
         if (proposal.WorkCover is not null && !confirmsCover)
             throw new CatalogException("Confirm the proposed group cover.", field: "confirmsWorkCover");
     }

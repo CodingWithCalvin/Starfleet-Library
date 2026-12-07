@@ -5,7 +5,7 @@ import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
 import {bookScanner} from './book-scanner.js';
 import {chooseFeaturedCover, featuredComparison} from './featured-covers.js';
-import {editionComparison, linkEditions} from './edition-links.js';
+import {editionComparison, editionLinkDescription, linkEditions} from './edition-links.js';
 import {adminSections, showMembers} from './admin-members.js?v=reports';
 import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js';
 import {escape, memberIdentity} from './member-avatar.js';
@@ -863,7 +863,7 @@ function reviewChecks(required = false, workLink = false, workCover = false) {
   const constraint = required ? 'required' : '';
   return `<label class="check"><input id="license-check" name="confirmsLicense" type="checkbox" ${constraint}>I verified that this is an officially licensed Star Trek publication.</label>
     <label class="check"><input id="metadata-check" name="confirmsMetadata" type="checkbox" ${constraint}>I checked the edition, ISBN, format, artwork and metadata.</label>
-    ${workLink?'<label class="check"><input name="confirmsWorkLink" type="checkbox" required>I verified that both editions contain the same work (the same story or publication).</label>':''}
+    ${workLink?'<label class="check"><input name="confirmsWorkLink" type="checkbox" required>I verified that these are two editions of the same book or comic.</label>':''}
     ${workCover?'<label class="check"><input name="confirmsWorkCover" type="checkbox" required>I approve this featured cover for the grouped editions.</label>':''}`;
 }
 async function showSubmittedProposal(saved) {
@@ -896,9 +896,10 @@ function renderProposal(p) {
   const action=groupAction(p.workLink,p.workCover);
   const stale=p.state===0 && !canPublish(p);
   const checkPublisher=p.state===0 && !groupChange && m.publisher && (!p.baseVersion || m.publisher!==current?.publisher);
-  modal(m.title,`<p class="muted">${p.state===1 ? approvalLabel(p.approvalSource) : states[p.state]+' · '+p.reviews.filter(r=>r.approve).length+' / 3 community approvals'}</p>
-    ${p.workLink?`<section class="form-section"><h3>Edition link</h3><p>${p.state===1?'The source edition joined the target edition’s work.':'This proposal moves only the source edition into the target edition’s work. Other editions in its original group keep their grouping.'}</p>
-      ${editionComparison(m,p.workLink.targetEdition.metadata)}${p.workLink.stale?'<p class="notice">One of these editions has changed since submission. This link needs a new proposal.</p>':''}</section>`:''}
+  const linkTitle = ['Link these editions', 'Editions linked', 'Edition link rejected', 'Edition link superseded'][p.state] ?? 'Proposed edition link';
+  modal(p.workLink ? linkTitle : m.title,`<p class="muted">${p.state===1 ? approvalLabel(p.approvalSource) : states[p.state]+' · '+p.reviews.filter(r=>r.approve).length+' / 3 community approvals'}</p>
+    ${p.workLink?`<section class="form-section"><p>${escape(editionLinkDescription(m,p.workLink.targetEdition.metadata,p.state))}</p>
+      ${editionComparison(m,p.workLink.targetEdition.metadata,p.state===0 && !stale && p.relatedEditions?.length)}${p.workLink.stale?'<p class="notice">One of these editions has changed since submission. This link needs a new proposal.</p>':''}</section>`:''}
     ${p.workCover ? featuredComparison(p.workCover, p.state===1) : ''}
     ${!groupChange&&!p.baseVersion&&(p.relatedEditions||[]).length?'<h3>Other editions grouped with this book</h3><p class="muted">Confirm these editions contain the same story or publication.</p><ul>'+p.relatedEditions.map(e=>`<li>${escape(e.metadata.title)} · ${formats[e.metadata.format]} · ${escape(e.metadata.isbn||e.metadata.publisherIdentifier)}</li>`).join('')+'</ul>':''}
     ${groupChange?'':reviewMetadata(p,current,state.arcs)}${unchangedLicenseEvidence(p)}
@@ -907,7 +908,7 @@ function renderProposal(p) {
     ${checkPublisher?`<p id="new-publisher" class="notice" hidden>New catalog publisher: ${escape(m.publisher)}</p>`:''}
     ${p.state===0&&p.submitterId!==state.account.member.id?`<form id="review-form">${reviewChecks(false, p.workLink, p.workCover)}<label class="form-section">Review notes (optional for approval)<textarea id="review-comment" name="comment" maxlength="2000"></textarea></label><div class="actions"><button class="primary" type="submit" ${stale?'disabled':''}>${action?'Approve '+action:'Approve this revision'}</button><button id="request-correction" type="button">Request a correction</button></div></form>`:''}
     ${p.state===0&&!groupChange&&p.submitterId===state.account.member.id?'<p class="notice">Revising your submission restarts community voting. Other members can cast independent votes.</p><button id="replace-proposal">Revise submission</button>':''}
-    ${state.account.member?.isAdmin&&p.state===0?`<section class="form-section"><h3>Administrator decision</h3><div class="actions">${canPublish(p) ? '<button data-admin-approval="'+p.id+'" class="primary">Approve as administrator</button>' : ''}<button class="danger" data-reject="${p.id}">Reject submission</button></div></section>`:''}
+    ${state.account.member?.isAdmin&&p.state===0?`<section class="form-section"><h3>Administrator decision</h3><div class="actions">${canPublish(p) ? `<button data-admin-approval="${p.id}" class="primary">${p.workLink ? 'Approve '+action+' as administrator' : 'Approve as administrator'}</button>` : ''}<button class="danger" data-reject="${p.id}">Reject submission</button></div></section>`:''}
     ${p.state===1 && p.current && !p.withdrawn ? `<div class="actions"><button class="primary" data-add="0" data-id="${p.editionId}">Add to collection</button><button data-history="${p.editionId}">Revision history</button></div>` : ''}
     <div class="actions"><button data-report="${p.id}" data-is-proposal="true">Report a problem</button></div>
     ${(p.decisions||[]).map(d=>`<p class="notice">Administrator decision: ${escape(d.reason)}</p>`).join('')}<h3 class="form-section">Reviews</h3>${p.reviews.length?p.reviews.map(r=>`<div class="review-comment"><strong>${memberIdentity(r)}</strong> · ${r.approve?'Approved':'Correction requested'}${noteParagraph(r.comment)}</div>`).join(''):'<p class="muted">No community reviews.</p>'}`);
@@ -939,9 +940,9 @@ async function adminApprovalForm(id, button) {
   const link = proposal.workLink;
   const workCover = proposal.workCover;
   const action = groupAction(link, workCover);
-  const description = link ? `Group the ${formats[proposal.metadata.format]} edition of “${proposal.metadata.title}” with the ${formats[link.targetEdition.metadata.format]} edition of “${link.targetEdition.metadata.title}”. Each edition keeps its own ISBN and copies.`
+  const description = link ? editionLinkDescription(proposal.metadata,link.targetEdition.metadata)
     : workCover ? `Choose the cover shown for grouped editions of “${proposal.metadata.title}”.` : `Publish “${proposal.metadata.title}” in the shared catalog.`;
-  const summary = (link ? editionComparison(proposal.metadata,link.targetEdition.metadata) : '') +
+  const summary = (link ? editionComparison(proposal.metadata,link.targetEdition.metadata,proposal.relatedEditions?.length) : '') +
     (workCover ? featuredComparison(workCover) : '') +
     (action ? '' : reviewMetadata(proposal,proposal.current?.metadata,state.arcs)) + unchangedLicenseEvidence(proposal);
   decisionForm(action ? 'Approve '+action : 'Approve as administrator', description,
@@ -1071,11 +1072,13 @@ async function showHistory(id) {
 }
 function decisionForm(title,description,save,{approval=null,summary='',onCancel}={}) {
   const adminApproval = !!approval;
-  const publish = groupAction(approval?.workLink, approval?.workCover) || 'revision';
+  const publish = approval?.workLink
+    ? 'Link editions' + (approval.workCover ? ' and set featured cover' : '')
+    : approval?.workCover ? 'Publish featured cover' : 'Publish revision';
   modal(title,`<p>${escape(description)}</p>${summary}<form id="decision-form">${approval?reviewChecks(true,approval.workLink,approval.workCover):''}
     <label>${adminApproval?'Approval note (optional)':'Reason'}<textarea name="reason" ${adminApproval?'':'required'} maxlength="2000"></textarea></label>
     <div class="actions">${onCancel?'<button type="button" id="cancel-decision">Cancel</button>':''}
-      <button type="submit" class="primary">${adminApproval?'Publish '+publish:'Save decision'}</button></div></form>`);
+      <button type="submit" class="primary">${adminApproval?publish:'Save decision'}</button></div></form>`);
   const form = $('#decision-form');
   if (adminApproval) {
     const heading=$('#dialog-title');

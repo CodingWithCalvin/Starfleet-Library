@@ -134,7 +134,7 @@ private struct AdminDefinition: View {
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(CurationLabels.choice(CurationLabels.states, row["state"]))
-                                if !row["targetEditionId"].isNull { Label("Edition link", systemImage: "link").font(.caption) }
+                                if !row["targetEditionId"].isNull { Label(EditionLinkLabels.heading(for: row["state"].int), systemImage: "link").font(.caption) }
                                 if !row["coverEditionId"].isNull { Label("Featured cover", systemImage: "photo").font(.caption) }
                                 Text("Based on revision \(row["baseVersion"].int) · \(CurationLabels.date(row["submittedAt"]))").font(.caption)
                             }

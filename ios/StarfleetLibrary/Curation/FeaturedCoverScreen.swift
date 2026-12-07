@@ -22,9 +22,10 @@ struct EditionCoverRow: View {
 
 struct FeaturedCoverComparison: View {
     let change: JSON
+    var approved = false
 
     var body: some View {
-        Section("Current featured cover") {
+        Section(approved ? "Previous featured cover" : "Current featured cover") {
             if change["previousAssetId"].text.isEmpty {
                 Text("No featured cover selected.").foregroundStyle(.secondary)
             } else {
@@ -32,7 +33,7 @@ struct FeaturedCoverComparison: View {
                     .frame(width: 88)
             }
         }
-        Section("Proposed featured cover") { EditionCoverRow(edition: change["edition"]) }
+        Section(approved ? "Approved featured cover" : "Proposed featured cover") { EditionCoverRow(edition: change["edition"]) }
     }
 }
 

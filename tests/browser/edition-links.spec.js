@@ -21,6 +21,20 @@ test('public cover view uses the featured artwork even when the contributing edi
   await expect(page.locator('.cover-tile img')).toHaveAttribute('src', '/api/covers/edition-artwork');
 });
 
+test('matching formats use their identifiers and a past proposal describes the requested link', async ({page}) => {
+  await page.goto('/');
+  const {html, description} = await page.evaluate(async () => {
+    const {editionComparison, editionLinkDescription} = await import('/edition-links.js');
+    const first = {format:0, title:'A Fury Scorned', isbn:'9780671527037'};
+    const second = {format:0, title:'Alternate printing', publisherIdentifier:'Pocket Books 2'};
+    return {html:editionComparison(first,second), description:editionLinkDescription(first,second,2)};
+  });
+  await page.setContent(html);
+  await expect(page.getByRole('columnheader', {name:'Paperback · 9780671527037'})).toBeVisible();
+  await expect(page.getByRole('columnheader', {name:'Paperback · Pocket Books 2'})).toBeVisible();
+  expect(description).toContain('requested a link between “A Fury Scorned” and “Alternate printing”');
+});
+
 test('members compare existing editions and explicitly review a link before the covers group', async ({page, browser, browserName, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   const signIn = (client, cookie) => client.context().addCookies([{name:'Starfleet.Session', value:cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
@@ -73,7 +87,7 @@ test('members compare existing editions and explicitly review a link before the 
     await dialog.getByRole('button', {name:'Link editions', exact:true}).click();
     const query = dialog.getByRole('searchbox');
     const find = dialog.getByRole('button', {name:'Find editions'});
-    const select = dialog.getByRole('combobox', {name:'Edition to join'});
+    const select = dialog.getByRole('combobox', {name:'Edition to link with'});
     const compare = dialog.getByRole('table', {name:'Compare editions'});
     const submit = dialog.getByRole('button', {name:'Submit link for review'});
     await expect(query).toHaveValue(title);
@@ -86,7 +100,7 @@ test('members compare existing editions and explicitly review a link before the 
     expect(await compare.evaluate(table => table.clientWidth <= table.parentElement.clientWidth)).toBe(true);
     await expect(compare.getByRole('row', {name:/ISBN/})).toContainText(source.metadata.isbn);
     await expect(compare.getByRole('row', {name:/ISBN/})).toContainText(target.metadata.isbn);
-    await expect(compare.getByRole('row', {name:/Format/})).toContainText('E-book');
+    await expect(compare.getByRole('columnheader', {name:'E-book',exact:true})).toBeVisible();
     await query.fill(target.metadata.isbn);
     await expect(submit).toBeHidden();
     await find.click();
@@ -99,7 +113,12 @@ test('members compare existing editions and explicitly review a link before the 
     const submission = await posted;
     expect(submission.ok(), await submission.text()).toBe(true);
     const proposal = await submission.json();
-    await expect(dialog.getByRole('heading', {name:'Edition link', exact:true})).toBeVisible();
+    await expect(dialog.getByRole('heading', {name:'Link these editions', exact:true})).toBeVisible();
+    await expect(compare.getByRole('columnheader', {name:'Paperback',exact:true})).toBeVisible();
+    await expect(compare.getByRole('columnheader', {name:'E-book',exact:true})).toBeVisible();
+    await expect(dialog).toContainText('Approval will link the paperback and e-book editions of');
+    await expect(dialog).toContainText('Only the Paperback edition will join the E-book group.');
+    await expect(dialog.getByRole('button', {name:'Approve edition link and featured cover as administrator',exact:true})).toBeVisible();
     await expect(dialog.getByRole('button', {name:'Revise submission'})).toHaveCount(0);
 
     await reader.goto('/?view=reviews');
@@ -111,8 +130,8 @@ test('members compare existing editions and explicitly review a link before the 
     await review.getByRole('checkbox', {name:/officially licensed/}).check();
     await review.getByRole('checkbox', {name:/edition, ISBN, format/}).check();
     await review.getByRole('button', {name:'Approve edition link'}).click();
-    await expect(review.getByRole('checkbox', {name:/same work/})).toBeFocused();
-    await review.getByRole('checkbox', {name:/same work/}).check();
+    await expect(review.getByRole('checkbox', {name:/same book or comic/})).toBeFocused();
+    await review.getByRole('checkbox', {name:/same book or comic/}).check();
     await review.getByRole('button', {name:'Approve edition link'}).click();
     await expect(review.getByRole('checkbox', {name:/featured cover/})).toBeFocused();
     await review.getByRole('checkbox', {name:/featured cover/}).check();
@@ -125,7 +144,7 @@ test('members compare existing editions and explicitly review a link before the 
     const row = page.locator('#admin-definitions tbody tr').filter({hasText:source.metadata.isbn});
     await row.getByRole('button', {name:title,exact:true}).click();
     await dialog.locator(`[data-proposal="${proposal.id}"]`).click();
-    await expect(dialog.getByRole('heading', {name:'Edition link',exact:true})).toBeVisible();
+    await expect(dialog.getByRole('heading', {name:'Link these editions',exact:true})).toBeVisible();
     await expect(dialog.getByRole('table', {name:'Compare editions'})).toContainText(target.metadata.isbn);
     await expect(dialog.locator('#review-form')).toHaveCount(0);
     await page.locator('#close-dialog').click();
@@ -135,13 +154,13 @@ test('members compare existing editions and explicitly review a link before the 
     await expect(dialog.getByRole('heading', {name:'Approve edition link and featured cover',exact:true})).toBeVisible();
     await expect(compare).toBeVisible();
     await expect(dialog.getByRole('heading', {name:'Featured cover',exact:true})).toBeVisible();
-    await expect(dialog.getByRole('checkbox', {name:/same work/})).not.toBeChecked();
+    await expect(dialog.getByRole('checkbox', {name:/same book or comic/})).not.toBeChecked();
     await dialog.getByRole('checkbox', {name:/officially licensed/}).check();
     await dialog.getByRole('checkbox', {name:/edition, ISBN, format/}).check();
-    const publish = dialog.getByRole('button', {name:'Publish edition link'});
+    const publish = dialog.getByRole('button', {name:'Link editions and set featured cover',exact:true});
     await publish.click();
-    await expect(dialog.getByRole('checkbox', {name:/same work/})).toBeFocused();
-    await dialog.getByRole('checkbox', {name:/same work/}).check();
+    await expect(dialog.getByRole('checkbox', {name:/same book or comic/})).toBeFocused();
+    await dialog.getByRole('checkbox', {name:/same book or comic/}).check();
     await publish.click();
     await expect(dialog.getByRole('checkbox', {name:/featured cover/})).toBeFocused();
     await dialog.getByRole('checkbox', {name:/featured cover/}).check();
@@ -154,7 +173,8 @@ test('members compare existing editions and explicitly review a link before the 
     await expect(dialog.locator('summary').first()).toContainText('Featured cover');
     await expect(dialog.getByRole('link', {name:'View the linked edition'})).toHaveAttribute('href', '/?view=catalog&definition=' + target.id);
     await dialog.getByRole('button', {name:'View reviewed changes'}).first().click();
-    await expect(dialog.getByRole('heading', {name:'Edition link',exact:true})).toBeVisible();
+    await expect(dialog.getByRole('heading', {name:'Editions linked',exact:true})).toBeVisible();
+    await expect(dialog).toContainText('Approval linked the paperback and e-book editions');
     await expect(dialog.getByRole('heading', {name:'Featured cover',exact:true})).toBeVisible();
     await expect(dialog.getByRole('button', {name:'Approve as administrator'})).toHaveCount(0);
 
@@ -178,7 +198,7 @@ test('members compare existing editions and explicitly review a link before the 
     await expect(dialog.getByRole('img', {name:'Current cover', exact:true})).toHaveAttribute('src', '/api/covers/' + digitalCover);
     await expect(dialog.getByRole('button', {name:'Revise submission'})).toHaveCount(0);
     await dialog.getByRole('button', {name:'Approve as administrator'}).click();
-    await expect(dialog.getByRole('checkbox', {name:/same work/})).toHaveCount(0);
+    await expect(dialog.getByRole('checkbox', {name:/same book or comic/})).toHaveCount(0);
     await dialog.getByRole('checkbox', {name:/officially licensed/}).check();
     await dialog.getByRole('checkbox', {name:/edition, ISBN, format/}).check();
     await dialog.getByRole('checkbox', {name:/featured cover/}).check();

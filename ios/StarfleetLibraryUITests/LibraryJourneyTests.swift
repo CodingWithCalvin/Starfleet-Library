@@ -103,8 +103,8 @@ final class LibraryJourneyTests: XCTestCase {
         let findEditions = app.buttons["Find editions"]
         for _ in 0..<4 where !findEditions.isHittable { app.swipeUp() }
         findEditions.tap()
-        XCTAssertTrue(app.staticTexts["No matching editions in a different work."].waitForExistence(timeout: 12))
-        XCTAssertFalse(app.buttons["Propose edition link"].exists)
+        XCTAssertTrue(app.staticTexts["No matching editions available to link."].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["Submit link for review"].exists)
         app.navigationBars["Link editions"].buttons.element(boundBy: 0).tap()
         let chooseCover = app.buttons["Choose featured cover"]
         for _ in 0..<8 where !chooseCover.isHittable { app.swipeUp() }

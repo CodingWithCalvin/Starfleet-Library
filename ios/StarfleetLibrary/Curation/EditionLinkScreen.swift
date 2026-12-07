@@ -67,7 +67,8 @@ struct EditionLinkScreen: View {
             ProposalScreen(id: proposalID)
         } else {
             Form {
-                Section("Edition to move") { EditionLinkFacts(metadata: selection.source["metadata"]) }
+                let editions = EditionLinkLabels(selection.source["metadata"], selection.target?["metadata"] ?? .null)
+                Section(editions.first) { EditionLinkFacts(metadata: selection.source["metadata"]) }
                 Section {
                     TextField("Title or ISBN", text: $query).submitLabel(.search)
                         .onSubmit { Task { await search() } }
@@ -95,11 +96,11 @@ struct EditionLinkScreen: View {
                     }
                     if let total {
                         if offset < total { Button("More results") { Task { await search(more: true) } } }
-                        else if results.isEmpty { Text("No matching editions in a different work.").foregroundStyle(.secondary) }
+                        else if results.isEmpty { Text("No matching editions available to link.").foregroundStyle(.secondary) }
                     }
                 } header: { Text("Find the other edition") }
                 if let target = selection.target {
-                    Section("Edition whose work this will join") { EditionLinkFacts(metadata: target["metadata"]) }
+                    Section(editions.second) { EditionLinkFacts(metadata: target["metadata"]) }
                     if !selection.coverChoices.isEmpty {
                         Section("Featured cover") {
                             Button { selection.coverEditionID = nil } label: {
@@ -124,10 +125,11 @@ struct EditionLinkScreen: View {
                             }
                         }
                     }
-                    Section {
-                        Button("Propose edition link") { Task { await submit() } }
+                    Section("Link these editions") {
+                        Text(editions.explanation(state: 0))
+                        Button("Submit link for review") { Task { await submit() } }
                         CurationNotice(message: submitError)
-                    } footer: { Text("Approval groups these editions as one work. Each edition keeps its ISBN and copies.") }
+                    }
                 }
                 if busy { ProgressView() }
             }
