@@ -1,5 +1,9 @@
 import SwiftUI
 
+private extension JSON {
+    var copyID: String { self["id"].text }
+}
+
 struct EditionScreen: View {
     let edition: JSON
     var group: [ShelfRow] = []
@@ -111,8 +115,10 @@ struct EditionScreen: View {
         }
         if !copies.isEmpty {
             Section("Your copies") {
-                ForEach(copies, id: \.self) { copy in
-                    NavigationLink { ShelfCopyEditor(copy: copy, title: m["title"].text, format: m["format"]) } label: {
+                ForEach(copies, id: \.copyID) { copy in
+                    NavigationLink {
+                        ShelfCopyEditor(copy: copy, title: m["title"].text, format: m["format"], onSaved: updateCopy)
+                    } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             let state = copy["ownership"].int == 1 ? "Wishlist" : ShelfText.label(ShelfText.reading, copy["readingStatus"].int)
                             let condition = CopyCondition.saved(on: copy, format: m["format"])
@@ -120,6 +126,7 @@ struct EditionScreen: View {
                             if !copy["notes"].text.isEmpty { Text(copy["notes"].text).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                         }
                     }
+                    .accessibilityIdentifier("copy-\(copy.copyID)")
                 }
             }
         }
@@ -156,6 +163,12 @@ struct EditionScreen: View {
         } catch { self.error = error.localizedDescription }
     }
 
+    private func updateCopy(_ saved: JSON) {
+        guard let index = copies.firstIndex(where: { $0.copyID == saved.copyID }) else { return }
+        if saved["deleted"].flag { copies.remove(at: index) }
+        else { copies[index] = saved }
+    }
+
     @MainActor private func loadCopies() async {
         guard signed else { copies = []; return }
         do {
@@ -177,6 +190,7 @@ struct ShelfCopyEditor: View {
     let copy: JSON
     let title: String
     let format: JSON
+    let onSaved: (JSON) -> Void
     @EnvironmentObject private var session: LibrarySession
     @Environment(\.dismiss) private var dismiss
     @State private var ownership: Int
@@ -190,8 +204,9 @@ struct ShelfCopyEditor: View {
     @State private var error = ""
     @State private var errorField = ""
 
-    init(copy: JSON, title: String, format: JSON) {
+    init(copy: JSON, title: String, format: JSON, onSaved: @escaping (JSON) -> Void) {
         self.copy = copy; self.title = title; self.format = format
+        self.onSaved = onSaved
         _ownership = State(initialValue: copy["ownership"].int)
         _condition = State(initialValue: CopyCondition.saved(on: copy, format: format))
         _reading = State(initialValue: copy["readingStatus"].int)
@@ -271,8 +286,10 @@ struct ShelfCopyEditor: View {
         busy = true
         defer { busy = false }
         do {
-            _ = try await session.post("/api/collection", .object(fields))
-            session.changed(); dismiss()
+            let saved = try await session.post("/api/collection", .object(fields))
+            dismiss()
+            onSaved(saved)
+            session.changed()
         } catch {
             errorField = (error as? APIError)?.field ?? ""
             self.error = error.localizedDescription

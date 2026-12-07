@@ -1,5 +1,9 @@
 import SwiftUI
 
+private extension JSON {
+    var scanEditionID: String { self["edition"]["id"].text }
+}
+
 struct ScanScreen: View {
     @EnvironmentObject private var session: LibrarySession
     @State private var entry = ""
@@ -27,9 +31,9 @@ struct ScanScreen: View {
             if let answer {
                 let matches = answer["matches"].items
                 Section(matches.isEmpty ? "No approved edition found" : (answer["kind"].text == "retail" ? "Check the issue and edition" : "Edition found")) {
-                    ForEach(matches, id: \.self) { match in
+                    ForEach(matches, id: \.scanEditionID) { match in
                         shelfRow(match)
-                        ForEach(match["related"].items, id: \.self) { shelfRow($0) }
+                        ForEach(match["related"].items, id: \.scanEditionID) { shelfRow($0) }
                     }
                     if matches.isEmpty {
                         Text(answer["kind"].text == "retail" ? "This retail code has no approved match. Look inside for an ISBN or search the catalog by title." : "Search by title or check another edition.")
@@ -48,7 +52,7 @@ struct ScanScreen: View {
             if let related {
                 Section("Possible matches in your library") {
                     Text([related["title"].text, related["authors"].text].filter { !$0.isEmpty }.joined(separator: " · "))
-                    ForEach(related["related"].items, id: \.self) { shelfRow($0) }
+                    ForEach(related["related"].items, id: \.scanEditionID) { shelfRow($0) }
                     if related["related"].items.isEmpty { Text("No copies matched these details.") }
                 }
             }
@@ -62,7 +66,7 @@ struct ScanScreen: View {
             }
         }
         .onChange(of: session.generation) { _, _ in
-            if !entry.isEmpty { Task { await check() } }
+            if !entry.isEmpty { Task { await check(refreshing: true) } }
         }
     }
 
@@ -89,8 +93,15 @@ struct ScanScreen: View {
         revision = UUID()
         issue = ""; otherIssue = ""; answer = nil; related = nil; pending = false; checkingOthers = false
     }
-    private func check() async {
-        reset()
+    private func check(refreshing: Bool = false) async {
+        if refreshing {
+            // Retain the navigation links while refreshing the counts for the same scan.
+            revision = UUID()
+            checkingOthers = false
+            issue = ""
+        } else {
+            reset()
+        }
         let code = capturedCode ?? ScanCode(raw: entry)
         guard !code.value.isEmpty else { issue = "Enter an ISBN or retail barcode."; return }
         let request = revision
@@ -98,7 +109,12 @@ struct ScanScreen: View {
         defer { if revision == request { pending = false } }
         do {
             let result = try await session.get("/api/scan", query: code.query)
-            if revision == request { answer = result }
+            guard revision == request else { return }
+            answer = result
+            if refreshing && related != nil {
+                if result["matches"].items.isEmpty { await checkOthers() }
+                else { related = nil }
+            }
         } catch { if revision == request { issue = error.localizedDescription } }
     }
     private func checkOthers() async {
