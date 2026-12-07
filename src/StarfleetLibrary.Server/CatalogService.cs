@@ -231,7 +231,11 @@ public sealed class CatalogService(LibraryDatabase db)
         catch (JsonException) { throw new CatalogException("The submission contains invalid edition metadata."); }
         if (metadata is null) throw new CatalogException("Edition metadata is required.");
         if (metadata.ValidationError is { } error) throw new CatalogException(error);
-        definition.Version++; definition.ApprovedMetadata = proposal.Metadata; definition.Title = metadata.Title;
+        var publisher = PublisherDirectory.Resolve(metadata.Publisher, await PublisherDirectory.ApprovedNamesAsync(db, ct));
+        definition.Version++;
+        definition.ApprovedMetadata = publisher == metadata.Publisher ? proposal.Metadata :
+            JsonSerializer.Serialize(metadata with { Publisher = publisher }, Json);
+        definition.Title = metadata.Title;
         definition.CoverAssetId = metadata.CoverAssetId;
         definition.Isbn13 = IsbnUtility.Canonical(metadata.Isbn); proposal.State = ReviewState.Approved;
         Audit(actor ?? proposal.SubmitterId, proposal.Id, "definition.published", reason ?? $"Revision {definition.Version}; {RequiredApprovals} independent approvals.");

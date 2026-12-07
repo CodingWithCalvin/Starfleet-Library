@@ -7,6 +7,7 @@ import {bookScanner} from './book-scanner.js';
 import {adminSections, showMembers} from './admin-members.js?v=reports';
 import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js';
 import {escape, memberIdentity} from './member-avatar.js';
+import {publisherDirectory, publisherField, publisherPicker} from './publisher-picker.js';
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
 
 const $ = selector => document.querySelector(selector);
@@ -503,7 +504,7 @@ const catalogTitleStandard = `<details class="catalog-title-standard">
   </ul>
 </details>`;
 
-function connectBookLookup(form, scannedCode) {
+function connectBookLookup(form, scannedCode, publishers) {
   const fields = form.elements;
   const lookup = form.querySelector('#lookup');
   const isbnStatus = form.querySelector('#lookup-status');
@@ -520,6 +521,7 @@ function connectBookLookup(form, scannedCode) {
       if (!edited.has(name)) fields[name].value = previous;
     }
     beforeLookup.clear();
+    publishers.refresh();
   }
   function fillEdition(result, status = isbnStatus) {
     restoreDraft();
@@ -537,6 +539,7 @@ function connectBookLookup(form, scannedCode) {
       field.value = value;
       clearFormError(field);
     }
+    publishers.refresh();
     if (!fields.isbn.readOnly) fields.isbn.value = result.isbn || '';
     status.hidden = false;
     status.textContent = result.metadataSource ? 'Edition metadata from ' + result.metadataSource + '.' : '';
@@ -682,7 +685,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       <small id="catalog-title-hint">${titleHint}</small>
       ${catalogTitleStandard}
     </div>
-    <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId">${choiceOptions([['none','No story arc'], ...state.arcs.map(a => [a.id, a.name])], 'Infer from references')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label><label>Publisher<input name="publisher" required maxlength="300"></label><label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
+    <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId">${choiceOptions([['none','No story arc'], ...state.arcs.map(a => [a.id, a.name])], 'Infer from references')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section"><legend>COVER ARTWORK</legend><div id="cover-preview"></div><div class="actions"><label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp"></label><button type="button" id="isbn-cover">Find cover by ISBN</button><button type="button" id="publisher-cover">Find publisher cover</button><button type="button" id="remove-cover">Remove cover</button></div><p id="cover-status" class="muted" role="status" hidden></p><small>JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small></fieldset>
     <fieldset class="form-section"><legend>PUBLICATION SOURCE</legend><div class="form-grid">
       <label class="full">Publisher or license-holder page (optional)<input name="officialSourceUrl" type="url" placeholder="https://…" maxlength="2000"></label>
@@ -732,7 +735,8 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   const dialog = form.closest('dialog');
   let coverRequest;
   coverPreview.innerHTML = m.coverAssetId ? cover(m,'upload-preview') : '';
-  connectBookLookup(form, scannedCode);
+  const publishers = publisherPicker(form, api);
+  connectBookLookup(form, scannedCode, publishers);
   function setCover(asset) {
     const id = asset?.id ?? null;
     m.coverAssetId = id;
@@ -812,7 +816,9 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   publisherCover.onclick = () => findCover(publisherCover);
   $('#remove-cover').onclick = () => { coverRequest?.abort(); setCover(null); };
   form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{
-    for(const key of ['title','authors','isbn','publisherIdentifier','publisher','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
+    if (!await publishers.validate()) return;
+    m.publisher=publishers.value();
+    for(const key of ['title','authors','isbn','publisherIdentifier','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
     for(const key of ['format','publicationType','series','pageCount'])m[key]=Number(form.elements[key].value);
     m.kind=m.publicationType===1?1:0;m.storyArcPart=form.elements.storyArcPart.value===''?null:Number(form.elements.storyArcPart.value);
     const path=validationRow?`/api/spreadsheet-imports/validation/${validationRow.id}/submit`:'/api/proposals';
@@ -835,7 +841,7 @@ async function showProposal(id) {
   const current=p.current?.metadata;
   const changed=p.state===0&&current?Object.keys(m).filter(k=>m[k]!==current[k]&&k!=='validationError'):[];
   const source=publicationSource(m);
-  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${escape(m.authors)}</p><p>${formats[m.format]} · ${escape(m.publisher)} ${escape(m.publicationYear)}<br>${escape(m.isbn||m.publisherIdentifier)}</p><p>${escape(seriesNames[m.series])} ${escape(m.bookNumber?'#'+m.bookNumber:'')}</p><p>${p.state===1 ? approvalLabel(p.approvalSource) : states[p.state]+' · '+p.reviews.filter(r=>r.approve).length+' / 3 community approvals'}</p></div></div>${source?`<h3 class="form-section">License evidence</h3>${source}`:''}
+  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${escape(m.authors)}</p><p>${formats[m.format]} · ${escape(m.publisher)} ${p.state===0?'<strong id="new-publisher" hidden> · New publisher</strong>':''} ${escape(m.publicationYear)}<br>${escape(m.isbn||m.publisherIdentifier)}</p><p>${escape(seriesNames[m.series])} ${escape(m.bookNumber?'#'+m.bookNumber:'')}</p><p>${p.state===1 ? approvalLabel(p.approvalSource) : states[p.state]+' · '+p.reviews.filter(r=>r.approve).length+' / 3 community approvals'}</p></div></div>${source?`<h3 class="form-section">License evidence</h3>${source}`:''}
     ${(p.relatedEditions||[]).length?'<h3>Other editions grouped with this book</h3><p class="muted">Confirm these are editions of the same story, not different volumes.</p><ul>'+p.relatedEditions.map(e=>`<li>${escape(e.metadata.title)} · ${formats[e.metadata.format]} · ${escape(e.metadata.isbn||e.metadata.publisherIdentifier)}</li>`).join('')+'</ul>':''}
     ${changed.length?'<h3>Proposed changes</h3>'+changed.map(k=>`<div class="change"><strong>${escape(k)}</strong><del>${escape(current[k]??'—')}</del><ins>${escape(m[k]??'—')}</ins></div>`).join(''):''}
     ${p.state===0 ? catalogTitleStandard : ''}
@@ -846,6 +852,12 @@ async function showProposal(id) {
     ${p.state===1 && p.current && !p.withdrawn ? `<div class="actions"><button class="primary" data-add="0" data-id="${p.editionId}">Add to collection</button><button data-history="${p.editionId}">Revision history</button></div>` : ''}
     <div class="actions"><button data-report="${p.id}" data-is-proposal="true">Report a problem</button></div>
     ${(p.decisions||[]).map(d=>`<p class="notice">Administrator decision: ${escape(d.reason)}</p>`).join('')}<h3 class="form-section">Reviews</h3>${p.reviews.length?p.reviews.map(r=>`<div class="review-comment"><strong>${memberIdentity(r)}</strong> · ${r.approve?'Approved':'Correction requested'}${noteParagraph(r.comment)}</div>`).join(''):'<p class="muted">No community reviews.</p>'}`);
+  const newPublisher = $('#new-publisher');
+  if (newPublisher && m.publisher) {
+    api('/api/catalog/publishers').then(data => {
+      if (newPublisher.isConnected) newPublisher.hidden = publisherDirectory(data).includes(m.publisher);
+    }).catch(() => {}); // Show the marker only after checking the approved list.
+  }
   if($('#review-form')) {
     const save=async approve=>{await api('/api/proposals/'+id+'/review','POST',{approve,confirmsLicense:$('#license-check').checked,confirmsMetadata:$('#metadata-check').checked,comment:$('#review-comment').value});await showProposal(id);if(['submissions','reviews'].includes(state.view))await navigate(state.view,false);};
     $('#review-form').onsubmit=e=>{e.preventDefault();busy(e.submitter,()=>save(true));};

@@ -113,7 +113,7 @@ public static class CatalogWorkbookEndpoints
             if (metadata is null || string.IsNullOrWhiteSpace(metadata.PublisherIdentifier)) return;
             var key = metadata.PublisherIdentifier.Trim();
             if (!byPublisherId.TryGetValue(key, out var matches)) byPublisherId[key] = matches = [];
-            matches.Add((definition.Id, metadata.Publisher.Trim().ToUpperInvariant()));
+            matches.Add((definition.Id, PublisherNames.Standardize(metadata.Publisher).ToUpperInvariant()));
         }
 
         internal Definition? Match(CatalogWorkbookRow row)
@@ -130,7 +130,7 @@ public static class CatalogWorkbookEndpoints
             }
             var publisherId = row.Metadata.PublisherIdentifier.Trim();
             if (publisherId.Length == 0 || !byPublisherId.TryGetValue(publisherId, out var matches)) return match;
-            var publisher = row.Metadata.Publisher.Trim().ToUpperInvariant();
+            var publisher = PublisherNames.Standardize(row.Metadata.Publisher).ToUpperInvariant();
             var candidates = matches.Where(m => publisher.Length == 0 || publisher == m.Publisher).Select(m => m.Id).Distinct().ToArray();
             if (match is not null && (candidates.Length == 0 || candidates.Contains(match.Id))) return match;
             if (match is not null) throw new CatalogException("The publisher identifier belongs to another edition.");

@@ -9,6 +9,9 @@ struct DefinitionEditor: View {
     @State private var draft: DefinitionDraft
     let scannedCode: ScanCode?
     @State private var showingScanner = false
+    @State private var choosingPublisher = false
+    @State private var loadingPublishers = false
+    @State private var publisherLoadError = ""
     @State private var filePicker = false
     @State private var photo: PhotosPickerItem?
     @State private var titleQuery: String
@@ -68,6 +71,11 @@ struct DefinitionEditor: View {
         }
         .navigationTitle(draft.locked ? "Revise definition" : "Submit a book")
         .navigationBarTitleDisplayMode(.inline)
+        .task { await loadPublishers() }
+        .sheet(isPresented: $choosingPublisher) {
+            PublisherSelectionSheet(value: binding("publisher"), directory: draft.publishers,
+                                    loadError: publisherLoadError, retry: loadPublishers)
+        }
         .onChange(of: draft["isbn"]) { _, _ in coverSearch?.cancel() }
         .onDisappear { coverSearch?.cancel() }
         .sheet(isPresented: $showingScanner) {
@@ -198,11 +206,35 @@ struct DefinitionEditor: View {
                 errorLine("storyArcId")
             }.id("storyArcId")
             field("storyArcPart", label: "Part number (0 for omnibus)", keyboard: .numberPad)
-            field("publisher")
+            VStack(alignment: .leading, spacing: 5) {
+                Button { choosingPublisher = true } label: {
+                    let display = draft.publishers?.displayName(for: draft["publisher"]) ?? draft["publisher"]
+                    LabeledContent("Publisher", value: display.isEmpty ? "Choose publisher" : display)
+                }.accessibilityIdentifier("definition-publisher")
+                if let directory = draft.publishers, !draft["publisher"].isEmpty, !directory.isApproved(draft["publisher"]) {
+                    Text("This new publisher will be reviewed with the book definition.").font(.footnote).foregroundStyle(.secondary)
+                }
+                if !publisherLoadError.isEmpty { CurationNotice(message: publisherLoadError) }
+                errorLine("publisher")
+            }.id("publisher")
             field("publicationYear", keyboard: .numberPad)
             field("edition")
             field("pageCount", keyboard: .numberPad)
             field("publisherIdentifier", keyboard: .asciiCapable)
+        }
+    }
+
+    private func loadPublishers() async {
+        guard draft.publishers == nil, !loadingPublishers else { return }
+        loadingPublishers = true
+        publisherLoadError = ""
+        defer { loadingPublishers = false }
+        do {
+            let response = try await session.get("/api/catalog/publishers")
+            try Task.checkCancellation()
+            draft.publishers = try CatalogPublishers(response)
+        } catch {
+            if !Task.isCancelled { publisherLoadError = "Couldn’t load the approved publisher list. " + error.localizedDescription }
         }
     }
 

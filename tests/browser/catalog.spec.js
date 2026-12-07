@@ -314,6 +314,7 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await dialog.getByRole('combobox',{name:'Format',exact:true}).selectOption({label:'E-book'});
   await dialog.getByRole('combobox',{name:'Publication type',exact:true}).selectOption({label:'Comic'});
   await dialog.getByLabel('Publisher',{exact:true}).fill('Test publisher');
+  await dialog.getByRole('button',{name:'Add a new publisher'}).click();
   await dialog.getByLabel('Publisher / issue identifier').fill('BROWSER-TEST-ISSUE');
   const sourceNote = 'The publisher imprint is on the comic’s credits page.';
   await dialog.getByText('Source note (optional)', {exact:true}).click();
@@ -487,7 +488,7 @@ test('publisher fallback fills a new edition and preserves manual edits across I
   await expect(form.getByRole('status')).toHaveText('Edition metadata from Penguin Random House.');
   await expect(form.getByRole('alert')).toBeHidden();
   await expect(form.getByLabel('Title', {exact:true})).toHaveValue('Star Trek Timelines');
-  await expect(form.getByLabel('Publisher', {exact:true})).toHaveValue('DK');
+  await expect(form.getByLabel('Publisher', {exact:true})).toHaveValue('DK (Dorling Kindersley)');
   await expect(format.locator('option:checked')).toHaveText('Hardcover');
   await expect(source).toHaveValue(publisherPage);
   await expect(edit).toHaveValue('First printing');

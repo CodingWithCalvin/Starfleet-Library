@@ -7,6 +7,7 @@ struct DefinitionDraft {
     private var manual = Set<String>()
     private var originalSuggestions: [String: String] = [:]
     var workID = ""
+    var publishers: CatalogPublishers?
     let existing: JSON?
     let proposal: JSON?
     let row: JSON?
@@ -52,7 +53,10 @@ struct DefinitionDraft {
         }
     }
 
-    subscript(_ key: String) -> String { values[key] ?? "" }
+    subscript(_ key: String) -> String {
+        let value = values[key] ?? ""
+        return key == "publisher" ? publishers?.preferredName(for: value) ?? CatalogPublishers.clean(value) : value
+    }
     func readOnly(_ key: String) -> Bool {
         if locked && ["format", "isbn"].contains(key) { return true }
         guard let row else { return false }

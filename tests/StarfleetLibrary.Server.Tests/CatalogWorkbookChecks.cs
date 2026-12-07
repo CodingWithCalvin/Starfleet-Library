@@ -34,13 +34,13 @@ internal static class CatalogWorkbookChecks
             Check(response.StatusCode == HttpStatusCode.Forbidden, "Administrator import accepted an invalid CSRF token.");
         }
 
-        var original = new EditionMetadata { Title = "Workbook fixture", Authors = "Fixture Writer", Publisher = "Fixture Press",
+        var original = new EditionMetadata { Title = "Workbook fixture", Authors = "Fixture Writer", Publisher = "Pocket Books/Star Trek",
             PublisherIdentifier = "Workbook-Original", Format = BookFormat.Hardcover, PageCount = 210, Series = TrekSeries.Voyager };
         var work = new Work { Title = original.Title };
         var edition = new Definition { WorkId = work.Id, Title = original.Title, Version = 2,
             ApprovedMetadata = JsonSerializer.Serialize(original, CatalogService.Json) };
         var retired = new Definition { WorkId = work.Id, Title = "Withdrawn workbook fixture", Version = 1, Withdrawn = true,
-            ApprovedMetadata = JsonSerializer.Serialize(original with { Title = "Withdrawn workbook fixture", PublisherIdentifier = "Workbook-Withdrawn" }, CatalogService.Json) };
+            ApprovedMetadata = JsonSerializer.Serialize(original with { Title = "Withdrawn workbook fixture", Publisher = "Withdrawn Fixture Press", PublisherIdentifier = "Workbook-Withdrawn" }, CatalogService.Json) };
         var copy = new CollectionCopy { EditionId = edition.Id, CurrentPage = 29, Rating = 4, Condition = CopyCondition.Good, Notes = "Private workbook fixture note" };
         var copyData = JsonSerializer.Serialize(copy, CatalogService.Json);
         db.AddRange(work, edition, retired, new PersonalCopy { MemberId = memberId, Id = copy.Id, EditionId = edition.Id, Revision = 1, Data = copyData });
@@ -55,7 +55,7 @@ internal static class CatalogWorkbookChecks
             Check((await CatalogWorkbook.ReadAsync(new MemoryStream(template))).Count == 0, "The starter workbook contains editions.");
             var export = await Download(curator, "export");
             var rows = await CatalogWorkbook.ReadAsync(new MemoryStream(export));
-            Check(rows.Count == approvedCount && rows.Any(r => r.EditionId == edition.Id && r.Version == 2) &&
+            Check(rows.Count == approvedCount && rows.Any(r => r.EditionId == edition.Id && r.Version == 2 && r.Metadata.Publisher == "Pocket Books") &&
                 rows.All(r => r.EditionId != retired.Id), "The export did not select current available editions.");
             using var zip = new ZipArchive(new MemoryStream(export));
             using var sheet = zip.Entries.Single(e => e.FullName.StartsWith("xl/worksheets/") && e.FullName.EndsWith(".xml")).Open();
@@ -67,15 +67,33 @@ internal static class CatalogWorkbookChecks
             Counts(roundTrip, 0, 0, approvedCount, 0);
         }
         Check(await db.Proposals.CountAsync() == proposalCount, "Reimporting an unchanged catalog created a proposal.");
+        var byPublisherId = SpreadsheetChecks.Workbook(["Publisher identifier","Publisher","Title"],
+            [original.PublisherIdentifier, "Pocket", original.Title]);
+        Counts(await Import(owner, byPublisherId), 0, 0, 1, 0);
+
+        var directory = await visitor.GetFromJsonAsync<JsonElement>("/api/catalog/publishers");
+        var names = directory.GetProperty("publishers").EnumerateArray().Select(p => p.GetString()).ToArray();
+        foreach (var (raw, expected) in new[] {
+            ("Pocket Books, Pocket Books/Star Trek", "Pocket Books"), ("  pocket   books / Simon & Schuster ", "Pocket Books"),
+            ("Pioneer, Las Vegas, NV: Pioneer Books, In, Brand: Las Vegas, NV: Pioneer Books, In", "Pioneer Books"),
+            ("DK (Dorling Kindersley)", "DK"), ("Pocket Star", "Pocket Star"), ("Star Trek", "Star Trek"),
+            ("Gallery Books", "Gallery Books"), ("DK Children", "DK Children")
+        })
+            Check((original with { Publisher = raw }).Normalize().Publisher == expected, $"Unexpected publisher for {raw}.");
+        Check(names.Contains("Pocket Books") && !names.Contains(original.Publisher) && !names.Contains("Withdrawn Fixture Press") &&
+            directory.GetProperty("labels").GetProperty("DK").GetString() == "DK (Dorling Kindersley)" &&
+            directory.GetProperty("aliases").GetProperty("Dorling Kindersley").GetString() == "DK",
+            "The publisher picker returned an obsolete label, a withdrawn publisher, or an incorrect display name.");
 
         const string newTitle = "New workbook fixture";
+        const string newPublisher = "New Fixture Press";
         const string changedTitle = "Corrected workbook fixture";
         string[] headers = ["Edition ID", "Work ID", "Version", "Publisher identifier", "Format", "Title", "Authors", "Publisher", "ISBN"];
         var mixed = SpreadsheetChecks.Workbook(headers,
-            ["", work.Id.ToString(), "", "Workbook-New", "Hardcover", newTitle, original.Authors, original.Publisher, ""],
+            ["", work.Id.ToString(), "", "Workbook-New", "Hardcover", newTitle, original.Authors, newPublisher, ""],
             [edition.Id.ToString(), "", "2", "", "", changedTitle, "", "", ""],
             ["", "", "", "", "Hardcover", "Invalid ISBN fixture", original.Authors, original.Publisher, "0000000001"],
-            ["", work.Id.ToString(), "", "Workbook-New", "Hardcover", newTitle, original.Authors, original.Publisher, ""]);
+            ["", work.Id.ToString(), "", "Workbook-New", "Hardcover", newTitle, original.Authors, newPublisher, ""]);
         var imported = await Import(admin, mixed);
         Counts(imported, 1, 1, 0, 2);
         var issues = imported.GetProperty("issues").EnumerateArray().ToArray();
@@ -105,6 +123,16 @@ internal static class CatalogWorkbookChecks
             "Retrying the import added a proposal or altered personal shelves.");
 
         // These identifiers belong solely to this test's work; leave the browser fixture pristine.
+        async Task<bool> PublisherIsListed()
+        {
+            var result = await visitor.GetFromJsonAsync<JsonElement>("/api/catalog/publishers");
+            return result.GetProperty("publishers").EnumerateArray().Any(p => p.GetString() == newPublisher);
+        }
+        Check(!await PublisherIsListed(), "A pending book added a new publisher to the picker.");
+        var newProposal = pending.Single(p => p.EditionId == newEdition.Id);
+        using var approval = await owner.PostAsJsonAsync($"/api/admin/proposals/{newProposal.Id}/approve",
+            new ModerationEndpoints.AdminApproval(null, true, true));
+        Check(approval.IsSuccessStatusCode && await PublisherIsListed(), "The approved publisher was missing from the picker.");
         var proposalIds = pending.Select(p => p.Id).ToArray();
         await db.Audit.Where(e => proposalIds.Contains(e.SubjectId)).ExecuteDeleteAsync();
         await db.Proposals.Where(p => proposalIds.Contains(p.Id)).ExecuteDeleteAsync();

@@ -33,7 +33,7 @@ To permanently close your account, open the danger section at the bottom of **Pr
 The catalog covers officially licensed Star Trek publications, including novels, comics, reference books, technical manuals and guides. Everyone can browse approved definitions, covers and revision history. Members can submit new editions and corrections.
 
 1. Choose **Submit a book**. Tap **Scan barcode** and point the camera at your copy, or enter its ISBN and choose **Look up ISBN**. You can also use **Search by title** with an optional author. Check the suggested title and format against your edition, and fill in missing details by hand. To correct a published edition, open it and choose **Propose correction**. [Catalog title standard](#catalog-title-standard)
-2. Enter the publisher’s name. For publications without an ISBN, enter the publisher or issue identifier. You can leave both the publisher or license-holder link and the source note blank. If your copy has licensing details on its copyright page, you can mention them in the note.
+2. Choose the publisher or imprint printed in your edition. You can search by either **DK** or **Dorling Kindersley** to find **DK (Dorling Kindersley)**. If the publisher is missing, propose its name with the book. Once approved, it appears in the picker for everyone. For publications without an ISBN, enter the publisher or issue identifier. You can leave the publisher link and source note blank or use them to share licensing details from the copyright page.
 3. Submit the definition and follow it in **My submissions**. Three other members can approve the same revision, or an administrator can verify and publish it directly. Replacing a pending proposal starts a new review.
 4. After approval, members can add the edition to Collection or Wishlist. Approved corrections also appear in every collection using that edition. Each member keeps their own copies and reading records.
 
@@ -80,6 +80,8 @@ In **Administration → Book definitions**, open an approved edition and choose 
 Administrators and owners can download the approved, available editions from **Administration → Book definitions** on the website or iPhone. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
 
 For new editions, enter a title, format, publisher and either an ISBN or a publisher/issue identifier. Add authors, series, story arc, and other details as available. To correct existing editions, edit the exported rows and keep their Edition ID, Work ID and Version. Blank cells preserve the current values. If a row has gone stale, export it again before submitting the correction.
+
+The Publisher column uses the catalog name, including **DK**, **Pocket Books**, and **Pioneer Books**. Imports recognize older Pocket Books labels such as “Pocket” and “Pocket Books/Star Trek”. A distinct imprint such as **Pocket Star** has its own entry.
 
 Upload a plain `.xlsx` with up to 5,000 books and 5 MB per file. New and changed rows go through the usual review process. The import summary shows how many editions and revisions were submitted, how many already matched, and which worksheet rows need attention. Use **Review submissions** to inspect the proposals. Catalog imports leave personal collections and wishlists untouched.
 
