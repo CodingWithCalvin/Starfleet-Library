@@ -28,6 +28,7 @@ public static class CatalogEndpoints
         app.MapGet("/api/catalog/publishers", async (LibraryDatabase db, CancellationToken ct) =>
             Results.Ok(new { publishers = await PublisherDirectory.ApprovedNamesAsync(db, ct), aliases = PublisherNames.Aliases,
                 labels = PublisherNames.PickerLabels }));
+        app.MapGet("/api/catalog/incomplete", IncompleteCatalog.List).RequireAuthorization();
         app.MapGet("/api/catalog", async (string? q, int? skip, LibraryDatabase db, CancellationToken ct) =>
         {
             var query = db.Definitions.AsNoTracking().Where(x => x.Version > 0 && !x.Withdrawn);
