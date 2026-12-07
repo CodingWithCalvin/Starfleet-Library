@@ -81,6 +81,26 @@ final class LibraryJourneyTests: XCTestCase {
         for _ in 0..<6 where !add.isHittable { app.swipeUp() }
         XCTAssertTrue(add.isHittable)
         add.tap()
+        XCTAssertTrue(app.staticTexts["Added to your wishlist."].waitForExistence(timeout: 12))
+        let link = app.buttons["Link editions"]
+        for _ in 0..<8 where !link.isHittable { app.swipeUp() }
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Link editions"].waitForExistence(timeout: 10))
+        let query = app.textFields["Title or ISBN"]
+        XCTAssertEqual(query.value as? String, "Scanner print")
+        let findEditions = app.buttons["Find editions"]
+        for _ in 0..<4 where !findEditions.isHittable { app.swipeUp() }
+        findEditions.tap()
+        XCTAssertTrue(app.staticTexts["No matching editions in a different work."].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["Propose edition link"].exists)
+        app.navigationBars["Link editions"].buttons.element(boundBy: 0).tap()
+        let chooseCover = app.buttons["Choose featured cover"]
+        for _ in 0..<8 where !chooseCover.isHittable { app.swipeUp() }
+        chooseCover.tap()
+        XCTAssertTrue(app.navigationBars["Choose featured cover"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["These editions have no cover artwork yet."].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["Propose featured cover"].exists)
+        app.navigationBars["Choose featured cover"].buttons.element(boundBy: 0).tap()
         tabs.buttons["More"].tap()
         if !app.navigationBars["Wishlist"].exists {
             app.buttons["Wishlist"].tap()

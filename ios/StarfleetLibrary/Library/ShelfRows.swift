@@ -135,6 +135,10 @@ struct ShelfGroup: Identifiable {
     let id: String
     let rows: [ShelfRow]
     var representative: ShelfRow { rows.first { !$0.metadata["coverAssetId"].text.isEmpty } ?? rows[0] }
+    var coverAssetID: String {
+        rows.first { !$0.edition["featuredCoverAssetId"].text.isEmpty }?.edition["featuredCoverAssetId"].text
+            ?? representative.metadata["coverAssetId"].text
+    }
     var formatBadges: [String] {
         let counts = Dictionary(grouping: rows, by: \.format).mapValues { $0.reduce(0) { $0 + $1.count } }
         return counts.keys.sorted().map { n in

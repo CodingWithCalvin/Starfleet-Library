@@ -43,7 +43,13 @@ Under **Cover artwork**, choose **Find publisher cover** to look for Simon & Sch
 
 Scanning checks for approved editions first. If an ISBN already has a catalog entry, you can open it. For a comic with a retail UPC, include the small issue barcode in the frame. The scanner puts both codes in **Publisher / issue identifier** when it reads them. Compare any matches with the issue and variant you have in hand.
 
-Editions of the same story can share a work identifier. This groups formats together in cover view while preserving each edition’s publication details.
+A work identifies the book across editions. For example, a paperback and an ebook of the same novel can share a work even though they have different ISBNs. Cover view can then show one title with separate format badges and copy counts. Scanning a paperback still finds its exact edition and shows any other formats on your shelf.
+
+When two approved editions appear on separate covers, open one edition and choose **Link editions**. Search for the other edition by title or ISBN, compare their authors, series and volume, then submit the pair for review. The selected edition provides the work to join. Other editions in the original group keep their current work.
+
+Reviewers can inspect both editions and confirm that they represent the same book. The link takes effect after the usual community or administrator approval. Each copy keeps its ISBN, notes, ownership and reading progress. Titles with similar names, omnibus volumes and individual installments can remain separate works.
+
+To choose the image shown on the grouped cover, open an edition and select **Choose featured cover**. Compare the available artwork and propose the cover you prefer. You can also propose a cover while linking two editions. After review, the shared choice is used in Cover view, including on members’ shelves. Opening an individual edition still shows that edition’s own artwork.
 
 ### Catalog title standard
 

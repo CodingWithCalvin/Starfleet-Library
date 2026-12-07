@@ -175,3 +175,18 @@ body[data-view=profile] .result-bar{display:none}
   #guest-preferences{padding:8px;font-size:12px}
   .profile-card{padding:16px}
 }
+.edition-comparison{table-layout:fixed}
+.edition-comparison :is(th,td){white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+.edition-comparison th:first-child{width:22%}
+#link-proposal select{max-width:100%}
+@media(max-width:500px){.edition-comparison :is(th,td){padding:8px 5px}}
+.cover-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px;margin:12px 0}
+.cover-choice{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;gap:8px;padding:12px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.cover-choice:has(:checked){border-color:var(--accent);background:var(--raised)}
+.cover-choice input[type=radio]{align-self:start;width:18px;min-height:18px;margin:0}
+.cover-choice img,.cover-comparison img{max-width:100%;width:95px;height:140px;object-fit:contain;object-position:left center}
+.cover-choice span{grid-column:1/-1;overflow-wrap:anywhere}
+.cover-choice small{display:block;color:var(--muted)}
+.cover-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.cover-comparison figure{margin:0;overflow-wrap:anywhere}
+.cover-comparison figcaption{font-weight:650;margin-bottom:8px}

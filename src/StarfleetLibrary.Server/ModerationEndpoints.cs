@@ -16,10 +16,12 @@ public static class ModerationEndpoints
             if (!await db.Definitions.AnyAsync(x => x.Id == id && x.Version > 0 && !x.Withdrawn)) return Results.NotFound();
             var rows = await (from p in db.Proposals.AsNoTracking() join member in db.Members.IgnoreQueryFilters() on p.SubmitterId equals member.Id
                 where p.EditionId == id && p.State == ReviewState.Approved orderby p.BaseVersion descending
-                select new { p.Id, p.BaseVersion, p.Metadata, p.SubmittedAt, p.SubmitterId, member.DisplayName }).ToArrayAsync(ct);
+                select new { p.Id, p.BaseVersion, p.Metadata, p.SubmittedAt, p.SubmitterId, member.DisplayName,
+                    TargetEditionId = p.WorkLink == null ? (Guid?)null : p.WorkLink.TargetEditionId,
+                    CoverEditionId = p.WorkCover == null ? (Guid?)null : p.WorkCover.CoverEditionId }).ToArrayAsync(ct);
             var avatars = await ProfileEndpoints.VisibleAvatarUrls(db, AccountAuthentication.UserId(context.User), rows.Select(p => p.SubmitterId), ct);
             var sources = await CatalogService.ApprovalSourcesAsync(db, rows.Select(p => p.Id).ToArray(), ct);
-            return Results.Ok(rows.Select(p => new { p.Id, version = p.BaseVersion + 1, metadata = JsonSerializer.Deserialize<EditionMetadata>(p.Metadata, CatalogService.Json),
+            return Results.Ok(rows.Select(p => new { p.Id, p.TargetEditionId, p.CoverEditionId, version = p.BaseVersion + 1, metadata = JsonSerializer.Deserialize<EditionMetadata>(p.Metadata, CatalogService.Json),
                 submittedAt = DateTimeOffset.FromUnixTimeMilliseconds(p.SubmittedAt), contributor = SharingEndpoints.DisplayName(p.DisplayName),
                 avatarUrl = avatars.GetValueOrDefault(p.SubmitterId),
                 approvalSource = sources[p.Id], initialImport = sources[p.Id] == "initialImport" }));
@@ -77,7 +79,10 @@ public static class ModerationEndpoints
         admin.MapGet("/definitions/{id:guid}", async (Guid id, LibraryDatabase db) =>
         {
             var definition = await db.Definitions.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id); if (definition is null) return Results.NotFound();
-            var proposals = await db.Proposals.AsNoTracking().Where(x => x.EditionId == id).OrderByDescending(x => x.SubmittedAt).ToArrayAsync();
+            var proposals = await db.Proposals.AsNoTracking().Where(x => x.EditionId == id).OrderByDescending(x => x.SubmittedAt)
+                .Select(p => new { p.Id, p.EditionId, p.SubmitterId, p.BaseVersion, p.Metadata, p.State, p.SubmittedAt, p.BootstrapImportId, p.CoverAssetId,
+                    TargetEditionId = p.WorkLink == null ? (Guid?)null : p.WorkLink.TargetEditionId,
+                    CoverEditionId = p.WorkCover == null ? (Guid?)null : p.WorkCover.CoverEditionId }).ToArrayAsync();
             var ids = proposals.Select(x => x.Id).Append(id).ToArray();
             return Results.Ok(new { definition, proposals, audit = await db.Audit.AsNoTracking().Where(x => ids.Contains(x.SubjectId)).OrderByDescending(x => x.CreatedAt).Take(200).ToArrayAsync() });
         });
@@ -93,7 +98,7 @@ public static class ModerationEndpoints
         });
         admin.MapPost("/proposals/{id:guid}/approve", async (Guid id, AdminApproval request, HttpContext context, CatalogService service, CancellationToken ct) =>
         {
-            await service.ApproveAsAdminAsync(AccountAuthentication.UserId(context.User), id, request.Reason, request.ConfirmsLicense, request.ConfirmsMetadata, ct);
+            await service.ApproveAsAdminAsync(AccountAuthentication.UserId(context.User), id, request.Reason, request.ConfirmsLicense, request.ConfirmsMetadata, request.ConfirmsWorkLink, request.ConfirmsWorkCover, ct);
             return Results.NoContent();
         }).RequireRateLimiting("write");
         admin.MapPost("/proposals/{id:guid}/reject", async (Guid id, Decision request, HttpContext context, LibraryDatabase db) =>
@@ -167,7 +172,7 @@ public static class ModerationEndpoints
     private static void Audit(LibraryDatabase db, HttpContext context, Guid subject, string action, string reason) => db.Audit.Add(new() { ActorId = AccountAuthentication.UserId(context.User), SubjectId = subject, Action = action, Reason = reason.Trim() });
     public sealed record ReportRequest(Guid SubjectId, bool IsProposal, string Reason);
     public sealed record Decision(string Reason);
-    public sealed record AdminApproval(string? Reason, bool ConfirmsLicense, bool ConfirmsMetadata);
+    public sealed record AdminApproval(string? Reason, bool ConfirmsLicense, bool ConfirmsMetadata, bool ConfirmsWorkLink = false, bool ConfirmsWorkCover = false);
     public sealed record Availability(bool Withdrawn, string Reason);
     public sealed record MemberAccess(bool IsAdmin, bool Suspended, string Reason);
     public sealed record DeleteMemberRequest(string? Confirmation, string Reason);

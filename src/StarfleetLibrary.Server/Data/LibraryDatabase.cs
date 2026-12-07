@@ -13,6 +13,9 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     public DbSet<Work> Works => Set<Work>();
     public DbSet<Definition> Definitions => Set<Definition>();
     public DbSet<Proposal> Proposals => Set<Proposal>();
+    public DbSet<EditionWorkLink> EditionWorkLinks => Set<EditionWorkLink>();
+    public DbSet<WorkCoverChoice> WorkCoverChoices => Set<WorkCoverChoice>();
+    public DbSet<WorkCoverPreference> WorkCoverPreferences => Set<WorkCoverPreference>();
     public DbSet<Review> Reviews => Set<Review>();
     public DbSet<PersonalCopy> Copies => Set<PersonalCopy>();
     public DbSet<BootstrapImport> BootstrapImports => Set<BootstrapImport>();
@@ -75,6 +78,18 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<Proposal>().HasOne<Member>().WithMany().HasForeignKey(x => x.SubmitterId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Proposal>().HasOne<BootstrapImport>().WithMany().HasForeignKey(x => x.BootstrapImportId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Proposal>().Property(x => x.State).IsConcurrencyToken();
+        model.Entity<EditionWorkLink>().HasKey(x => x.ProposalId);
+        model.Entity<EditionWorkLink>().HasOne<Proposal>().WithOne(x => x.WorkLink).HasForeignKey<EditionWorkLink>(x => x.ProposalId);
+        model.Entity<EditionWorkLink>().HasOne<Definition>().WithMany().HasForeignKey(x => x.TargetEditionId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<WorkCoverChoice>().HasKey(x => x.ProposalId);
+        model.Entity<WorkCoverChoice>().HasOne<Proposal>().WithOne(x => x.WorkCover).HasForeignKey<WorkCoverChoice>(x => x.ProposalId);
+        model.Entity<WorkCoverChoice>().HasOne<Definition>().WithMany().HasForeignKey(x => x.CoverEditionId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<WorkCoverChoice>().Property(x => x.PreviousAssetId).HasMaxLength(64);
+        model.Entity<WorkCoverChoice>().Property(x => x.AssetId).HasMaxLength(64);
+        model.Entity<WorkCoverPreference>().HasKey(x => x.WorkId);
+        model.Entity<WorkCoverPreference>().HasOne<Work>().WithOne().HasForeignKey<WorkCoverPreference>(x => x.WorkId);
+        model.Entity<WorkCoverPreference>().HasOne<Definition>().WithMany().HasForeignKey(x => x.EditionId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<WorkCoverPreference>().Property(x => x.Version).IsConcurrencyToken();
         model.Entity<Review>().HasKey(x => new { x.ProposalId, x.MemberId });
         model.Entity<Review>().HasOne<Proposal>().WithMany().HasForeignKey(x => x.ProposalId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Review>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
@@ -149,6 +164,10 @@ public sealed class Definition
 }
 public sealed class Proposal
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public EditionWorkLink? WorkLink { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public WorkCoverChoice? WorkCover { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid EditionId { get; set; }
     public Guid SubmitterId { get; set; }
@@ -158,6 +177,33 @@ public sealed class Proposal
     public long SubmittedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public Guid? BootstrapImportId { get; set; }
     public string? CoverAssetId { get; set; }
+}
+public sealed class EditionWorkLink
+{
+    public Guid ProposalId { get; set; }
+    public Guid SourceWorkId { get; set; }
+    public Guid TargetEditionId { get; set; }
+    public Guid TargetWorkId { get; set; }
+    public long TargetVersion { get; set; }
+    public string TargetMetadata { get; set; } = "";
+}
+public sealed class WorkCoverPreference
+{
+    public Guid WorkId { get; set; }
+    public Guid? EditionId { get; set; }
+    public long Version { get; set; }
+}
+public sealed class WorkCoverChoice
+{
+    public Guid ProposalId { get; set; }
+    public Guid WorkId { get; set; }
+    public long PreferenceVersion { get; set; }
+    public string? PreviousAssetId { get; set; }
+    public Guid CoverEditionId { get; set; }
+    public Guid CoverWorkId { get; set; }
+    public long CoverVersion { get; set; }
+    public string CoverMetadata { get; set; } = "";
+    public string AssetId { get; set; } = "";
 }
 public sealed class Review
 {
