@@ -74,7 +74,9 @@ struct CurationNotice: View {
     var body: some View {
         if !message.isEmpty {
             Label(message, systemImage: "exclamationmark.circle")
-                .font(.footnote).foregroundStyle(.red).accessibilityLabel("Error. " + message)
+                .font(.footnote).foregroundStyle(.red)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Error. " + message)
         }
     }
 }

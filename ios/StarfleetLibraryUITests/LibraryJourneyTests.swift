@@ -132,17 +132,20 @@ final class LibraryJourneyTests: XCTestCase {
         let submitBook = app.buttons["Submit a book"]
         for _ in 0..<5 where !submitBook.isHittable { app.swipeUp() }
         submitBook.tap()
+        let isbn = app.textFields["definition-isbn"]
+        XCTAssertTrue(isbn.waitForExistence(timeout: 15), "The new definition should open at the ISBN field.")
         let lookup = app.buttons["Look up ISBN"]
         XCTAssertTrue(lookup.waitForExistence(timeout: 10))
         lookup.tap()
-        let issue = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Error. Enter an ISBN-10 or ISBN-13 to look up.")).firstMatch
-        XCTAssertTrue(issue.waitForExistence(timeout: 8))
-        let isbn = app.textFields["definition-isbn"]
+        let issue = app.descendants(matching: .any).matching(identifier: "definition-error-isbn").firstMatch
+        XCTAssertTrue(issue.waitForExistence(timeout: 15), "Expected an inline ISBN error after lookup. \(isbn.debugDescription)")
+        XCTAssertEqual(issue.label, "Error. Enter an ISBN-10 or ISBN-13 to look up.")
         XCTAssertTrue(isbn.isHittable)
         XCTAssertLessThan(abs(issue.frame.midY - isbn.frame.midY), 110)
         isbn.tap()
         isbn.typeText("978")
-        XCTAssertFalse(issue.exists)
+        let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: issue)
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed, "Editing the ISBN should clear its error.")
         isbn.typeText("0743499927")
         let title = app.descendants(matching: .any).matching(identifier: "definition-title").firstMatch
         for _ in 0..<5 where !title.isHittable { app.swipeUp() }

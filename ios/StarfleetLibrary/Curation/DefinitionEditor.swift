@@ -289,7 +289,9 @@ struct DefinitionEditor: View {
                 .textInputAutocapitalization(["isbn", "officialSourceUrl", "publisherIdentifier"].contains(key) ? .never : .sentences)
                 .disabled(draft.readOnly(key))
             errorLine(key)
-        }.id(key)
+        }
+        .accessibilityElement(children: .contain)
+        .id(key)
     }
 
     private func picker(_ key: String, _ names: [String]) -> some View {
@@ -315,7 +317,10 @@ struct DefinitionEditor: View {
     }
 
     @ViewBuilder private func errorLine(_ key: String) -> some View {
-        if errorField == key { CurationNotice(message: errorText) }
+        if errorField == key && !errorText.isEmpty {
+            CurationNotice(message: errorText)
+                .accessibilityIdentifier("definition-error-" + key)
+        }
     }
 
     private func setError(_ key: String, _ error: String) {
