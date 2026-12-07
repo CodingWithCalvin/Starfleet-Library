@@ -2,26 +2,53 @@ import {compareLabels, formats, seriesNames} from './shared/catalog.js';
 import {escape} from './member-avatar.js';
 import {coverChoices} from './featured-covers.js';
 
-export function editionComparison(source, target) {
+export function editionLinkDescription(source, target, state = 0) {
+  const first = formats[source.format]?.toLowerCase();
+  const second = formats[target.format]?.toLowerCase();
+  let editions;
+  if (source.title === target.title) {
+    const formatsLabel = first !== second && first && second ? 'the ' + first + ' and ' + second + ' editions'
+      : first ? 'the two ' + first + ' editions' : 'the two editions';
+    editions = formatsLabel + ' of “' + source.title + '”';
+  } else {
+    editions = '“' + source.title + '” and “' + target.title + '”';
+  }
+  const outcome = state === 1 ? 'Approval linked ' + editions
+    : state === 0 ? 'Approval will link ' + editions : 'This proposal requested a link between ' + editions;
+  const publication = source.kind === 1 ? 'comic' : 'book';
+  return outcome + ' as one ' + publication + ' in Cover view. Each edition keeps its ISBN, and members keep their individual copies.';
+}
+
+export function editionComparison(source, target, hasExistingLinks = false) {
+  const headings = [source, target].map((m, i) => {
+    const format = formats[m.format] || 'Edition';
+    if (source.format !== target.format) return format;
+    const id = m.isbn || m.publisherIdentifier;
+    const other = i === 0 ? target : source;
+    return format + ' · ' + (id && id !== (other.isbn || other.publisherIdentifier) ? id : i + 1);
+  });
+  const groupNote = hasExistingLinks
+    ? `<p>Only the <strong>${escape(headings[0])}</strong> edition will join the <strong>${escape(headings[1])}</strong> group. Its other linked editions will stay in their current group.</p>`
+    : '';
   const rows = [
-    ['Title', m => m.title], ['Author', m => m.authors], ['Format', m => formats[m.format]],
+    ['Title', m => m.title], ['Author', m => m.authors],
     ['ISBN', m => m.isbn], ['Publisher identifier', m => m.publisherIdentifier],
     ['Series', m => [seriesNames[m.series], m.bookNumber && '#' + m.bookNumber].filter(Boolean).join(' · ')]
   ];
   const visible = rows.filter(([label, get]) => {
-    if (label === 'Title' || label === 'Format') return true;
+    if (label === 'Title') return true;
     if (label === 'ISBN' || label === 'Publisher identifier') return get(source) || get(target);
     return get(source) !== get(target);
   });
-  return `<div class="table-wrap"><table class="edition-comparison" aria-label="Compare editions"><thead><tr><th scope="col">Detail</th><th scope="col">Edition to move</th><th scope="col">Edition to join</th></tr></thead>
-    <tbody>${visible.map(([label, get]) => `<tr><th scope="row">${label}</th><td>${escape(get(source) || '—')}</td><td>${escape(get(target) || '—')}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-wrap"><table class="edition-comparison" aria-label="Compare editions"><thead><tr><th scope="col">Detail</th><th scope="col">${escape(headings[0])}</th><th scope="col">${escape(headings[1])}</th></tr></thead>
+    <tbody>${visible.map(([label, get]) => `<tr><th scope="row">${label}</th><td>${escape(get(source) || '—')}</td><td>${escape(get(target) || '—')}</td></tr>`).join('')}</tbody></table></div>${groupNote}`;
 }
 
 export function linkEditions(source, {modal, api, busy, submitted}) {
-  modal('Link editions', `<p>Find another edition of <strong>${escape(source.metadata.title)}</strong>. If approved, this edition will join the selected edition’s work and share its cover group.</p>
+  modal('Link editions', `<p>Find another edition of <strong>${escape(source.metadata.title)}</strong> to link with this one. Once approved, the editions appear together in Cover view.</p>
     <form id="link-search" class="lookup-row"><label>Search the catalog by title or ISBN<input name="query" type="search" maxlength="200" value="${escape(source.metadata.title)}" required></label><button type="submit">Find editions</button></form>
     <p id="link-results" role="status"></p>
-    <form id="link-proposal" hidden><label>Edition to join<select name="targetEditionId" required></select></label><div id="link-comparison" class="form-section"></div>
+    <form id="link-proposal" hidden><label>Edition to link with<select name="targetEditionId" required></select></label><div id="link-comparison" class="form-section"></div>
       <button class="primary" type="submit" disabled>Submit link for review</button></form>`);
   const search = document.querySelector('#link-search');
   const query = search.elements.query;
@@ -58,7 +85,7 @@ export function linkEditions(source, {modal, api, busy, submitted}) {
         select.add(new Option(label, item.id));
       }
       proposal.hidden = !matches.size;
-      status.textContent = matches.size ? 'Choose an edition to compare.' : 'No matching editions in another work. Try another title or ISBN.';
+      status.textContent = matches.size ? 'Choose an edition to compare before proposing a link.' : 'No matching editions available to link. Try another title or ISBN.';
       if (result.total > result.editions.length) status.textContent += ' Use a more specific search to narrow the results.';
     }, query);
   };

@@ -7,7 +7,7 @@ final class EditionLinkTests: XCTestCase {
         let link: JSON = .object(["targetEdition": target])
         let cover: JSON = .object(["edition": target])
         let review = ProposalWorkReview(.object(["workLink": link, "workCover": cover]))
-        XCTAssertTrue(review.summary?.contains("selected artwork") == true)
+        XCTAssertTrue(review.changesCover)
         XCTAssertFalse(review.allowsApproval(linkConfirmed: true, coverConfirmed: false))
         XCTAssertFalse(review.allowsApproval(linkConfirmed: false, coverConfirmed: true))
         XCTAssertTrue(review.allowsApproval(linkConfirmed: true, coverConfirmed: true))
@@ -17,6 +17,49 @@ final class EditionLinkTests: XCTestCase {
         XCTAssertEqual(linkOnly.confirmationFields(linkConfirmed: true, coverConfirmed: false), ["confirmsWorkLink": .bool(true)])
         let stale = ProposalWorkReview(.object(["workLink": .object(["targetEdition": target, "stale": .bool(true)])]))
         XCTAssertFalse(stale.allowsApproval(linkConfirmed: true, coverConfirmed: true))
+    }
+
+    func testLinkReviewDescribesTheTwoEditionsAndWhatHappenedToCopies() throws {
+        let ebook: JSON = .object(["title": .string("A Fury Scorned"), "format": .number(2), "isbn": .string("9780743421218")])
+        let paperback: JSON = .object(["title": .string("A Fury Scorned"), "format": .number(0), "isbn": .string("9780671527037")])
+        var proposal: [String: JSON] = [
+            "state": .number(0), "metadata": ebook, "workLink": .object(["targetEdition": .object(["metadata": paperback])])
+        ]
+        let pending = ProposalWorkReview(.object(proposal))
+        XCTAssertEqual(pending.heading, "Link these editions")
+        XCTAssertEqual(pending.editionLabels.first, "E-book")
+        XCTAssertEqual(pending.editionLabels.second, "Paperback")
+        let summary = try XCTUnwrap(pending.summary)
+        XCTAssertEqual(summary, "Approval will link the e-book and paperback editions of “A Fury Scorned” as one book in Cover view. Each edition keeps its ISBN, and members keep their individual copies.")
+        XCTAssertNil(pending.existingLinksNote)
+        proposal["relatedEditions"] = .array([.object(["id": .string("another-edition")])])
+        let group = try XCTUnwrap(ProposalWorkReview(.object(proposal)).existingLinksNote)
+        XCTAssertTrue(group.contains("Only the e-book will join the paperback’s group"))
+        XCTAssertTrue(group.contains("Other editions already linked to the e-book will stay in their current group"))
+
+        proposal["state"] = .number(1)
+        let approved = ProposalWorkReview(.object(proposal))
+        XCTAssertEqual(approved.heading, "Editions linked")
+        XCTAssertNil(approved.existingLinksNote)
+        XCTAssertTrue(try XCTUnwrap(approved.summary).contains("Approval linked"))
+        for (state, heading) in [(2, "Edition link rejected"), (3, "Edition link superseded")] {
+            proposal["state"] = .number(Double(state))
+            let closed = ProposalWorkReview(.object(proposal))
+            XCTAssertEqual(closed.heading, heading)
+            XCTAssertTrue(try XCTUnwrap(closed.summary).contains("This proposal requested a link"))
+            XCTAssertNil(closed.existingLinksNote)
+        }
+    }
+
+    func testSameFormatAndUnspecifiedEditionsHaveDistinctHeadings() {
+        let comic: JSON = .object(["kind": .number(1), "format": .number(0)])
+        let pair = EditionLinkLabels(comic, comic)
+        XCTAssertEqual(pair.first, "First paperback")
+        XCTAssertEqual(pair.second, "Second paperback")
+        XCTAssertTrue(pair.explanation(state: 0).contains("the two paperback editions as one comic"))
+        let missing = EditionLinkLabels(.null, .null)
+        XCTAssertEqual(missing.first, "First edition")
+        XCTAssertEqual(missing.second, "Second edition")
     }
 
     func testReviewUsesExactBaseAndOnlyShowsChangedPublicFields() throws {
