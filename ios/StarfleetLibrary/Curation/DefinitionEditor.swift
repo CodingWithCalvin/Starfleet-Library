@@ -23,8 +23,7 @@ struct DefinitionEditor: View {
     @State private var searchResults: [JSON] = []
     @State private var works: [JSON]
     private static let arcs = ShelfReference.shared.arcs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    @State private var errorField = ""
-    @State private var errorText = ""
+    @State private var fieldErrors: [String: (value: String, message: String)] = [:]
     @State private var status = ""
     @State private var titleStatus = ""
     @State private var workStatus = ""
@@ -183,10 +182,10 @@ struct DefinitionEditor: View {
             if !draft.locked && !draft.readOnly("isbn") {
                 DisclosureGroup("Search by title") {
                     TextField("Book title to search", text: $titleQuery)
-                        .onChange(of: titleQuery) { _, _ in resetLookup() }.id("title-query")
+                        .onChange(of: titleQuery) { _, _ in resetLookup(for: "title-query") }.id("title-query")
                     errorLine("title-query")
                     TextField("Author (optional)", text: $authorQuery)
-                        .onChange(of: authorQuery) { _, _ in resetLookup() }.id("author-query")
+                        .onChange(of: authorQuery) { _, _ in resetLookup(for: "author-query") }.id("author-query")
                     errorLine("author-query")
                     Button("Find editions") { Task { await lookupTitle() } }.disabled(busy)
                     if loading == "title-query" { ProgressView("Searching editions") }
@@ -365,8 +364,9 @@ struct DefinitionEditor: View {
 
     private func binding(_ key: String) -> Binding<String> {
         Binding(get: { draft[key] }, set: { value in
-            if key == "isbn" { resetLookup() }
-            if errorField == key { errorText = "" }
+            guard value != draft[key] else { return }
+            if key == "isbn" { resetLookup(for: key) }
+            fieldErrors.removeValue(forKey: key)
             draft.edit(key, value)
             clearChangedCoverError()
         })
@@ -379,8 +379,8 @@ struct DefinitionEditor: View {
     }
 
     @ViewBuilder private func errorLine(_ key: String) -> some View {
-        if errorField == key && !errorText.isEmpty {
-            CurationNotice(message: errorText)
+        if let issue = fieldErrors[key], issue.value == draft[key] {
+            CurationNotice(message: issue.message)
                 .accessibilityIdentifier("definition-error-" + key)
         }
         if let issue = coverError, issue.field == key, !coverSearchContext.changedInput(for: key, since: issue.context) {
@@ -396,26 +396,25 @@ struct DefinitionEditor: View {
                 focusedField = key
             }
         } else {
-            errorField = key
-            errorText = error
+            fieldErrors[key] = (value: draft[key], message: error)
         }
         scrollField = key
         scrollRequest += 1
     }
 
-    private func resetLookup() {
+    private func resetLookup(for field: String) {
         lookupRevision += 1
         searchResults = []
         status = ""
         titleStatus = ""
-        if ["isbn", "title-query", "author-query"].contains(errorField) { errorText = "" }
+        fieldErrors.removeValue(forKey: field)
     }
 
     private func run(_ field: String, operation: () async throws -> Void) async {
         guard !busy else { return }
         busy = true
         loading = field
-        errorText = ""
+        fieldErrors.removeValue(forKey: field)
         let revision = lookupRevision
         defer { busy = false; loading = "" }
         do { try await operation() }

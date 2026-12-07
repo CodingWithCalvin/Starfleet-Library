@@ -176,9 +176,14 @@ final class LibraryJourneyTests: XCTestCase {
         chooser.buttons["Cancel"].tap()
         XCTAssertTrue(findCovers.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Remove cover"].exists)
-        for _ in 0..<12 where !isbn.isHittable { app.swipeDown() }
-        XCTAssertTrue(isbn.isHittable)
-        XCTAssertTrue(issue.exists, "An unrelated ISBN lookup error should survive a successful title-only cover search.")
+        // The ISBN field, its inline message and the lookup button are consecutive
+        // Form rows. Bring both controls on screen before inspecting the message.
+        for _ in 0..<12 where !isbn.isHittable || !lookup.isHittable { app.swipeDown() }
+        XCTAssertTrue(isbn.isHittable && lookup.isHittable)
+        let restoredIssue = app.descendants(matching: .any).matching(identifier: "definition-error-isbn").firstMatch
+        XCTAssertTrue(restoredIssue.waitForExistence(timeout: 5),
+                      "Expected the independent ISBN error between \(isbn.debugDescription) and \(lookup.debugDescription).")
+        XCTAssertEqual(restoredIssue.label, "Error. Enter an ISBN-10 or ISBN-13 to look up.")
         isbn.tap()
         isbn.typeText("9780743499927")
         for _ in 0..<12 where !findCovers.isHittable { app.swipeUp() }
