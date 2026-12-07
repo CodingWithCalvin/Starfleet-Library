@@ -12,6 +12,8 @@ struct DefinitionEditor: View {
     @State private var choosingPublisher = false
     @State private var loadingPublishers = false
     @State private var publisherLoadError = ""
+    @State private var choosingUploadSource = false
+    @State private var photoPicker = false
     @State private var filePicker = false
     @State private var photo: PhotosPickerItem?
     @State private var titleQuery: String
@@ -28,6 +30,7 @@ struct DefinitionEditor: View {
     @State private var coverCaption = ""
     @State private var coverActivity = ""
     @State private var coverSearch: Task<Void, Never>?
+    @State private var coverChoices: ISBNCoverChoices?
     @State private var busy = false
     @State private var loading = ""
     @State private var lookupRevision = 0
@@ -76,8 +79,20 @@ struct DefinitionEditor: View {
             PublisherSelectionSheet(value: binding("publisher"), directory: draft.publishers,
                                     loadError: publisherLoadError, retry: loadPublishers)
         }
-        .onChange(of: draft["isbn"]) { _, _ in coverSearch?.cancel() }
-        .onDisappear { coverSearch?.cancel() }
+        .onChange(of: draft["isbn"]) { _, _ in endCoverLookup() }
+        .onChange(of: draft["coverAssetId"]) { _, _ in endCoverLookup() }
+        .onDisappear {
+            if coverSearch != nil { endCoverLookup() }
+        }
+        .sheet(item: $coverChoices) { choices in
+            ISBNCoverChooser(choices: choices, title: draft["title"]) { id in
+                if coverChoices?.id == choices.id,
+                   let asset = choices.choice(id, forISBN: draft["isbn"], currentCoverID: draft["coverAssetId"]) {
+                    selectCover(asset)
+                }
+            }
+        }
+        .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images)
         .sheet(isPresented: $showingScanner) {
             LookupScanner { raw in
                 showingScanner = false
@@ -268,16 +283,46 @@ struct DefinitionEditor: View {
                 CoverImage(assetID: draft["coverAssetId"], title: draft["title"]).frame(width: 100, height: 150)
                 if !coverCaption.isEmpty { Text(coverCaption).font(.caption).foregroundStyle(.secondary) }
             }
-            PhotosPicker("Choose from Photos", selection: $photo, matching: .images).disabled(busy)
-            Button("Choose image file") { filePicker = true }.disabled(busy)
-            Button("Find cover by ISBN") { findCover(publisherOnly: false) }.disabled(busy)
-            Button("Find publisher cover") { findCover(publisherOnly: true) }.disabled(busy)
-            if !draft["coverAssetId"].isEmpty {
-                Button("Remove cover", role: .destructive) { draft.edit("coverAssetId", ""); coverCaption = "" }.disabled(busy)
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    endCoverLookup()
+                    choosingUploadSource = true
+                } label: {
+                    Label("Upload cover", systemImage: "photo.badge.plus").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .confirmationDialog("Upload cover", isPresented: $choosingUploadSource) {
+                    Button("Choose from Photos") { photoPicker = true }
+                    Button("Choose image file") { filePicker = true }
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { coverActions }
+                    VStack(alignment: .leading) { coverActions }
+                }
+                .buttonStyle(.borderless)
+                .font(.subheadline)
+            }.disabled(busy)
+            if !coverActivity.isEmpty {
+                ProgressView(coverActivity)
+            } else if loading == "coverAssetId" {
+                ProgressView("Uploading cover…")
             }
-            if loading == "coverAssetId" { ProgressView(coverActivity.isEmpty ? "Uploading cover…" : coverActivity) }
             errorLine("coverAssetId")
         }.id("coverAssetId")
+    }
+
+    @ViewBuilder private var coverActions: some View {
+        Button("ISBN covers") { findCover(publisherOnly: false) }
+            .accessibilityLabel("Find cover by ISBN")
+        Button("Publisher cover") { findCover(publisherOnly: true) }
+            .accessibilityLabel("Find publisher cover")
+        if !draft["coverAssetId"].isEmpty {
+            Button("Remove", role: .destructive) {
+                endCoverLookup()
+                draft.edit("coverAssetId", "")
+                coverCaption = ""
+            }.accessibilityLabel("Remove cover")
+        }
     }
 
     private func field(_ key: String, label: String? = nil, keyboard: UIKeyboardType = .default, multiline: Bool = false) -> some View {
@@ -356,27 +401,51 @@ struct DefinitionEditor: View {
     }
 
     private func findCover(publisherOnly: Bool) {
-        guard !busy, coverSearch == nil else { return }
-        let isbn = draft["isbn"].trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !isbn.isEmpty else { setError("isbn", "Enter an ISBN to find a cover."); return }
+        guard !busy else { return }
+        endCoverLookup()
+        let isbn = draft["isbn"]
+        let currentCoverID = draft["coverAssetId"]
+        guard !isbn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { setError("isbn", "Enter an ISBN to find a cover."); return }
         guard let path = isbnPath(isbn) else { setError("isbn", "Enter a valid ISBN."); return }
         let query = publisherOnly ? draft.publisherCoverQuery : [:]
+        errorText = ""
+        coverActivity = publisherOnly ? "Finding publisher cover…" : "Finding covers…"
         coverSearch = Task {
-            coverActivity = publisherOnly ? "Finding publisher cover…" : "Finding cover…"
-            defer { coverActivity = ""; coverSearch = nil }
-            await run("coverAssetId") {
-                let asset = try await session.post("/api/covers/isbn/" + path, query: query)
-                try Task.checkCancellation()
-                if isbn == draft["isbn"].trimmingCharacters(in: .whitespacesAndNewlines) { selectCover(asset) }
+            defer { if !Task.isCancelled { coverActivity = ""; coverSearch = nil } }
+            do {
+                let endpoint = "/api/covers/isbn/" + path + (publisherOnly ? "" : "/choices")
+                let response = try await session.post(endpoint, query: query)
+                guard !Task.isCancelled, isbn == draft["isbn"], currentCoverID == draft["coverAssetId"] else { return }
+                if publisherOnly {
+                    selectCover(response)
+                } else {
+                    let choices = try ISBNCoverChoices(response: response, isbn: isbn, currentCoverID: currentCoverID)
+                    if choices.covers.isEmpty {
+                        setError("coverAssetId", choices.incomplete
+                            ? "No covers were returned. Some sources could not be reached. Try again."
+                            : "No covers found for this ISBN.")
+                    } else {
+                        coverChoices = choices
+                    }
+                }
+            } catch {
+                if !Task.isCancelled, isbn == draft["isbn"], currentCoverID == draft["coverAssetId"] {
+                    setError("coverAssetId", error.localizedDescription)
+                }
             }
         }
     }
 
+    private func endCoverLookup() {
+        coverSearch?.cancel()
+        coverSearch = nil
+        coverChoices = nil
+        coverActivity = ""
+    }
+
     private func selectCover(_ asset: JSON) {
         draft.edit("coverAssetId", asset["id"].text)
-        let width = asset["width"].int, height = asset["height"].int
-        let dimensions = width > 0 && height > 0 ? "\(width) × \(height) px" : ""
-        coverCaption = [asset["source"].text, dimensions].filter { !$0.isEmpty }.joined(separator: " · ")
+        coverCaption = [asset["source"].text, ISBNCoverChoices.dimensions(of: asset)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func lookupISBN() async {

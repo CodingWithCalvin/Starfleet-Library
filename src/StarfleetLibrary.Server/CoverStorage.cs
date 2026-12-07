@@ -32,6 +32,8 @@ public sealed class CoverStorage
         else throw new InvalidOperationException("Configure Azure cover storage before starting the service.");
     }
 
+    private sealed record CoverChoice(string Id, int Width, int Height, int Bytes, string Source);
+
     public static async Task<bool> CanUseAsync(LibraryDatabase db, string id, Guid member, CancellationToken ct) =>
         await db.CoverUploads.AnyAsync(x => x.AssetId == id && x.MemberId == member, ct) ||
         await db.Definitions.AnyAsync(x => x.CoverAssetId == id && x.Version > 0 && !x.Withdrawn, ct) ||
@@ -139,6 +141,20 @@ public sealed class CoverStorage
             var (image, provider) = await IsbnCoverLookup.FindAsync(client, canonical, source == "publisher", title, page, context.RequestAborted);
             var asset = await storage.SaveAsync(image, AccountAuthentication.UserId(context.User), db, context.RequestAborted);
             return Results.Ok(new { asset.Id, asset.Width, asset.Height, asset.Bytes, source = provider });
+        }).RequireAuthorization().RequireRateLimiting("write");
+        app.MapPost("/api/covers/isbn/{isbn}/choices", async (string isbn, HttpContext context, IHttpClientFactory clients,
+            CoverStorage storage, LibraryDatabase db, CancellationToken ct) =>
+        {
+            var canonical = IsbnUtility.Canonical(isbn) ?? throw new CatalogException("Enter a valid ISBN first.", field: "isbn");
+            using var client = clients.CreateClient("coverLookup");
+            var result = await IsbnCoverLookup.FindChoicesAsync(client, canonical, ct);
+            var covers = new List<CoverChoice>();
+            foreach (var choice in result.Covers)
+            {
+                var asset = await storage.SaveAsync(choice.Image, AccountAuthentication.UserId(context.User), db, ct);
+                covers.Add(new(asset.Id, asset.Width, asset.Height, asset.Bytes, choice.Source));
+            }
+            return Results.Ok(new { covers, result.Incomplete });
         }).RequireAuthorization().RequireRateLimiting("write");
         app.MapMethods("/api/covers/{id}", [HttpMethods.Get, HttpMethods.Head], async (string id, HttpContext context, LibraryDatabase db, CoverStorage storage) =>
         {

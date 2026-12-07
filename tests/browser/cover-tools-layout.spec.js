@@ -1,0 +1,94 @@
+import {expect, test} from '@playwright/test';
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC5kAAAAASUVORK5CYII=', 'base64');
+const covers = ['Open Library','Google Books','Simon & Schuster'].map((source,index) => ({
+  id:'test-cover-' + index, source, width:600 + index, height:900 + index
+}));
+
+function luminance(color) {
+  const rgb = color.match(/\d+(\.\d+)?/g).slice(0,3).map(value => Number(value) / 255);
+  const linear = rgb.map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+  return linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722;
+}
+
+for (const device of [
+  {name:'desktop',viewport:{width:1280,height:900},touch:false,theme:'light'},
+  {name:'phone',viewport:{width:375,height:812},touch:true,theme:'dark'}
+]) {
+  test.describe(device.name, () => {
+    test.use({
+      viewport:device.viewport, hasTouch:device.touch, colorScheme:device.theme,
+      isMobile:async ({browserName}, use) => use(device.touch && browserName !== 'firefox')
+    });
+
+    test('cover tools fit the form, open a file chooser and show a readable choice grid', async ({page}) => {
+      await page.route('**/api/account', route => route.fulfill({json:{member:{id:'reader',displayName:'Reader',hasPassword:true}}}));
+      await page.route('**/api/catalog?*', route => route.fulfill({json:{total:0,editions:[]}}));
+      await page.route('**/api/collection', route => route.fulfill({json:{copies:[],editions:[],withdrawn:[]}}));
+      await page.route('**/api/covers', route => route.fulfill({json:{id:'test-cover-upload'}}));
+      await page.route('**/api/covers/test-cover-*', route => route.fulfill({contentType:'image/png',body:png}));
+      await page.route('**/api/covers/isbn/*/choices', route => route.fulfill({json:{covers,incomplete:false}}));
+      await page.goto('/?view=catalog');
+      await expect(page.locator('html')).toHaveAttribute('data-theme',device.theme);
+      await page.getByRole('button', {name:'Submit a book',exact:true}).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByLabel('ISBN', {exact:true}).fill('9780743499446');
+      const artwork = dialog.getByRole('group', {name:'Cover artwork'});
+      const upload = artwork.getByLabel('Upload cover');
+      await expect(upload).toHaveAccessibleDescription(/JPEG, PNG or WebP, up to 5 MB/);
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), upload.click()]);
+      const filename = 'Starfleet-'.repeat(16) + 'front.png';
+      await chooser.setFiles({name:filename, mimeType:'image/png', buffer:png});
+      await expect(artwork.locator('#cover-preview img')).toHaveAttribute('src','/api/covers/test-cover-upload');
+      expect(await upload.evaluate(input => input.files[0].name)).toBe(filename);
+      const lookup = artwork.getByRole('button', {name:'Find cover by ISBN'});
+      await lookup.click();
+      const choices = artwork.getByRole('region', {name:'ISBN cover choices'});
+      await expect(choices.getByText('3 covers found. Choose a cover to use.')).toBeFocused();
+      const buttons = choices.getByRole('button', {name:/^Use cover /});
+      await expect(buttons).toHaveCount(covers.length);
+      await expect(buttons.last()).toHaveAccessibleName(/Simon & Schuster, 602 × 902 px/);
+      await expect.poll(() => buttons.locator('img').evaluateAll(images => images.every(image => image.naturalWidth > 0))).toBe(true);
+
+      const geometry = await artwork.evaluate(panel => {
+        const rect = element => element.getBoundingClientRect();
+        const file = panel.querySelector('input[type=file]');
+        const hint = rect(panel.querySelector('#cover-file-hint'));
+        const tools = [...panel.querySelectorAll('.cover-tools button')].map(rect);
+        const cards = [...panel.querySelectorAll('.isbn-cover-grid button')].map(rect);
+        const bounds = rect(panel);
+        const fileStyle = getComputedStyle(file), selector = getComputedStyle(file,'::file-selector-button');
+        return {
+          fileWidth:rect(file).width, fileColor:fileStyle.color, buttonColor:selector.color,
+          buttonBackground:selector.backgroundColor, fileBackground:fileStyle.backgroundColor,
+          fits:[rect(file),...tools,...cards].every(box => box.left >= bounds.left - 1 && box.right <= bounds.right + 1),
+          ordered:rect(file).bottom <= hint.top + 1 && hint.bottom <= tools[0].top + 1 &&
+            Math.max(...tools.map(box => box.bottom)) <= cards[0].top,
+          height:Math.min(...tools.map(box => box.height)),
+          buttonsWide:Math.max(...tools.map(box => box.width)),
+          actionRows:new Set(tools.map(box => Math.round(box.top))).size,
+          columns:new Set(cards.map(box => Math.round(box.left))).size,
+          dialogOverflow:panel.closest('dialog').scrollWidth - panel.closest('dialog').clientWidth
+        };
+      });
+      expect(geometry.fits).toBe(true);
+      expect(geometry.ordered).toBe(true);
+      expect(geometry.dialogOverflow).toBeLessThanOrEqual(1);
+      expect(geometry.fileWidth).toBeLessThan(430);
+      expect(geometry.buttonsWide).toBeLessThan(200);
+      expect(geometry.height).toBeGreaterThanOrEqual(device.touch ? 40 : 32);
+      expect(geometry.actionRows).toBe(device.touch ? 2 : 1);
+      expect(geometry.columns).toBe(device.touch ? 2 : 3);
+      expect(geometry.buttonColor).toBe(geometry.fileColor);
+      expect(geometry.buttonBackground).not.toBe(geometry.fileBackground);
+      const colors = [geometry.buttonColor,geometry.buttonBackground].map(luminance);
+      expect((Math.max(...colors) + .05) / (Math.min(...colors) + .05)).toBeGreaterThanOrEqual(4.5);
+
+      await buttons.last().click();
+      await expect(choices).toBeHidden();
+      await expect(lookup).toBeFocused();
+      await expect(artwork.locator('#cover-preview img')).toHaveAttribute('src','/api/covers/test-cover-2');
+      await expect(upload).toHaveValue('');
+    });
+  });
+}
