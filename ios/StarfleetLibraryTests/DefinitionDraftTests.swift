@@ -8,6 +8,21 @@ final class DefinitionDraftTests: XCTestCase {
         "storyArcId": .string("a-time-to"), "storyArcPart": .number(2), "coverAssetId": .string("test-cover")
     ])
 
+    func testPublisherCoverQueryOnlySharesTheOfficialBookPath() {
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        XCTAssertEqual(draft.publisherCoverQuery, ["source": "publisher"])
+        draft.edit("title", "  A Time to Heal ")
+        let path = "/books/A-Time-to-Heal/David-Mack/9780743499927"
+        let product = "https://www.simonandschuster.com" + path
+        draft.edit("officialSourceUrl", product + "?campaign=abc#reviews")
+        XCTAssertEqual(draft.publisherCoverQuery, ["source": "publisher", "title": "A Time to Heal", "page": product])
+        for unrelated in ["https://example.org" + path, "https://www.simonandschuster.com/account",
+                          "http://www.simonandschuster.com" + path, "https://reading@www.simonandschuster.com" + path] {
+            draft.edit("officialSourceUrl", unrelated)
+            XCTAssertNil(draft.publisherCoverQuery["page"])
+        }
+    }
+
     func testLookupKeepsHumanEditsAndClearsOnlyOldSuggestions() {
         var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
         draft.edit("format", "2")

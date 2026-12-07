@@ -37,6 +37,8 @@ The catalog covers officially licensed Star Trek publications, including novels,
 
 Enter the ISBN printed on your edition. The lookup starts with Open Library. If it misses, the site checks Google Books when configured, the Penguin Random House distributor catalog, and the K10plus library catalog. You can search an ISBN from any publisher. The form names the source of a match and leaves the format for you to choose when the source cannot confirm it. If every source misses, you can still enter the book by hand and submit it for review.
 
+Under **Cover artwork**, choose **Find publisher cover** to look for Simon & Schuster’s high-resolution front cover or artwork from Penguin Random House for that ISBN. Enter the book’s title to help locate the file. If the title on Simon & Schuster’s site is different, the edition’s optional publisher link can help identify the image. Check the preview, source, and dimensions before submitting. **Find cover by ISBN** also checks Open Library.
+
 Scanning checks for approved editions first. If an ISBN already has a catalog entry, you can open it. For a comic with a retail UPC, include the small issue barcode in the frame. The scanner puts both codes in **Publisher / issue identifier** when it reads them. Compare any matches with the issue and variant you have in hand.
 
 Editions of the same story can share a work identifier. This groups formats together in cover view while preserving each edition’s publication details.

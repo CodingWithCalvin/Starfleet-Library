@@ -367,6 +367,42 @@ test('ISBN cover search shows progress, retries beside the artwork, and previews
   await expect(artwork.getByRole('status')).toBeHidden();
 });
 
+test('publisher cover lookup previews the official image, its source and pixel dimensions', async ({page, context, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await page.goto('/?view=catalog');
+  await page.getByRole('button', {name:'Submit a book', exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  const isbn = '9780743499927';
+  const title = 'A Time to Heal';
+  await dialog.getByLabel('ISBN', {exact:true}).fill(isbn);
+  await dialog.getByLabel('Title', {exact:true}).fill(title);
+  const product = 'https://www.simonandschuster.com/books/A-Star-Trek-The-Next-Generation-Time-8-A-Time-to-Heal/David-Mack/Star-Trek-The-Next-Generation/' + isbn;
+  const sourceField = dialog.getByLabel('Publisher or license-holder page');
+  await sourceField.fill(product + '?campaign=private#details');
+  const artwork = dialog.getByRole('group', {name:'Cover artwork'});
+  const search = () => Promise.all([
+    page.waitForRequest(req => req.method() === 'POST' && req.url().includes('/api/covers/isbn/')),
+    artwork.getByRole('button', {name:'Find publisher cover'}).click()
+  ]);
+  const [request] = await search();
+  const url = new URL(request.url());
+  expect(url.pathname).toBe('/api/covers/isbn/' + isbn);
+  expect(url.searchParams.get('source')).toBe('publisher');
+  expect(url.searchParams.get('title')).toBe(title);
+  expect(url.searchParams.get('page')).toBe(product);
+  await expect(artwork.getByText('Simon & Schuster · 600 × 900 px', {exact:true})).toBeVisible();
+  const preview = artwork.getByRole('img', {name:'Cover of ' + title});
+  await expect.poll(() => preview.evaluate(image => [image.naturalWidth, image.naturalHeight])).toEqual([600, 900]);
+  await artwork.getByRole('button', {name:'Remove cover'}).click();
+  await expect(preview).toHaveCount(0);
+  await expect(artwork.getByText('Simon & Schuster · 600 × 900 px', {exact:true})).toHaveCount(0);
+
+  await sourceField.fill('https://example.org/private-reading-notes');
+  const [unrelated] = await search();
+  expect(new URL(unrelated.url()).searchParams.has('page')).toBe(false);
+});
+
 test('publisher fallback fills a new edition and preserves manual edits across ISBN lookups', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);

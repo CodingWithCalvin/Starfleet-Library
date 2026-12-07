@@ -180,26 +180,28 @@ final class LibrarySession: ObservableObject {
     func get(_ path: String, query: [String: String] = [:]) async throws -> JSON {
         try await getLocated(path, query: query).value
     }
-    func post(_ path: String, _ body: JSON = .object([:])) async throws -> JSON { try await write(path, "POST", body) }
+    func post(_ path: String, _ body: JSON = .object([:]), query: [String: String] = [:]) async throws -> JSON {
+        try await write(path, "POST", body, query: query)
+    }
     func put(_ path: String, _ body: JSON) async throws -> JSON { try await write(path, "PUT", body) }
     func delete(_ path: String, _ body: JSON? = nil) async throws -> JSON { try await write(path, "DELETE", body) }
-    private func write(_ path: String, _ method: String, _ body: JSON?) async throws -> JSON {
-        try await mutate(path, method, try body.map { try JSONEncoder().encode($0) }, body == nil ? nil : "application/json")
+    private func write(_ path: String, _ method: String, _ body: JSON?, query: [String: String] = [:]) async throws -> JSON {
+        try await mutate(path, method, try body.map { try JSONEncoder().encode($0) }, body == nil ? nil : "application/json", query: query)
     }
     func upload(_ path: String, data: Data, contentType: String, method: String = "POST") async throws -> JSON {
         try await mutate(path, method, data, contentType)
     }
 
-    private func mutate(_ path: String, _ method: String, _ body: Data?, _ type: String?) async throws -> JSON {
+    private func mutate(_ path: String, _ method: String, _ body: Data?, _ type: String?, query: [String: String] = [:]) async throws -> JSON {
         if csrf.isEmpty { try await refreshAccount() }
         let user = member["id"]
-        do { return try await api.request(path, method: method, body: body, contentType: type, csrf: csrf).value }
+        do { return try await api.request(path, query: query, method: method, body: body, contentType: type, csrf: csrf).value }
         catch let error as APIError where error.status == 403 && error.message == "Refresh this page and try again." {
             // The server rejected the token before running the handler. Retry once
             // only if the refreshed session still belongs to the same member.
             try await refreshAccount()
             guard user == member["id"] else { throw error }
-            return try await api.request(path, method: method, body: body, contentType: type, csrf: csrf).value
+            return try await api.request(path, query: query, method: method, body: body, contentType: type, csrf: csrf).value
         } catch { handle(error); throw error }
     }
 

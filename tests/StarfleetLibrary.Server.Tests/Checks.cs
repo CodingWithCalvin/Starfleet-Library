@@ -256,6 +256,8 @@ try
     Pass("title lookup finds and ranks external editions, handles missing sources, and requires a signed-in member");
     await IsbnCoverChecks.Run(anonymous, clients[7], coverLookup);
     Pass("ISBN cover lookup follows artwork redirects, falls back by edition and distinguishes outages from missing covers");
+    await IsbnCoverChecks.Publisher(clients[7], coverLookup);
+    Pass("publisher cover search returns high-resolution artwork and source for the exact edition");
     using var secondSession = await SignIn(members[0]);
     await Status(await clients[0].PostAsync("/api/account/revoke-all", null), HttpStatusCode.NoContent);
     await Status(await clients[0].GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
@@ -284,6 +286,7 @@ try
     Console.WriteLine($"{checks}/{checks} server checks passed.");
     if (browserTests)
     {
+        coverLookup.Respond = IsbnCoverChecks.OfficialEbook;
         static string SessionCookie(HttpClient client) => client.DefaultRequestHeaders.GetValues("Cookie").Single().Split(';', StringSplitOptions.TrimEntries)
             .Single(pair => pair.StartsWith("Starfleet.Session=", StringComparison.Ordinal))["Starfleet.Session=".Length..];
         var cookie = SessionCookie(clients[5]);
