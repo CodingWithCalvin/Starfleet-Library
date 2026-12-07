@@ -88,7 +88,7 @@ struct FriendsScreen: View {
                 publicSection
             }
         }
-        .navigationTitle("Friends and sharing")
+        .navigationTitle("Friends And Sharing")
         .task(id: session.member["id"].text) { load() }
         .disabled(feedback.active != nil)
         .refreshable {
@@ -115,7 +115,7 @@ struct FriendsScreen: View {
     private var publicSection: some View {
         Section {
             if let url = CollectionAddress.url(token: token, handle: settings["publicHandle"].text) {
-                NavigationLink("View public collection") { SharedLibraryScreen(path: "/api/public/collections/" + token) }
+                NavigationLink("View Public Collection") { SharedLibraryScreen(path: "/api/public/collections/" + token) }
                 ShareLink(item: url) { Label("Share public link", systemImage: "square.and.arrow.up") }
                 Text(url.absoluteString).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
             }
@@ -186,7 +186,7 @@ struct PublicFriendAction: View {
     var body: some View {
         Group {
             if !session.isSignedIn {
-                NavigationLink("Sign in to add friend") { AccountScreen() }
+                NavigationLink("Sign In To Add Friend") { AccountScreen() }
             } else {
                 switch status["status"].text {
                 case "self": EmptyView()

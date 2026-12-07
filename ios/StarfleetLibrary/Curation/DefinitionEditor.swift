@@ -76,7 +76,7 @@ struct DefinitionEditor: View {
                 withAnimation { proxy.scrollTo(errorField, anchor: .center) }
             }
         }
-        .navigationTitle(draft.locked ? "Revise definition" : "Submit a book")
+        .navigationTitle(draft.locked ? "Revise Definition" : "Submit A Book")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadPublishers() }
         .sheet(isPresented: $choosingPublisher) {
@@ -118,7 +118,7 @@ struct DefinitionEditor: View {
                                     Text(edition["metadata"]["publisherIdentifier"].text).font(.caption)
                                 }
                             }
-                        }.navigationTitle("Matching editions")
+                        }.navigationTitle("Matching Editions")
                     }
                 }
                 .toolbar {

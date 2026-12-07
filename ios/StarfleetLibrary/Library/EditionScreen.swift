@@ -140,12 +140,12 @@ struct EditionScreen: View {
                 }
                 if signed { memberActions }
                 else {
-                    NavigationLink("Sign in to add this book") { AccountScreen() }
-                    NavigationLink("Definition history") { HistoryScreen(editionID: id) }
+                    NavigationLink("Sign In To Add This Book") { AccountScreen() }
+                    NavigationLink("Definition History") { HistoryScreen(editionID: id) }
                 }
             }
         }
-        .navigationTitle("Book details").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Book Details").navigationBarTitleDisplayMode(.inline)
         .task(id: "\(id)|\(session.member["id"].text)|\(session.generation)") { await loadCopies() }
     }
 
@@ -184,13 +184,13 @@ struct EditionScreen: View {
         }
         Section("Community catalog") {
             if !knownWithdrawn && !withdrawn {
-                NavigationLink("Propose a correction") { DefinitionEditor(edition: edition) }
-                NavigationLink("Submit another format") { DefinitionEditor(related: edition) }
-                NavigationLink("Link editions") { EditionLinkScreen(edition: edition) }
-                NavigationLink("Choose featured cover") { FeaturedCoverScreen(edition: edition) }
+                NavigationLink("Propose A Correction") { DefinitionEditor(edition: edition) }
+                NavigationLink("Submit Another Format") { DefinitionEditor(related: edition) }
+                NavigationLink("Link Editions") { EditionLinkScreen(edition: edition) }
+                NavigationLink("Choose Featured Cover") { FeaturedCoverScreen(edition: edition) }
             }
-            NavigationLink("Definition history") { HistoryScreen(editionID: id) }
-            NavigationLink("Report a problem") { ReportScreen(subjectID: id, isProposal: false) }
+            NavigationLink("Definition History") { HistoryScreen(editionID: id) }
+            NavigationLink("Report A Problem") { ReportScreen(subjectID: id, isProposal: false) }
         }
     }
 
@@ -302,7 +302,7 @@ struct ShelfCopyEditor: View {
             }
         }
         .disabled(busy)
-        .navigationTitle("Edit copy")
+        .navigationTitle("Edit Copy")
         .onChange(of: ownership) { _, _ in
             if !canGrade { condition = nil }
             if errorField == "condition" { error = "" }

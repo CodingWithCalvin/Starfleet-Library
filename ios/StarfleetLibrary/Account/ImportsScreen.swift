@@ -70,7 +70,7 @@ struct ImportsScreen: View {
                 }
             }
         }
-        .navigationTitle("Import collection")
+        .navigationTitle("Import Collection")
         .task { refresh() }
         .disabled(feedback.active != nil)
         .refreshable {

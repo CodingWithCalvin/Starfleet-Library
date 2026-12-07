@@ -60,7 +60,7 @@ test('a wished-for paperback is distinguished from the owned ebook of the same w
   await dialog.getByRole('button', {name: 'View edition'}).first().click();
   await expect(dialog.getByRole('heading', {name: 'Definition details'})).toBeVisible();
   await dialog.getByRole('button', {name: 'Close and return to the list'}).click();
-  await expect(page.getByRole('heading', {name: 'Buying guide', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Buying Guide', exact: true})).toBeVisible();
 });
 
 test('unknown ISBNs and non-ISBN retail barcodes offer separate next steps', async ({page, context, baseURL}) => {

@@ -47,11 +47,11 @@ private struct LibraryTabs: View {
                     NavigationStack { LibraryScreen(kind: .collection) }
                         .tabItem { Label("Collection", systemImage: "books.vertical") }.tag("collection")
                     NavigationStack { LibraryScreen(kind: .catalog) }
-                        .tabItem { Label("Catalog", systemImage: "book.closed") }.tag("catalog")
+                        .tabItem { Label("Book Catalog", systemImage: "book.closed") }.tag("catalog")
                     NavigationStack { ScanScreen() }
                         .tabItem { Label("Scan", systemImage: "barcode.viewfinder") }.tag("scan")
                     NavigationStack { if session.isSignedIn { GuideScreen() } else { AccountScreen() } }
-                        .tabItem { Label("Buying guide", systemImage: "basket") }.tag("guide")
+                        .tabItem { Label("Buying Guide", systemImage: "basket") }.tag("guide")
                     NavigationStack { MoreScreen() }
                         .tabItem { Label("More", systemImage: "ellipsis.circle") }.tag("more")
                 }
@@ -109,30 +109,30 @@ private struct MoreScreen: View {
                             RemoteImage(path: session.member["avatarUrl"].text).frame(width: 38, height: 38).clipShape(Circle())
                         } else { Image(systemName: "person.crop.circle").font(.title) }
                         VStack(alignment: .leading) {
-                            Text(session.isSignedIn ? session.member["displayName"].text : "Sign in").font(.headline)
-                            Text(session.isSignedIn ? "Profile and settings" : "Account and appearance").font(.subheadline).foregroundStyle(.secondary)
+                            Text(session.isSignedIn ? session.member["displayName"].text : "Sign In").font(.headline)
+                            Text(session.isSignedIn ? "Profile And Settings" : "Account And Appearance").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                 }
             }
             if session.isSignedIn {
-                Section("My library") {
+                Section("My Library") {
                     NavigationLink { LibraryScreen(kind: .wishlist) } label: { Label("Wishlist", systemImage: "bookmark") }
-                    NavigationLink { ImportsScreen() } label: { Label("Import collection", systemImage: "square.and.arrow.down") }
-                    NavigationLink { FriendsScreen() } label: { Label("Friends and sharing", systemImage: "person.2") }
+                    NavigationLink { ImportsScreen() } label: { Label("Import Collection", systemImage: "square.and.arrow.down") }
+                    NavigationLink { FriendsScreen() } label: { Label("Friends And Sharing", systemImage: "person.2") }
                 }
                 Section("Community") {
-                    NavigationLink { DefinitionEditor() } label: { Label("Submit a book", systemImage: "plus.rectangle.on.rectangle") }
-                    NavigationLink { ReviewScreen(mine: true) } label: { Label("My submissions", systemImage: "tray") }
-                    NavigationLink { ReviewScreen(mine: false) } label: { Label("Review submissions", systemImage: "checklist") }
-                    NavigationLink { IncompleteMetadataScreen() } label: { Label("Incomplete metadata", systemImage: "text.magnifyingglass") }
+                    NavigationLink { DefinitionEditor() } label: { Label("Submit A Book", systemImage: "plus.rectangle.on.rectangle") }
+                    NavigationLink { ReviewScreen(mine: true) } label: { Label("My Submissions", systemImage: "tray") }
+                    NavigationLink { ReviewScreen(mine: false) } label: { Label("Review Submissions", systemImage: "checklist") }
+                    NavigationLink { IncompleteMetadataScreen() } label: { Label("Incomplete Metadata", systemImage: "text.magnifyingglass") }
                     if session.isAdmin {
                         NavigationLink { AdminScreen() } label: { Label("Administration", systemImage: "person.badge.key") }
                     }
                 }
             }
             Section {
-                NavigationLink { PublicShelfLookup() } label: { Label("Open a public collection", systemImage: "person.text.rectangle") }
+                NavigationLink { PublicShelfLookup() } label: { Label("Open A Public Collection", systemImage: "person.text.rectangle") }
             }
         }
         .navigationTitle("Starfleet Library")
@@ -156,7 +156,7 @@ struct PublicShelfLookup: View {
                 }
             }
         }
-        .navigationTitle("Public collection")
+        .navigationTitle("Public Collection")
         .navigationDestination(item: $path) { SharedLibraryScreen(path: $0) }
     }
     static func apiPath(_ raw: String) -> String? {

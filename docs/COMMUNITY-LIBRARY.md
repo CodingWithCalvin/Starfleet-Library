@@ -6,7 +6,7 @@ Starfleet Library is a web app for managing Star Trek books and comics on your p
 
 1. Open Starfleet Library in Safari. For a Home Screen icon, open **Share**, choose **Add to Home Screen**, turn on **Open as Web App** and tap **Add**. Depending on your Safari layout, **Share** may be under the page menu. [Apple’s Home Screen instructions](https://support.apple.com/en-hk/guide/iphone/iphea86e5236/27/ios/27)
 2. Open the Home Screen icon or continue in Safari. Choose **Sign in** and use the email and password from your existing Starfleet Library account. **Collection** and **Wishlist** show the copies saved to that account.
-3. In a bookstore, open **Buying guide** to see what’s missing, or tap **Scan barcode** to check a book. Both use the online catalog. [Scanning while shopping](#scanning-while-shopping)
+3. In a bookstore, open **Buying Guide** to see what’s missing, or tap **Scan barcode** to check a book. Both use the online catalog. [Scanning while shopping](#scanning-while-shopping)
 
 ## Accounts and collections
 
@@ -24,7 +24,7 @@ Each copy in your library references a catalog edition. Add an edition more than
 
 Choose **Edit copy** on an owned paperback or hardcover to record its physical condition, including printed comics. You can leave it ungraded or choose Poor, Fair, Good, Very Good, Near Mint or Mint. Each copy keeps its own grade privately. Moving it to Wishlist clears the grade.
 
-Use **Layout** to choose Covers, Cards, or Table. This browser remembers a separate choice for Collection, Wishlist, Book catalog, and the shared collection viewer. Book catalog starts in Table and the other three start in Covers. Resetting filters keeps your layout.
+Use **Layout** to choose Covers, Cards, or Table. This browser remembers a separate choice for Collection, Wishlist, Book Catalog, and the shared collection viewer. Book Catalog starts in Table and the other three start in Covers. Resetting filters keeps your layout.
 
 To permanently close your account, open the danger section at the bottom of **Profile**, enter your current password and type `DELETE`. Deletion signs you out on every device and removes your profile, collection, wishlist and sharing links. Book definitions you contributed remain in the shared catalog, with their history attributed to “Deleted member.” Other readers keep their copies.
 
@@ -36,7 +36,7 @@ List authors in credit order with a comma and a space between names. You can pas
 
 1. Choose **Submit a book**. Tap **Scan barcode** and point the camera at your copy, or enter its ISBN and choose **Look up ISBN**. You can also use **Search by title** with an optional author. Check the suggested title and format against your edition, and fill in missing details by hand. To correct a published edition, open it and choose **Propose correction**. [Catalog title standard](#catalog-title-standard)
 2. Choose the publisher or imprint printed in your edition. You can search by either **DK** or **Dorling Kindersley** to find **DK (Dorling Kindersley)**. If the publisher is missing, propose its name with the book. Once approved, it appears in the picker for everyone. For publications without an ISBN, enter the publisher or issue identifier. You can leave the publisher link and source note blank or use them to share licensing details from the copyright page.
-3. Submit the definition and follow it in **My submissions**. Three other members can approve the same revision, or an administrator can verify and publish it directly. Replacing a pending proposal starts a new review.
+3. Submit the definition and follow it in **My Submissions**. Three other members can approve the same revision, or an administrator can verify and publish it directly. Replacing a pending proposal starts a new review.
 4. After approval, members can add the edition to Collection or Wishlist. Approved corrections also appear in every collection using that edition. Each member keeps their own copies and reading records.
 
 Enter the ISBN printed on your edition. The lookup starts with Open Library. If it misses, the site checks Google Books when configured, the Penguin Random House distributor catalog, and the K10plus library catalog. You can search an ISBN from any publisher. The form names the source of a match and leaves the format for you to choose when the source cannot confirm it. If every source misses, you can still enter the book by hand and submit it for review.
@@ -75,9 +75,9 @@ If sources disagree, check the edition and explain your choice in the submission
 
 ## Administration
 
-To publish a book you submitted as an administrator or owner, open the pending revision in **My submissions**. Verify the edition details and its official Star Trek licensing, choose **Approve as administrator**, and confirm both checks. You can leave the approval note blank. The edition is available immediately to add to Collection or Wishlist. The same action works for corrections. Revision history identifies administrator approvals, and the administration audit records who approved each revision, when, and any note they added.
+To publish a book you submitted as an administrator or owner, open the pending revision in **My Submissions**. Verify the edition details and its official Star Trek licensing, choose **Approve as administrator**, and confirm both checks. You can leave the approval note blank. The edition is available immediately to add to Collection or Wishlist. The same action works for corrections. Revision history identifies administrator approvals, and the administration audit records who approved each revision, when, and any note they added.
 
-**Book catalog** opens on approved editions for everyone. In Table view, expand a linked title to see the formats and ISBNs of its matching editions. A search or filter that matches one edition shows that edition directly.
+**Book Catalog** opens on approved editions for everyone. In Table view, expand a linked title to see the formats and ISBNs of its matching editions. A search or filter that matches one edition shows that edition directly.
 
 Administrators and owners can use **Catalog status** to find pending submissions, unpublished editions, and withdrawn editions. Open an edition for its submissions and audit history. Choose **Propose correction** to submit a revision. Withdrawing or restoring an edition requires a reason. Existing owners keep their copies when an edition is withdrawn.
 
@@ -89,13 +89,13 @@ Administrators and owners can use **Catalog status** to find pending submissions
 
 ### Catalog workbooks
 
-Administrators and owners can download the approved, available editions from **Book catalog → Catalog workbook** on the website or iPhone. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
+Administrators and owners can download the approved, available editions from **Book Catalog → Catalog workbook** on the website or iPhone. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
 
 For new editions, enter a title, format, publisher and either an ISBN or a publisher/issue identifier. Add authors, series, story arc, and other details as available. To correct existing editions, edit the exported rows and keep their Edition ID, Work ID and Version. Blank cells preserve the current values. If a row has gone stale, export it again before submitting the correction.
 
 The Publisher column uses the catalog name, including **DK**, **Pocket Books**, and **Pioneer Books**. Imports recognize older Pocket Books labels such as “Pocket” and “Pocket Books/Star Trek”. A distinct imprint such as **Pocket Star** has its own entry.
 
-Upload a plain `.xlsx` with up to 5,000 books and 5 MB per file. New and changed rows go through the usual review process. The import summary shows how many editions and revisions were submitted, how many already matched, and which worksheet rows need attention. Use **Review submissions** to inspect the proposals. Catalog imports leave personal collections and wishlists untouched.
+Upload a plain `.xlsx` with up to 5,000 books and 5 MB per file. New and changed rows go through the usual review process. The import summary shows how many editions and revisions were submitted, how many already matched, and which worksheet rows need attention. Use **Review Submissions** to inspect the proposals. Catalog imports leave personal collections and wishlists untouched.
 
 ## Friends and public collections
 
@@ -113,7 +113,7 @@ To share a cover, link to the book’s catalog page or a public collection. Cove
 
 ## Scanning while shopping
 
-Open Collection, Wishlist, Buying guide or Book catalog on your phone and tap **Scan barcode** beside search. Allow the camera and point it at the ISBN barcode. You can also enter a printed ISBN-10 or ISBN-13, including its hyphens and any final X. The website reads camera frames on the device and sends the decoded number to Starfleet Library for an online catalog lookup.
+Open Collection, Wishlist, Buying Guide or Book Catalog on your phone and tap **Scan barcode** beside search. Allow the camera and point it at the ISBN barcode. You can also enter a printed ISBN-10 or ISBN-13, including its hyphens and any final X. The website reads camera frames on the device and sends the decoded number to Starfleet Library for an online catalog lookup.
 
 Sign in to see how many copies of the scanned edition you own, whether it is on your wishlist, and any other editions of that work in your library. If the ISBN is missing from the catalog, **Check other editions** uses the same ISBN sources as the submission form to find its title and author, then suggests possible matches in your collection and wishlist. You can also search by title or submit the edition for community approval.
 
@@ -121,11 +121,11 @@ If a paperback has a store UPC on the back, check inside its front cover for the
 
 ## Importing an existing collection
 
-1. Sign in to the website and choose **Import collection → Download the Excel template**.
+1. Sign in to the website and choose **Import Collection → Download the Excel template**.
 2. Enter one copy per row on the first worksheet. An ISBN-10 or ISBN-13 identifies an edition. If you have no ISBN, enter both **Title** and **Author**. Save ISBNs as text to preserve leading zeros.
 3. Fill in the format and kind when known. Formats include Paperback, Hardcover, Ebook and Audiobook. Kinds are Book and Comic. Set **Ownership** to Wishlist for books you want, or leave it blank for Owned. **Notes** are private to your account. If updating a recurring source list, keep each copy’s unique **Source ID** (UUID) across uploads.
 4. Save as `.xlsx` with plain values. Uploads accept up to 5 MB and 5,000 copies. Choose **Import workbook** to see how many copies were added, queued or previously imported.
 
 Approved edition matches go directly to Collection or Wishlist. Under **Your spreadsheet imports**, **Needs validation** means the edition must be identified. **Awaiting approval** means a definition is under review. The copy appears in your account on all devices when its edition is approved or an administrator matches it to an existing approved edition.
 
-On **Review submissions → Spreadsheet validation**, members can check the supplied book information and prepare a definition with the same optional link and source note. A new definition can be published through community or administrator approval. An administrator can also match an approved edition or decline an entry with a reason. The uploader sees that reason beside **Declined** in their import history. Reviewers see bibliographic details. Personal notes and shelf choices stay private.
+On **Review Submissions → Spreadsheet validation**, members can check the supplied book information and prepare a definition with the same optional link and source note. A new definition can be published through community or administrator approval. An administrator can also match an approved edition or decline an entry with a reason. The uploader sees that reason beside **Declined** in their import history. Reviewers see bibliographic details. Personal notes and shelf choices stay private.

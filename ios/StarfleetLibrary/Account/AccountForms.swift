@@ -260,6 +260,6 @@ struct PasswordLinkScreen: View {
             }
         }
         .disabled(feedback.active != nil)
-        .navigationTitle(purpose == "verify" ? "Set your password" : "Reset password")
+        .navigationTitle(purpose == "verify" ? "Set Your Password" : "Reset Password")
     }
 }

@@ -6,8 +6,8 @@ enum LibraryKind: String {
         switch self {
         case .collection: return "Collection"
         case .wishlist: return "Wishlist"
-        case .catalog: return "Book catalog"
-        case .shared: return "Shared collection"
+        case .catalog: return "Book Catalog"
+        case .shared: return "Shared Collection"
         }
     }
 }

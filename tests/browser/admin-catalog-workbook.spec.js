@@ -35,7 +35,7 @@ test('only administrators can see the catalog workbook and its row-level import 
     if (cookie) await signIn(cookie);
     await page.goto('/?view=admin');
     await expect(page).toHaveURL(/\?view=catalog$/);
-    await expect(page.getByRole('heading', {name:'Book catalog', exact:true})).toBeVisible();
+    await expect(page.getByRole('heading', {name:'Book Catalog', exact:true})).toBeVisible();
     await page.getByRole('searchbox').fill('Genesis');
     await page.getByRole('combobox', {name:'Format', exact:true}).selectOption({label:'Paperback'});
     const edition = page.locator(`#content [data-edition="${fixture.editionId}"]`);

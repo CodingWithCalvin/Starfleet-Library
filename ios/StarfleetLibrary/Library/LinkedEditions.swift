@@ -37,7 +37,7 @@ struct LinkedEditionsScreen<Destination: View>: View {
                 }
             }
         }
-        .navigationTitle("Linked editions").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Linked Editions").navigationBarTitleDisplayMode(.inline)
     }
 
     private func editionSummary(_ edition: JSON, current: Bool = false) -> some View {

@@ -26,7 +26,7 @@ final class EditionLinkTests: XCTestCase {
             "state": .number(0), "metadata": ebook, "workLink": .object(["targetEdition": .object(["metadata": paperback])])
         ]
         let pending = ProposalWorkReview(.object(proposal))
-        XCTAssertEqual(pending.heading, "Link these editions")
+        XCTAssertEqual(pending.heading, "Link These Editions")
         XCTAssertEqual(pending.editionLabels.first, "E-book")
         XCTAssertEqual(pending.editionLabels.second, "Paperback")
         let summary = try XCTUnwrap(pending.summary)
@@ -39,10 +39,10 @@ final class EditionLinkTests: XCTestCase {
 
         proposal["state"] = .number(1)
         let approved = ProposalWorkReview(.object(proposal))
-        XCTAssertEqual(approved.heading, "Editions linked")
+        XCTAssertEqual(approved.heading, "Editions Linked")
         XCTAssertNil(approved.existingLinksNote)
         XCTAssertTrue(try XCTUnwrap(approved.summary).contains("Approval linked"))
-        for (state, heading) in [(2, "Edition link rejected"), (3, "Edition link superseded")] {
+        for (state, heading) in [(2, "Edition Link Rejected"), (3, "Edition Link Superseded")] {
             proposal["state"] = .number(Double(state))
             let closed = ProposalWorkReview(.object(proposal))
             XCTAssertEqual(closed.heading, heading)

@@ -14,6 +14,7 @@ final class LibraryJourneyTests: XCTestCase {
 
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(tabs.buttons["Scan"].waitForExistence(timeout: 30))
+        XCTAssertTrue(tabs.buttons["Book Catalog"].exists)
         tabs.buttons["Scan"].tap()
         let code = app.textFields["ISBN or retail barcode"]
         XCTAssertTrue(code.waitForExistence(timeout: 10))
@@ -58,7 +59,7 @@ final class LibraryJourneyTests: XCTestCase {
         let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Scanner print")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 15))
         result.tap()
-        XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Book Details"].waitForExistence(timeout: 10))
         let addOwned = app.buttons["Add owned copy"]
         for _ in 0..<6 where !addOwned.isHittable { app.swipeUp() }
         addOwned.tap()
@@ -75,16 +76,16 @@ final class LibraryJourneyTests: XCTestCase {
         let save = app.buttons["Save changes"]
         for _ in 0..<4 where !save.isHittable { app.swipeUp() }
         save.tap()
-        XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 12), "Saving should return to the same edition.")
+        XCTAssertTrue(app.navigationBars["Book Details"].waitForExistence(timeout: 12), "Saving should return to the same edition.")
         let graded = app.buttons[copyRowID]
         for _ in 0..<6 where !graded.isHittable { app.swipeUp() }
         XCTAssertTrue(graded.isHittable, "The edited copy should still be in this edition.")
         XCTAssertEqual(graded.label, "Unread · Near Mint")
-        app.navigationBars["Book details"].buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Scan a book"].waitForExistence(timeout: 10))
+        app.navigationBars["Book Details"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Scan A Book"].waitForExistence(timeout: 10))
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         result.tap()
-        XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Book Details"].waitForExistence(timeout: 10))
         for _ in 0..<6 where !graded.isHittable { app.swipeUp() }
         XCTAssertTrue(graded.isHittable, "Reopening the edition should load the same copy from the library.")
         XCTAssertEqual(graded.label, "Unread · Near Mint")
@@ -94,10 +95,10 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertTrue(add.isHittable)
         add.tap()
         XCTAssertTrue(app.staticTexts["Added to your wishlist."].waitForExistence(timeout: 12))
-        let link = app.buttons["Link editions"]
+        let link = app.buttons["Link Editions"]
         for _ in 0..<8 where !link.isHittable { app.swipeUp() }
         link.tap()
-        XCTAssertTrue(app.navigationBars["Link editions"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Link Editions"].waitForExistence(timeout: 10))
         let query = app.textFields["Title or ISBN"]
         XCTAssertEqual(query.value as? String, "Scanner print")
         let findEditions = app.buttons["Find editions"]
@@ -105,17 +106,17 @@ final class LibraryJourneyTests: XCTestCase {
         findEditions.tap()
         XCTAssertTrue(app.staticTexts["No matching editions available to link."].waitForExistence(timeout: 12))
         XCTAssertFalse(app.buttons["Submit link for review"].exists)
-        app.navigationBars["Link editions"].buttons.element(boundBy: 0).tap()
-        let chooseCover = app.buttons["Choose featured cover"]
+        app.navigationBars["Link Editions"].buttons.element(boundBy: 0).tap()
+        let chooseCover = app.buttons["Choose Featured Cover"]
         for _ in 0..<8 where !chooseCover.isHittable { app.swipeUp() }
         chooseCover.tap()
-        XCTAssertTrue(app.navigationBars["Choose featured cover"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Choose Featured Cover"].waitForExistence(timeout: 10))
         let emptyCovers = app.descendants(matching: .any).matching(identifier: "featured-cover-empty").firstMatch
         XCTAssertTrue(emptyCovers.waitForExistence(timeout: 30),
                       "Expected the loaded, empty featured-cover list. Visible text: \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
         XCTAssertEqual(emptyCovers.label, "These editions have no cover artwork yet.")
         XCTAssertFalse(app.buttons["Propose featured cover"].exists)
-        app.navigationBars["Choose featured cover"].buttons.element(boundBy: 0).tap()
+        app.navigationBars["Choose Featured Cover"].buttons.element(boundBy: 0).tap()
         tabs.buttons["More"].tap()
         if !app.navigationBars["Wishlist"].exists {
             app.buttons["Wishlist"].tap()
@@ -123,8 +124,8 @@ final class LibraryJourneyTests: XCTestCase {
         let nextCount = baseline + 1
         let expected = app.staticTexts["\(nextCount) \(nextCount == 1 ? "copy" : "copies")"]
         XCTAssertTrue(expected.waitForExistence(timeout: 15), "The new copy should appear on the member's wishlist.")
-        tabs.buttons["Buying guide"].tap()
-        XCTAssertTrue(app.navigationBars["Buying guide"].waitForExistence(timeout: 10))
+        tabs.buttons["Buying Guide"].tap()
+        XCTAssertTrue(app.navigationBars["Buying Guide"].waitForExistence(timeout: 10))
         let ready = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "titles to look for")).firstMatch
         XCTAssertTrue(ready.waitForExistence(timeout: 15))
 

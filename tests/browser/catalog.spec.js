@@ -1,10 +1,23 @@
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
+test('library navigation and page headings use the same title-cased labels', async ({page, context, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await page.goto('/?view=collection');
+  const nav = page.getByRole('navigation', {name:'Library', exact:true});
+  for (const name of ['Buying Guide', 'Import Collection', 'Book Catalog', 'Incomplete Metadata', 'Review Submissions', 'My Submissions']) {
+    const destination = nav.getByRole('button', {name, exact:true});
+    await destination.click();
+    await expect(destination).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', {name, level:1, exact:true})).toBeVisible();
+  }
+});
+
 test('public catalog exposes approved definitions and preserves filters after details',async({page})=>{
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto('/?view=catalog');
-  await expect(page.getByRole('heading',{name:'Book catalog',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Book Catalog',exact:true})).toBeVisible();
   await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('covers');
   await page.getByRole('searchbox').fill('Genesis');
   await expect(page.locator('.cover-tile').first()).toBeVisible();
@@ -69,7 +82,7 @@ test('collection, wishlist and catalog remember independent layouts on later vis
   await page.getByRole('button', {name:'Wishlist', exact:true}).click();
   await expect(layout).toHaveValue('covers');
   await layout.selectOption('cards');
-  await page.getByRole('button', {name:'Book catalog', exact:true}).click();
+  await page.getByRole('button', {name:'Book Catalog', exact:true}).click();
   await expect(layout).toHaveValue('table');
   await layout.selectOption('covers');
   const search = page.getByRole('searchbox');
@@ -171,7 +184,7 @@ test('owner reviews underlying catalog data and adds approved copies without exp
   await expect(page).toHaveURL(url=>url.searchParams.get('view')==='catalog'&&url.searchParams.get('definition')===fixture.editionId);
   await expect(page.getByRole('dialog').getByRole('heading',{name:'Audit history'})).toBeVisible();
   await page.getByRole('button',{name:'Close and return to the list'}).click();
-  await expect(page.getByRole('heading',{name:'Book catalog',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Book Catalog',exact:true})).toBeVisible();
   const status=page.getByRole('combobox',{name:'Catalog status'});
   await expect(status.locator('option:checked')).toHaveText('All statuses');
   await page.goto('/?view=catalog');
@@ -203,7 +216,7 @@ test('owner reviews underlying catalog data and adds approved copies without exp
   await expect(page.getByRole('dialog')).not.toBeVisible();
   await page.getByRole('button',{name:'Collection',exact:true}).click();
   await expect(page.locator('.cover-tile')).toHaveCount(1);
-  await page.getByRole('button',{name:'Review submissions',exact:true}).click();
+  await page.getByRole('button',{name:'Review Submissions',exact:true}).click();
   await page.locator(`[data-proposal="${fixture.proposalId}"]`).click();
   await expect(page.getByRole('dialog').getByText('Catalog title standard', {exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Approve this revision'})).toBeVisible();
@@ -353,7 +366,7 @@ test('the wishlist and buying guide print their book lists without navigation or
   await expect(layout).toBeHidden();
   await expect(print).toBeHidden();
   await page.emulateMedia({media:'screen'});
-  await page.getByRole('button', {name:'Buying guide', exact:true}).click();
+  await page.getByRole('button', {name:'Buying Guide', exact:true}).click();
   const entry = page.getByRole('article').filter({hasText:'The Genesis Wave'});
   await expect(entry).toBeVisible();
   await print.click();
@@ -378,7 +391,7 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await page.locator('#import-file').setInputFiles(file);
   await page.getByRole('button',{name:'Import workbook'}).click();
   await expect(page.locator('#notice')).toContainText('0 added · 0 queued · 3 already imported');
-  await page.getByRole('button',{name:'Review submissions',exact:true}).click();
+  await page.getByRole('button',{name:'Review Submissions',exact:true}).click();
   await page.getByRole('button',{name:/Browser spreadsheet candidate/}).click();
   await page.getByLabel('Search by title or ISBN').fill('Genesis Wave — Book One');
   await page.locator('#approved-match-search').getByRole('button',{name:'Search'}).click();
@@ -406,15 +419,15 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await expect(dialog.getByText(sourceNote, {exact:true})).toBeVisible();
   await expect(dialog.getByRole('link', {name:/publisher|license/i})).toHaveCount(0);
   await dialog.getByRole('button', {name:'Close and return to the list'}).click();
-  await page.getByRole('button',{name:'Import collection',exact:true}).click();
+  await page.getByRole('button',{name:'Import Collection',exact:true}).click();
   await expect(imported).toContainText('Awaiting approval');
-  await page.getByRole('button',{name:'Review submissions',exact:true}).click();
+  await page.getByRole('button',{name:'Review Submissions',exact:true}).click();
   await page.getByRole('button',{name:/Browser off-topic candidate/}).click();
   await page.getByRole('button',{name:'Decline entry'}).click();
   await dialog.getByLabel('Reason').fill('The publisher identifies this as an unrelated series.');
   await dialog.getByRole('button',{name:'Save decision'}).click();
   await expect(dialog).not.toBeVisible();
-  await page.getByRole('button',{name:'Import collection',exact:true}).click();
+  await page.getByRole('button',{name:'Import Collection',exact:true}).click();
   const declined=page.getByRole('row').filter({hasText:'Browser off-topic candidate'});
   await expect(declined).toContainText('Declined');
   await expect(declined).toContainText('unrelated series');

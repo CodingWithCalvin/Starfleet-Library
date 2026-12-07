@@ -97,7 +97,7 @@ struct IncompleteMetadataScreen: View {
                 }
             }
         }
-        .navigationTitle("Incomplete metadata")
+        .navigationTitle("Incomplete Metadata")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

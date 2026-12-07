@@ -18,7 +18,7 @@ struct CatalogWorkbookScreen: View {
             if session.isAdmin { workbookForm }
             else { ContentUnavailableView("Administrator access required", systemImage: "person.badge.key") }
         }
-        .navigationTitle("Catalog workbook")
+        .navigationTitle("Catalog Workbook")
     }
 
     private var workbookForm: some View {

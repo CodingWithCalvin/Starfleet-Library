@@ -46,8 +46,8 @@ struct ReviewScreen: View {
                 }
             }
         }
-        .navigationTitle(mine ? "My submissions" : "Review submissions")
-        .toolbar { NavigationLink { DefinitionEditor() } label: { Label("Submit a book", systemImage: "plus") } }
+        .navigationTitle(mine ? "My Submissions" : "Review Submissions")
+        .toolbar { NavigationLink { DefinitionEditor() } label: { Label("Submit A Book", systemImage: "plus") } }
     }
 }
 
@@ -153,27 +153,27 @@ private struct ProposalDetail: View {
             if pending && !mine { communitySection }
             if pending && mine && !isLink && !changesCover {
                 Section {
-                    NavigationLink("Revise submission") { DefinitionEditor(proposal: proposal) }
+                    NavigationLink("Revise Submission") { DefinitionEditor(proposal: proposal) }
                 } footer: { Text("Submitting a revision restarts community voting.") }
             }
             if pending && session.isAdmin {
                 Section("Administrator decision") {
                     if !proposal["withdrawn"].flag && !work.linkStale && !work.coverStale && proposal["baseVersion"].int == proposal["current"]["version"].int {
-                        NavigationLink("Approve as administrator") {
-                            ReasonScreen(title: isLink ? approvalLabel : "Approve as administrator",
+                        NavigationLink("Approve As Administrator") {
+                            ReasonScreen(title: isLink ? approvalLabel.capitalized : "Approve As Administrator",
                                          detail: work.summary ?? "Publish \(metadata["title"].text) in the shared catalog.",
                                          path: "/api/admin/proposals/\(id)/approve", verifies: true, requiresReason: false,
                                          work: work)
                         }
                     }
-                    NavigationLink("Reject submission") {
-                        ReasonScreen(title: "Reject submission", detail: "Explain the issue to the contributor.", path: "/api/admin/proposals/\(id)/reject", destructive: true)
+                    NavigationLink("Reject Submission") {
+                        ReasonScreen(title: "Reject Submission", detail: "Explain the issue to the contributor.", path: "/api/admin/proposals/\(id)/reject", destructive: true)
                     }
                 }
             }
             if proposal["state"].int == 1 && !proposal["current"].isNull && !proposal["withdrawn"].flag {
-                NavigationLink("View approved edition") { CatalogBookScreen(id: proposal["current"]["id"].text, edition: proposal["current"]) }
-                NavigationLink("Revision history") { HistoryScreen(editionID: proposal["editionId"].text) }
+                NavigationLink("View Approved Edition") { CatalogBookScreen(id: proposal["current"]["id"].text, edition: proposal["current"]) }
+                NavigationLink("Revision History") { HistoryScreen(editionID: proposal["editionId"].text) }
             }
             Section("Reviews") {
                 if proposal["reviews"].items.isEmpty { Text("No community reviews.").foregroundStyle(.secondary) }
@@ -188,7 +188,7 @@ private struct ProposalDetail: View {
                     LabeledContent("Administrator decision", value: decision["reason"].text)
                 }
             }
-            NavigationLink("Report a problem") { ReportScreen(subjectID: id, isProposal: true) }
+            NavigationLink("Report A Problem") { ReportScreen(subjectID: id, isProposal: true) }
         }
         .navigationTitle(isLink ? work.heading : "Submission")
         .task(id: pending) {
@@ -244,7 +244,7 @@ struct ReportScreen: View {
     let subjectID: String
     let isProposal: Bool
     var body: some View {
-        ReasonScreen(title: "Report a problem", detail: "Describe the licensing, metadata, or artwork concern for an administrator to review.", path: "/api/reports",
+        ReasonScreen(title: "Report A Problem", detail: "Describe the licensing, metadata, or artwork concern for an administrator to review.", path: "/api/reports",
                      fields: ["subjectId": .string(subjectID), "isProposal": .bool(isProposal)])
     }
 }
@@ -264,7 +264,7 @@ struct HistoryScreen: View {
                         Text(CurationLabels.approval(row["approvalSource"].text)).font(.subheadline)
                         Text(CurationLabels.date(row["submittedAt"])).font(.caption)
                         if session.isSignedIn {
-                            NavigationLink("View reviewed changes") { ProposalScreen(id: row.recordID) }
+                            NavigationLink("View Reviewed Changes") { ProposalScreen(id: row.recordID) }
                         } else if row["targetEditionId"].isNull && row["coverEditionId"].isNull {
                             DisclosureGroup("Published edition details") {
                                 ProposalMetadataRows(review: ProposalMetadataReview(metadata: row["metadata"], baseVersion: 0, baseline: nil),
@@ -274,7 +274,7 @@ struct HistoryScreen: View {
                     }
                 }
             }
-        }.navigationTitle("Revision history")
+        }.navigationTitle("Revision History")
     }
 }
 
@@ -296,7 +296,7 @@ private struct SpreadsheetValidationScreen: View {
                 ForEach(["title", "authors", "isbn", "format", "kind"], id: \.self) { key in
                     LabeledContent(CurationLabels.labels[key] ?? key, value: CurationLabels.display(key, row[key]))
                 }
-                NavigationLink("Prepare a definition") { DefinitionEditor(validationRow: row) }
+                NavigationLink("Prepare A Definition") { DefinitionEditor(validationRow: row) }
             }
             if session.isAdmin {
                 Section("Match an approved edition") {
@@ -318,7 +318,7 @@ private struct SpreadsheetValidationScreen: View {
                             List {
                                 MetadataRows(metadata: edition["metadata"])
                                 MatchEditionButton(row: row, edition: edition) { dismiss() }
-                            }.navigationTitle("Confirm edition match")
+                            }.navigationTitle("Confirm Edition Match")
                         } label: {
                             VStack(alignment: .leading) {
                                 Text(edition["metadata"]["title"].text)
@@ -327,11 +327,11 @@ private struct SpreadsheetValidationScreen: View {
                         }
                     }
                 }
-                NavigationLink("Decline entry") {
-                    ReasonScreen(title: "Decline spreadsheet entry", detail: "The reason will appear in the uploader’s import history.", path: path + "/reject", destructive: true)
+                NavigationLink("Decline Entry") {
+                    ReasonScreen(title: "Decline Spreadsheet Entry", detail: "The reason will appear in the uploader’s import history.", path: path + "/reject", destructive: true)
                 }
             }
-        }.navigationTitle("Validate edition")
+        }.navigationTitle("Validate Edition")
     }
 }
 

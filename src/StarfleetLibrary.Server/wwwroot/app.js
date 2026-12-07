@@ -26,13 +26,13 @@ const copyConditions=['Poor','Fair','Good','Very Good','Near Mint','Mint'];
 const physicalFormat = format => format === 0 || format === 1;
 const copyCondition = (copy, format) => copy?.ownership === 0 && physicalFormat(format) ? copyConditions[copy.condition] : null;
 const states = ['Pending','Approved','Rejected','Superseded'];
-const titles = {catalog:'Book catalog',collection:'Collection',wishlist:'Wishlist',guide:'Buying guide',reviews:'Review submissions',submissions:'My submissions',profile:'Profile'};
-titles.import='Import collection';
+const titles = {catalog:'Book Catalog',collection:'Collection',wishlist:'Wishlist',guide:'Buying Guide',reviews:'Review Submissions',submissions:'My Submissions',profile:'Profile'};
+titles.import='Import Collection';
 titles.members='Members';
 titles.reports='Reports';
 titles.friends='Friends';
-titles.shared='Shared collection';
-titles.incomplete='Incomplete metadata';
+titles.shared='Shared Collection';
+titles.incomplete='Incomplete Metadata';
 const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the licensing and edition details of proposed books and corrections.',submissions:'Track your definitions and proposed corrections.',profile:''};
 descriptions.members='Find library members and review their account access.';
 descriptions.reports='Review problems reported on book definitions and submissions.';
@@ -434,7 +434,7 @@ function render() {
     return;
   }
   if(!rows.length && admin){$('#content').innerHTML='<div class="empty"><h2>No matching books</h2><p>Try another search or catalog status.</p></div>';return;}
-  if(!rows.length){$('#content').innerHTML=`<div class="empty"><h2>${source.length?'No matching books':'Your next discovery starts here'}</h2><p>${source.length?'Try another search or clear your filters.':state.view==='catalog'?'The community catalog is waiting for its first approved editions.':'Browse the book catalog to add an approved edition.'}</p>${state.view==='catalog'?'':'<button data-go="catalog">Browse book catalog</button>'}</div>`;return;}
+  if(!rows.length){$('#content').innerHTML=`<div class="empty"><h2>${source.length?'No matching books':'Your next discovery starts here'}</h2><p>${source.length?'Try another search or clear your filters.':state.view==='catalog'?'The community catalog is waiting for its first approved editions.':'Browse the book catalog to add an approved edition.'}</p>${state.view==='catalog'?'':'<button data-go="catalog">Browse Book Catalog</button>'}</div>`;return;}
   if(pageLayouts[state.view]==='table') {
     if(state.view==='catalog'){
       $('#content').innerHTML=renderCatalogTable(rows,{admin,catalogStatus,pendingReviewAction,approvedEdition});
@@ -1505,7 +1505,7 @@ async function loadInitialView() {
   $('#arc').innerHTML=choiceOptions(arcs.map(a=>[a.id,a.name]),'All story / arc collections');
   // Preserve filters separately for each view; opening and closing details never resets them.
   restoreFilters();const query=new URLSearchParams(location.search);
-  await navigate(viewFromLocation(account.member?'collection':'catalog'),false);
+  await navigate(viewFromLocation(query.has('definition')?'catalog':account.member?'collection':'catalog'),false);
   if(query.has('definition')){
     const id=query.get('definition');
     if(edition(id))showEdition(id);

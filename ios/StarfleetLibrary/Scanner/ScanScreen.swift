@@ -38,14 +38,14 @@ struct ScanScreen: View {
                     if matches.isEmpty {
                         Text(answer["kind"].text == "retail" ? "This retail code has no approved match. Look inside for an ISBN or search the catalog by title." : "Search by title or check another edition.")
                         if session.isSignedIn {
-                            NavigationLink("Submit this edition") { DefinitionEditor(scannedCode: capturedCode ?? ScanCode(raw: entry)) }
+                            NavigationLink("Submit This Edition") { DefinitionEditor(scannedCode: capturedCode ?? ScanCode(raw: entry)) }
                             if answer["kind"].text == "isbn" {
                                 Button("Check other editions") { Task { await checkOthers() } }.disabled(checkingOthers)
                             }
                         }
                     }
-                    NavigationLink("Search catalog by title") { LibraryScreen(kind: .catalog) }
-                    if !session.isSignedIn { NavigationLink("Sign in to check your copies") { AccountScreen() } }
+                    NavigationLink("Search Catalog By Title") { LibraryScreen(kind: .catalog) }
+                    if !session.isSignedIn { NavigationLink("Sign In To Check Your Copies") { AccountScreen() } }
                 }
             }
             if !otherIssue.isEmpty { Text(otherIssue).foregroundStyle(.red) }
@@ -57,7 +57,7 @@ struct ScanScreen: View {
                 }
             }
         }
-        .navigationTitle("Scan a book")
+        .navigationTitle("Scan A Book")
         .sheet(isPresented: $showCamera) {
             LookupScanner { code in
                 entry = code.display

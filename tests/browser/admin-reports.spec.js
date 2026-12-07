@@ -34,7 +34,7 @@ test('administrators can inspect and resolve reports in a dedicated queue', asyn
 
   await page.goto('/?view=catalog&definition=' + fixture.editionId);
   await report(editionReason);
-  await page.getByRole('button', {name:'Review submissions', exact:true}).click();
+  await page.getByRole('button', {name:'Review Submissions', exact:true}).click();
   await page.locator(`[data-proposal="${fixture.proposalId}"]`).click();
   const proposalTitle = await dialog.getByRole('heading', {level:2}).innerText();
   await report(proposalReason);

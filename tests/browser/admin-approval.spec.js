@@ -53,7 +53,7 @@ test('an administrator publishes their submission, adds it, and approves a corre
     ]);
     expect(submission.ok()).toBe(true);
     const proposal = await submission.json();
-    await expect(page.getByRole('heading', {name:'My submissions', level:1})).toBeVisible();
+    await expect(page.getByRole('heading', {name:'My Submissions', level:1})).toBeVisible();
     await page.locator(`[data-proposal="${proposal.id}"]`).click();
     await expect(dialog.getByRole('button', {name:'Approve this revision', exact:true})).toHaveCount(0);
     await expect(dialog).toContainText('0 / 3');

@@ -23,11 +23,11 @@ struct AdminScreen: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu {
-                                NavigationLink("Pending submissions") { ReviewScreen(mine: false) }
+                                NavigationLink("Pending Submissions") { ReviewScreen(mine: false) }
                                 if summary["bootstrap"]["closedAt"].isNull {
-                                    NavigationLink("Initial catalog import") { BootstrapScreen() }
+                                    NavigationLink("Initial Catalog Import") { BootstrapScreen() }
                                 }
-                            } label: { Label("Administration options", systemImage: "ellipsis.circle") }
+                            } label: { Label("Administration Options", systemImage: "ellipsis.circle") }
                         }
                     }
                 }
@@ -88,8 +88,8 @@ struct CatalogManagementSections: View {
             LabeledContent("Status", value: CatalogStatus.label(for: edition))
             if edition["version"].int > 0 {
                 let withdrawn = edition["withdrawn"].flag
-                NavigationLink(withdrawn ? "Restore approved definition" : "Withdraw definition") {
-                    ReasonScreen(title: withdrawn ? "Restore definition" : "Withdraw definition",
+                NavigationLink(withdrawn ? "Restore Approved Definition" : "Withdraw Definition") {
+                    ReasonScreen(title: withdrawn ? "Restore Definition" : "Withdraw Definition",
                                  detail: withdrawn ? "Restore this definition to the catalog." : "Withdrawing a definition prevents new additions. Existing owners keep their copies.",
                                  path: "/api/admin/definitions/\(edition["id"].text)/availability", fields: ["withdrawn": .bool(!withdrawn)], destructive: !withdrawn)
                 }
@@ -133,12 +133,12 @@ private struct AdminReportsScreen: View {
                         Text(item["reason"].text)
                         Text(CurationLabels.date(item["createdAt"])).font(.caption)
                         if item["isProposal"].flag {
-                            NavigationLink("Inspect submission") { ProposalScreen(id: item["subjectId"].text) }
+                            NavigationLink("Inspect Submission") { ProposalScreen(id: item["subjectId"].text) }
                         } else {
-                            NavigationLink("Open catalog book") { CatalogBookScreen(id: item["subjectId"].text) }
+                            NavigationLink("Open Catalog Book") { CatalogBookScreen(id: item["subjectId"].text) }
                         }
-                        NavigationLink("Resolve report") {
-                            ReasonScreen(title: "Resolve report", detail: "Record the outcome of your investigation.", path: "/api/admin/reports/\(item["id"].text)/resolve")
+                        NavigationLink("Resolve Report") {
+                            ReasonScreen(title: "Resolve Report", detail: "Record the outcome of your investigation.", path: "/api/admin/reports/\(item["id"].text)/resolve")
                         }
                     }
                 }
@@ -236,7 +236,7 @@ private struct AdminDeleteMember: View {
                 }
             }.disabled(feedback.active != nil || confirmation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             feedback.feedback("delete")
-        }.navigationTitle("Delete member")
+        }.navigationTitle("Delete Member")
     }
 }
 
@@ -248,8 +248,8 @@ private struct BootstrapScreen: View {
             let batch = overview["bootstrap"]
             List {
                 if batch.isNull {
-                    NavigationLink("Start initial import") {
-                        ReasonScreen(title: "Start initial import", detail: "This exception can be opened once. Confirm the initial catalog is backed up and ready for review.", path: "/api/bootstrap", requiresReason: false)
+                    NavigationLink("Start Initial Import") {
+                        ReasonScreen(title: "Start Initial Import", detail: "This exception can be opened once. Confirm the initial catalog is backed up and ready for review.", path: "/api/bootstrap", requiresReason: false)
                     }
                 } else if batch["closedAt"].isNull {
                     Section("Stage a definition") {
@@ -265,17 +265,17 @@ private struct BootstrapScreen: View {
                             let title = CurationLabels.unpack(staged["metadata"])["title"].text
                             NavigationLink(title) { ProposalScreen(id: staged["id"].text) }
                             NavigationLink("Approve \(title)") {
-                                ReasonScreen(title: "Approve initial definition", detail: "Record how you verified this edition and its official licensing.", path: "/api/bootstrap/approve/" + staged["id"].text)
+                                ReasonScreen(title: "Approve Initial Definition", detail: "Record how you verified this edition and its official licensing.", path: "/api/bootstrap/approve/" + staged["id"].text)
                             }
                         }
                     }
-                    NavigationLink("Permanently close initial import") {
-                        ReasonScreen(title: "Close initial import", detail: "This permanently closes the one-time initial catalog import.", path: "/api/bootstrap/\(batch["id"].text)/close", destructive: true, requiresReason: false)
+                    NavigationLink("Permanently Close Initial Import") {
+                        ReasonScreen(title: "Close Initial Import", detail: "This permanently closes the one-time initial catalog import.", path: "/api/bootstrap/\(batch["id"].text)/close", destructive: true, requiresReason: false)
                     }
                 } else {
                     Text("The initial import is closed.")
                 }
             }
-        }.navigationTitle("Initial catalog import")
+        }.navigationTitle("Initial Catalog Import")
     }
 }

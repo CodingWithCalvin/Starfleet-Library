@@ -87,7 +87,7 @@ struct FeaturedCoverScreen: View {
                     }
                 }
             }
-            .navigationTitle("Choose featured cover")
+            .navigationTitle("Choose Featured Cover")
         }
     }
 }

@@ -121,8 +121,8 @@ test('public handles open a memberâ€™s collection directly and follow the ownerâ
     await expect(visitor.locator('.cover-tile')).toHaveCount(1);
     await visitor.reload();
     await expect(title).toBeVisible();
-    await visitor.getByRole('button', {name:'Book catalog', exact:true}).click();
-    await expect(visitor.getByRole('heading', {name:'Book catalog', exact:true})).toBeVisible();
+    await visitor.getByRole('button', {name:'Book Catalog', exact:true}).click();
+    await expect(visitor.getByRole('heading', {name:'Book Catalog', exact:true})).toBeVisible();
     await visitor.goBack();
     await expect(title).toBeVisible();
     await expect(visitor).toHaveURL(canonical);

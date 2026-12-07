@@ -1,7 +1,7 @@
 import UIKit
 
 class BuyingGuidePrintRenderer: UIPrintPageRenderer {
-    static let title = "Starfleet Library · Buying guide"
+    static let title = "Starfleet Library · Buying Guide"
     private static let textOptions: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
     private let entries: [NSAttributedString]
     private let gap: CGFloat = 7

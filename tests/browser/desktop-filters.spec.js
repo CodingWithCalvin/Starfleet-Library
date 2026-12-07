@@ -7,13 +7,13 @@ test('desktop library views expose filters directly', async ({page, context, bas
   await page.goto('/?view=collection');
   const series = page.getByRole('combobox', {name:'Series', exact:true});
   await expect(series).toBeVisible();
-  for (const view of ['Collection', 'Wishlist', 'Buying guide', 'Book catalog']) {
+  for (const view of ['Collection', 'Wishlist', 'Buying Guide', 'Book Catalog']) {
     await page.getByRole('navigation', {name:'Library', exact:true}).getByRole('button', {name:view, exact:true}).click();
     await expect(page.getByRole('heading', {level:1, name:view, exact:true})).toBeVisible();
     await expect(series).toBeVisible();
     await expect(page.getByRole('combobox', {name:'Format', exact:true})).toBeVisible();
     await expect(page.getByRole('button', {name:'Filters', exact:true})).toHaveCount(0);
-    if (view === 'Buying guide') await expect(page.getByLabel('Print editions only')).toBeVisible();
+    if (view === 'Buying Guide') await expect(page.getByLabel('Print editions only')).toBeVisible();
   }
   await page.getByRole('button', {name:'Friends', exact:true}).click();
   await expect(series).toBeHidden();

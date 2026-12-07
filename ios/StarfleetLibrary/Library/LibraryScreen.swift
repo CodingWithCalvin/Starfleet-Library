@@ -32,7 +32,7 @@ struct LibraryScreen: View {
     }
 
     private var available: Bool { session.isSignedIn || kind == .catalog || (kind == .shared && !(path?.hasPrefix("/api/sharing/") ?? false)) }
-    private var title: String { kind == .shared && !snapshot.displayName.isEmpty ? "\(snapshot.displayName)’s collection" : kind.title }
+    private var title: String { kind == .shared && !snapshot.displayName.isEmpty ? "\(snapshot.displayName)’s Collection" : kind.title }
     private var refreshKey: String { "\(kind.rawValue)|\(path ?? "")|\(session.member["id"].text)|\(catalogAudience)|\(session.generation)" }
 
     var body: some View {
@@ -91,7 +91,7 @@ struct LibraryScreen: View {
                         } else {
                             ContentUnavailableView("No books yet", systemImage: "books.vertical")
                             if kind == .collection || kind == .wishlist {
-                                NavigationLink("Browse book catalog") { LibraryScreen(kind: .catalog) }
+                                NavigationLink("Browse Book Catalog") { LibraryScreen(kind: .catalog) }
                             }
                         }
                     } else if layout == "Covers" { coverGrid(rows) }
@@ -115,22 +115,22 @@ struct LibraryScreen: View {
                     ForEach(["Cards", "Covers", "Table"], id: \.self) { Text($0).tag($0) }
                 }
                 if kind != .shared {
-                    NavigationLink { ScanScreen() } label: { Label("Scan barcode", systemImage: "barcode.viewfinder") }
+                    NavigationLink { ScanScreen() } label: { Label("Scan Barcode", systemImage: "barcode.viewfinder") }
                     if session.isSignedIn {
-                        NavigationLink { DefinitionEditor() } label: { Label("Submit a book", systemImage: "plus") }
+                        NavigationLink { DefinitionEditor() } label: { Label("Submit A Book", systemImage: "plus") }
                     }
                 }
                 if managesCatalog {
-                    NavigationLink { CatalogWorkbookScreen() } label: { Label("Catalog workbook", systemImage: "tablecells") }
+                    NavigationLink { CatalogWorkbookScreen() } label: { Label("Catalog Workbook", systemImage: "tablecells") }
                 }
                 if kind == .wishlist {
-                    Button { ShelfPrint.present(title: "Starfleet Library · Wishlist", text: printableWishlist) } label: { Label("Print wishlist", systemImage: "printer") }
-                    ShareLink(item: printableWishlist, subject: Text("Starfleet Library wishlist")) { Label("Share wishlist", systemImage: "square.and.arrow.up") }
+                    Button { ShelfPrint.present(title: "Starfleet Library · Wishlist", text: printableWishlist) } label: { Label("Print Wishlist", systemImage: "printer") }
+                    ShareLink(item: printableWishlist, subject: Text("Starfleet Library wishlist")) { Label("Share Wishlist", systemImage: "square.and.arrow.up") }
                 }
                 if kind == .collection {
-                    NavigationLink { FriendsScreen() } label: { Label("Share collection", systemImage: "person.2") }
+                    NavigationLink { FriendsScreen() } label: { Label("Share Collection", systemImage: "person.2") }
                 }
-            } label: { Label("Library options", systemImage: "ellipsis.circle") }
+            } label: { Label("Library Options", systemImage: "ellipsis.circle") }
         }
     }
 
@@ -146,7 +146,7 @@ struct LibraryScreen: View {
                 ShelfFilterFields(filter: $filter, includeReading: kind == .collection || kind == .wishlist)
                 Button("Reset filters") { filter = ShelfFilter() }
             }
-            .navigationTitle("Filter books").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Filter Books").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showFilters = false } } }
         }
         .presentationDetents([.medium, .large])

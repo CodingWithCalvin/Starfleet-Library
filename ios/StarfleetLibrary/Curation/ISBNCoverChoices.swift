@@ -65,7 +65,7 @@ struct ISBNCoverChooser: View {
                     if choices.incomplete { Text("Some cover sources could not be reached. You can search again.") }
                 }
             }
-            .navigationTitle("Choose a cover")
+            .navigationTitle("Choose A Cover")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

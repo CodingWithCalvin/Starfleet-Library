@@ -32,11 +32,11 @@ struct EditionLinkLabels {
 
     static func heading(for state: Int) -> String {
         switch state {
-        case 0: "Link these editions"
-        case 1: "Editions linked"
-        case 2: "Edition link rejected"
-        case 3: "Edition link superseded"
-        default: "Proposed edition link"
+        case 0: "Link These Editions"
+        case 1: "Editions Linked"
+        case 2: "Edition Link Rejected"
+        case 3: "Edition Link Superseded"
+        default: "Proposed Edition Link"
         }
     }
 
