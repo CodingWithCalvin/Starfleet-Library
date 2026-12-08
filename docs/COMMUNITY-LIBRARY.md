@@ -75,7 +75,7 @@ If sources disagree, check the edition and explain your choice in the submission
 
 ## Administration
 
-To publish a book you submitted as an administrator or owner, open the pending revision in **My Submissions**. Verify the edition details and its official Star Trek licensing, choose **Approve as administrator**, and confirm both checks. You can leave the approval note blank. The edition is available immediately to add to Collection or Wishlist. The same action works for corrections. Revision history identifies administrator approvals, and the administration audit records who approved each revision, when, and any note they added.
+Administrators and owners can publish a pending submission with one click. In **Review Submissions** or **My Submissions**, choose **Approve as administrator** beside the book. You can also open the submission to inspect its changes first. Edition link and featured cover buttons name the change they will publish. The website also offers these actions in the **Book Catalog** table. Revision history shows **Approved by administrator**, and the audit log records who approved the submission and when.
 
 **Book Catalog** opens on approved editions for everyone. In Table view, expand a linked title to see the formats and ISBNs of its matching editions. A search or filter that matches one edition shows that edition directly.
 

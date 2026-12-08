@@ -19,7 +19,7 @@ internal static class ProposalBaseChecks
         await db.SaveChangesAsync();
 
         var service = new CatalogService(db);
-        Task Publish(Proposal proposal) => service.ApproveAsAdminAsync(admin, proposal.Id, "", true, true, false, false, default);
+        Task Publish(Proposal proposal) => service.ApproveAsAdminAsync(admin, proposal.Id, new AdminApproval(), default);
         async Task<JsonElement> Detail(Proposal proposal) =>
             await reader.GetFromJsonAsync<JsonElement>($"/api/proposals/{proposal.Id}");
         static void Check(bool valid, string message)

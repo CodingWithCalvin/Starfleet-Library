@@ -101,8 +101,8 @@ internal static class EditionLinkChecks
         Check(withdrawn.GetProperty("linkedEditionCount").GetInt32() == 0, "A withdrawn edition retained its indicator.");
         await Expect(Approve(next, true), HttpStatusCode.Conflict);
         await db.Definitions.Where(d => d.Id == ebook.Id).ExecuteUpdateAsync(set => set.SetProperty(d => d.Withdrawn, false));
-        await Expect(Approve(next, true), HttpStatusCode.NoContent);
-        Check((await Current(sibling)).WorkId == printWork.Id, "An explicitly reviewed administrator decision failed to link the edition.");
+        await Expect(admin.PostAsJsonAsync($"/api/admin/proposals/{next}/approve", new { }), HttpStatusCode.NoContent);
+        Check((await Current(sibling)).WorkId == printWork.Id, "A direct administrator approval failed to link the edition.");
         var lastPage = await Json(visitor.GetAsync("/api/catalog?q=A%20Fury%20Scorned&skip=2"));
         var lastEdition = lastPage.GetProperty("editions").EnumerateArray().Single();
         Check(lastEdition.GetProperty("linkedEditionCount").GetInt32() == 3, "The count was limited to the catalog page.");

@@ -133,7 +133,7 @@ internal static class CatalogWorkbookChecks
         Check(!await PublisherIsListed(), "A pending book added a new publisher to the picker.");
         var newProposal = pending.Single(p => p.EditionId == newEdition.Id);
         using var approval = await owner.PostAsJsonAsync($"/api/admin/proposals/{newProposal.Id}/approve",
-            new ModerationEndpoints.AdminApproval(null, true, true));
+            new AdminApproval());
         Check(approval.IsSuccessStatusCode && await PublisherIsListed(), "The approved publisher was missing from the picker.");
         var proposalIds = pending.Select(p => p.Id).ToArray();
         await db.Audit.Where(e => proposalIds.Contains(e.SubjectId)).ExecuteDeleteAsync();
