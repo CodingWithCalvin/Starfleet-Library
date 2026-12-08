@@ -71,6 +71,7 @@ test('unknown ISBNs and non-ISBN retail barcodes offer separate next steps', asy
   await expect(dialog).toContainText('No approved edition found');
   await dialog.getByRole('button', {name: 'Submit this edition'}).click();
   await expect(page.getByRole('dialog').getByLabel('ISBN', {exact:true})).toHaveValue('9781234567897');
+  page.once('dialog', prompt => prompt.accept());
   await page.getByRole('button', {name: 'Close and return to the list'}).click();
   await page.getByRole('button', {name: 'Scan barcode', exact:true}).click();
   await checkCode(dialog, '036000291452');

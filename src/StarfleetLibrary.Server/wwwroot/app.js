@@ -14,6 +14,7 @@ import {showIncompleteMetadata} from './incomplete-metadata.js';
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
 import {renderCatalogTable, toggleCatalogWork} from './catalog-table.js';
 import {publicationTypes, reviewMetadata} from './review-metadata.js';
+import {watchPopupForm, forgetPopupForm, mayLeavePopup, beginPopupSave, sendingPopupChanges} from './popup-edits.js';
 
 const $ = selector => document.querySelector(selector);
 function choiceOptions(entries, prompt) {
@@ -76,6 +77,7 @@ function catalogStatus(e) {
 const scanner = bookScanner({
   api, escape, cover, formats,
   viewEdition: item => {
+    if (!mayLeavePopup()) return;
     if (!edition(item.id)) state.editions.push(item);
     showEdition(item.id);
   },
@@ -95,6 +97,7 @@ async function apiResponse(path, method='GET', data, signal) {
   let body;
   if (data instanceof Blob) {body=data;headers['Content-Type']='application/octet-stream';}
   else if (data !== undefined) {body=JSON.stringify(data);headers['Content-Type']='application/json';}
+  if (method !== 'GET') sendingPopupChanges();
   const response = await fetch(path,{method,headers,body,signal,credentials:'same-origin',cache:'no-store'});
   const result = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) {
@@ -110,13 +113,15 @@ async function api(path, method, data, signal) {
 }
 function message(text) {$('#notice').textContent=text;$('#notice').hidden=!text;}
 function modal(title, html, member) {
+  forgetPopupForm();
   if (member) $('#dialog-title').innerHTML=memberIdentity(member, title);
   else $('#dialog-title').textContent=title;
   $('#dialog-content').innerHTML=html;
   if (!$('#dialog').open) $('#dialog').showModal();
 }
-function closeModal() {$('#dialog').close();}
+function closeModal() { forgetPopupForm(); $('#dialog').close(); }
 function clearDialog() {
+  forgetPopupForm();
   $('#dialog-content').replaceChildren();
   $('#dialog-title').textContent='';
 }
@@ -128,9 +133,11 @@ async function busy(button, action, anchor = button) {
   const submittedAt = lastEdit(form);
   clearFormError(lastErrorField.get(origin));
   clearFormError(anchor);
+  const finishSave = beginPopupSave(form, origin);
   if(button) button.disabled=true;
   try {await action();}
   catch(error) {
+    finishSave?.();
     if (anchor && (!anchor.isConnected || (dialog && !dialog.open))) return;
     let field;
     if (form && typeof error.field === 'string') {
@@ -144,7 +151,7 @@ async function busy(button, action, anchor = button) {
       showFormError(target, error.message, {invalid});
       if (origin) lastErrorField.set(origin, target);
     } else message(error.message);
-  } finally {if(button) button.disabled=false;}
+  } finally { finishSave?.(); if(button) button.disabled=false; }
 }
 function cover(metadata, css='', fallbackAssetId) {
   const fallback=fallbackAssetId && fallbackAssetId!==metadata.coverAssetId ? ` data-fallback-cover="${escape(fallbackAssetId)}"` : '';
@@ -225,13 +232,14 @@ async function loadCatalog() {
   return true;
 }
 async function navigate(view, push=true) {
+  if (push && !mayLeavePopup()) return;
   const legacyDefinitions = view === 'admin';
   if (legacyDefinitions) {
     view = 'catalog';
     if (!push) {
       const url = new URL(location.href);
       url.searchParams.set('view', view);
-      history.replaceState(null, '', url);
+      history.replaceState(history.state, '', url);
     }
   }
   if(view==='account')view='profile';
@@ -245,7 +253,7 @@ async function navigate(view, push=true) {
   $('#catalog-status-field').hidden=!managingCatalog();
   $('#catalog-admin-tools').hidden=true;
   $('#catalog-admin-tools').replaceChildren();
-  if(push) history.pushState(null,'','/?view='+view);
+  if(push) history.pushState({libraryIndex:++historyIndex},'','/?view='+view);
   state.shared=null;
   clearCollectionProfile();
   hidePublicFriendship();
@@ -403,11 +411,11 @@ async function finishSignIn() {
   const shared = sharedCollectionRoute() || (remembered?.friend ? {type:'friend',key:remembered.friend} :
     remembered?.handle ? {type:'handle',key:remembered.handle} :
     remembered?.publicCollection ? {type:'public',key:remembered.publicCollection} : null);
-  if(view==='shared'&&shared) history.replaceState(null,'',sharedCollectionUrl(shared.type,shared.key));
+  if(view==='shared'&&shared) history.replaceState(history.state,'',sharedCollectionUrl(shared.type,shared.key));
   await navigate(definition ? 'catalog' : view, false);
   const destination = new URL(state.view==='shared'&&shared ? sharedCollectionUrl(shared.type,shared.key) : '/?view='+state.view, location.origin);
   if (definition) destination.searchParams.set('definition', definition);
-  history.replaceState(null, '', destination.pathname + destination.search);
+  history.replaceState(history.state, '', destination.pathname + destination.search);
   if (definition) showEdition(definition);
   else if (scanned) await scanner.recheck(scanned);
   return true;
@@ -611,6 +619,7 @@ function editCopy(id) {
     form.elements.ownership.addEventListener('change',updateCondition);
     updateCondition();
   }
+  watchPopupForm(form);
   form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{
     const data=new FormData(form), condition=data.get('condition');
     await api('/api/collection','POST',{...copy,ownership:Number(data.get('ownership')),condition:condition===null||condition===''?null:Number(condition),
@@ -778,7 +787,7 @@ function connectBookLookup(form, scannedCode, publishers) {
         button.type = 'button';
         button.innerHTML = `<strong>${escape(result.title)}</strong><small>${escape(info)}</small><span>${known ? 'View in catalog' : 'Use this edition'}</span>`;
         button.onclick = () => {
-          if (known) { showEdition(known.id); return; }
+          if (known) { if (mayLeavePopup()) showEdition(known.id); return; }
           resetSearch();
           fillEdition(result, titleStatus);
           fields.title.focus();
@@ -1014,6 +1023,8 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     const matchesSearch = () => searchFields.every((field, index) => field.value.trim() === terms[index]);
     loadCover(coverLookup, '/api/covers/choices', payload, 'Finding covers…', matchesSearch, result => showChoices(result, matchesSearch));
   };
+  watchPopupForm(form, () => ({storedCover:m.coverAssetId || ''}),
+    values => ({...values, publisher:publishers.value(values.publisher || '')}));
   $('#remove-cover').onclick = () => { coverRequest?.abort(); clearChoices(); coverFile.value = ''; setCover(null); };
   form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{
     if (!await publishers.validate()) return;
@@ -1091,6 +1102,7 @@ function renderProposal(p) {
     }).catch(() => {}); // Show the marker only after checking the approved list.
   }
   if($('#review-form')) {
+    watchPopupForm($('#review-form'));
     const save=async approve=>{await api('/api/proposals/'+id+'/review','POST',{approve,confirmsLicense:$('#license-check').checked,confirmsMetadata:$('#metadata-check').checked,confirmsWorkLink:approve&&!!$('#review-form').elements.confirmsWorkLink?.checked,confirmsWorkCover:approve&&!!$('#review-form').elements.confirmsWorkCover?.checked,comment:$('#review-comment').value});await showProposal(id);if(['submissions','reviews'].includes(state.view))await navigate(state.view,false);};
     $('#review-form').onsubmit=e=>{e.preventDefault();busy(e.submitter,()=>save(true));};
     $('#request-correction').onclick=e=>busy(e.target,()=>save(false));
@@ -1257,6 +1269,7 @@ function decisionForm(title,description,save) {
     <label>Reason<textarea name="reason" required maxlength="2000"></textarea></label>
     <div class="actions"><button type="submit" class="primary">Save decision</button></div></form>`);
   const form = $('#decision-form');
+  watchPopupForm(form);
   form.onsubmit=e=>{
     e.preventDefault();
     busy(e.submitter,()=>{
@@ -1399,8 +1412,20 @@ async function renderReports(sections, total, generation) {
     $('#reports-next').onclick = e => busy(e.currentTarget, () => changePage(skip + pageSize));
   }
 }
+let historyIndex = history.state?.libraryIndex ?? 0;
 async function start() {
-  $('#close-dialog').onclick=closeModal;
+  history.replaceState({...history.state, libraryIndex:historyIndex}, '');
+  $('#close-dialog').onclick=()=>{ if (mayLeavePopup()) closeModal(); };
+  $('#dialog').addEventListener('cancel',event=>{
+    if (!mayLeavePopup()) event.preventDefault();
+  });
+  $('#dialog').addEventListener('click',event=>{
+    const leavesForm = event.target.closest('[data-admin-definition], [data-report], [data-reject], [data-admin-approval], #ask-delete, #keep-member');
+    if (leavesForm && !mayLeavePopup()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  },true);
   $('#dialog').addEventListener('close',()=>{if(!$('#dialog').open){clearDialog();scanner.takeSignInCode();}});
   $('#scan-button').onclick=scanner.open;
   setupFilterDisclosure();
@@ -1483,7 +1508,19 @@ async function start() {
       return;
     }
     const placeholder=document.createElement('span');placeholder.className='cover-placeholder '+img.className;placeholder.textContent=img.alt.replace(/^Cover of /,'');img.replaceWith(placeholder);}},true);
-  addEventListener('popstate',()=>navigate(viewFromLocation(state.account?.member?'collection':'catalog'),false));
+  let restoringPopup = false;
+  addEventListener('popstate',event=>{
+    const targetIndex = event.state?.libraryIndex ?? 0;
+    if (restoringPopup && targetIndex === historyIndex) { restoringPopup = false; return; }
+    if (targetIndex === historyIndex && $('#dialog').open) return;
+    if (!mayLeavePopup()) {
+      restoringPopup = true;
+      history.go(historyIndex - targetIndex);
+      return;
+    }
+    historyIndex = targetIndex;
+    navigate(viewFromLocation(state.account?.member?'collection':'catalog'),false);
+  });
   addEventListener('pageshow',event=>{
     if(event.persisted){
       if($('#dialog').open)closeModal();

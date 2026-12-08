@@ -132,7 +132,7 @@ export function publisherPicker(form, api) {
   refresh();
   return {
     refresh,
-    value: () => directory?.resolve(field.value) || field.value.trim(),
+    value: (text = field.value) => directory?.resolve(text) || text.trim(),
     async validate() {
       await ready;
       refresh();

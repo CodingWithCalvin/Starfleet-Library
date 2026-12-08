@@ -1,4 +1,5 @@
 import {formats} from './shared/catalog.js';
+import {watchPopupForm} from './popup-edits.js';
 import {escape} from './member-avatar.js';
 
 function thumbnail(assetId, alt) {
@@ -32,6 +33,7 @@ export function chooseFeaturedCover(source, options, {modal, api, busy, submitte
   modal('Choose featured cover', `<p>Choose the image to show for <strong>${escape(source.metadata.title)}</strong> in grouped cover views. The community reviews the choice.</p>
     <form id="featured-cover-form">${coverChoices(editions, options.featuredCoverAssetId)}<button class="primary" type="submit" disabled>Submit cover for review</button></form>`);
   const form = document.querySelector('#featured-cover-form');
+  watchPopupForm(form);
   const submit = form.querySelector('button');
   const chosen = () => editions.find(e => e.id === new FormData(form).get('coverEditionId'));
   form.onchange = () => { submit.disabled = !chosen(); };
