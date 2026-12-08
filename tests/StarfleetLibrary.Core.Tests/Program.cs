@@ -20,6 +20,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Buying guide handles invalid ranges, unknown titles and comics", () => Run(BuyingGuideChecks.Boundaries)),
     ("Story-arc matching respects exact ISBNs, titles, comics and incomplete records", () => Run(StoryArcChecks.Matching)),
     ("Dominion War parts recognize imported titles and TNG/DS9 print gaps", () => Run(StoryArcChecks.DominionWar)),
+    ("The Left Hand of Destiny identifies its DS9 volumes without starting the Destiny trilogy", () => Run(StoryArcChecks.LeftHandOfDestiny)),
     ("Day of Honor distinguishes four numbered novels from its two companions", () => Run(StoryArcChecks.DayOfHonor)),
     ("Cover groups recognize title variants and ISBNs without combining distinct volumes", () => Run(CoverGroupingChecks.Variants)),
     ("ISBN search distinguishes ebook, print and unknown formats", () => Run(CoverSearchChecks.Formats)),

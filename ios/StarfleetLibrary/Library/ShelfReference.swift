@@ -189,7 +189,13 @@ struct ShelfReference {
         }
         if result.arcs.isEmpty {
             let padded = " " + title + " "
-            for arc in arcs where arc.series.contains(series) && padded.contains(arcTitles[arc.id] ?? "\u{0}") { result.arcs.insert(arc.id) }
+            let names = arcTitles.filter { padded.contains($0.value) }
+            // A longer reference name can rule out a nested name even if the saved series is wrong.
+            for arc in arcs where arc.series.contains(series) {
+                guard let name = names[arc.id],
+                      !names.values.contains(where: { $0 != name && $0.contains(name) }) else { continue }
+                result.arcs.insert(arc.id)
+            }
         }
         return result
     }

@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {arcIsbnKey, arcMatches, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.js';
+import {arcIsbnKey, arcMatches, inArc, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.js';
 const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.json', import.meta.url)));
 const helix = arcs.find(arc => arc.id === 'double-helix');
 const entry = (title, extra = {}) => ({book: {title, isbn:'', series:1, kind:0, format:0, ownership:0, bookNumber:'', ...extra}});
 test('story reference has complete, sourced sets with valid ISBNs', () => {
-  assert.equal(arcs.length,16);
+  assert.equal(arcs.length,17);
   assert.equal(new Set(arcs.map(a => a.id)).size, arcs.length);
-  assert.equal(arcs.reduce((sum, arc) => sum + arc.parts.length,0),75);
+  assert.equal(arcs.reduce((sum, arc) => sum + arc.parts.length,0),77);
   const editions = new Set();
   for (const arc of arcs) {
     assert.deepEqual(arc.parts.map(part => part.number), Array.from({length:arc.parts.length},(_,i)=>i+1));
@@ -37,6 +37,35 @@ test('Avatar matches each DS9 volume independently by its title, print ISBN or e
   assert.deepEqual(matches('Avatar'), []);
   assert.deepEqual(matches('Twist of Faith'), [1, 2]);
   for (const isbn of ['9781416534150', '9781416560746']) assert.deepEqual(matches('Collected novels', isbn), [1, 2]);
+});
+
+test('The Left Hand of Destiny matches its two DS9 volumes without entering the Destiny trilogy', () => {
+  const id = 'the-left-hand-of-destiny';
+  const arc = arcs.find(a => a.id === id);
+  const memberships = (title, extra = {}) => {
+    const {book} = entry(title, {series:2, ...extra});
+    return arcs.filter(a => inArc(arcs, book, a.id)).map(a => a.id);
+  };
+  assert.deepEqual(arc.series, [2]);
+  for (const [index, word, isbn] of [[0, 'One', '0743423283'], [1, 'Two', '0743423291']]) {
+    const title = 'The Left Hand of Destiny, Book ' + word;
+    assert.equal(arc.parts[index].title, title);
+    for (const book of [entry(title, {series:2}).book, entry('Unidentified volume', {series:7, isbn}).book]) {
+      assert.deepEqual(arc.parts.filter(p => arcMatches(arcs, arc, p, book)).map(p => p.number), [index + 1]);
+      assert.equal(inArc(arcs, book, 'destiny'), false);
+    }
+  }
+  const unnumbered = 'Deep Space Nine: The Left Hand of Destiny';
+  assert.deepEqual(memberships(unnumbered), [id]);
+  assert.deepEqual(memberships(unnumbered + ' / The Dominion War').sort(), ['dominion-war', id]);
+  assert.deepEqual(memberships(unnumbered, {series:1}), []);
+  assert.deepEqual(memberships(unnumbered, {series:7}), []);
+  assert.deepEqual(memberships('The Left Hand of Destiny, Book Two', {series:1}), []);
+  assert.deepEqual(memberships('The Left Hand of Destiny, Book One', {series:7}), [id]);
+  assert.deepEqual(memberships(unnumbered, {storyArcId:'destiny'}), ['destiny']);
+  assert.deepEqual(memberships(unnumbered, {storyArcId:'none'}), []);
+  assert.deepEqual(memberships(unnumbered, {isbn:'9781416551713'}), ['destiny']);
+  assert.deepEqual(memberships('Destiny: volume unknown'), ['destiny']);
 });
 
 test('Double Helix identifies the missing print part while recognizing ebook omnibus coverage', () => {

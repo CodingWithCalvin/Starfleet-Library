@@ -35,6 +35,8 @@ public static class StoryArcs
         public (string Title, string Isbn, TrekSeries Series, BookKind Kind, string ArcId, int? Part) Key;
         public HashSet<string> Ids = [];
     }
+    private static readonly Lazy<(StoryArc Arc, string Phrase)[]> arcNames = new(() => Reference
+        .Select(arc => (arc, $" {Key(arc.Name)} ")).ToArray());
     private static readonly ConditionalWeakTable<Book, MembershipCache> memberships = new();
     private static HashSet<string> Memberships(Book book)
     {
@@ -52,7 +54,11 @@ public static class StoryArcs
                 {
                     var title = " " + Key(book.Title) + " ";
                     var series = BookClassification.MainSeries(book);
-                    ids = Reference.Where(arc => arc.Series.Contains(series) && title.Contains(" " + Key(arc.Name) + " ", StringComparison.Ordinal)).Select(arc => arc.Id).ToHashSet();
+                    var named = arcNames.Value.Where(match => title.Contains(match.Phrase, StringComparison.Ordinal)).ToArray();
+                    // A nested name cannot identify a second arc, even if the longer name is in another franchise.
+                    ids = named.Where(match => match.Arc.Series.Contains(series) && !named.Any(other =>
+                        other.Phrase.Length > match.Phrase.Length && other.Phrase.Contains(match.Phrase, StringComparison.Ordinal)))
+                        .Select(match => match.Arc.Id).ToHashSet();
                 }
             }
             cached.Key = key; cached.Ids = ids; return ids;

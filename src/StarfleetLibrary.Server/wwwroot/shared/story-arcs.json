@@ -500,6 +500,54 @@
     ]
   },
   {
+    "id": "the-left-hand-of-destiny",
+    "name": "The Left Hand of Destiny",
+    "series": [
+      2
+    ],
+    "parts": [
+      {
+        "number": 1,
+        "title": "The Left Hand of Destiny, Book One",
+        "label": "Book 1 of 2",
+        "isbns": [
+          "9780671784935",
+          "9780743423281",
+          "9781471106576"
+        ],
+        "aliases": [
+          "The Left Hand of Destiny, Book 1",
+          "The Left Hand of Destiny, Part 1",
+          "The Left Hand of Destiny, Part One"
+        ]
+      },
+      {
+        "number": 2,
+        "title": "The Left Hand of Destiny, Book Two",
+        "label": "Book 2 of 2",
+        "isbns": [
+          "9780671784942",
+          "9780743423298",
+          "9781471106583"
+        ],
+        "aliases": [
+          "The Left Hand of Destiny, Book 2",
+          "The Left Hand of Destiny, Part 2",
+          "The Left Hand of Destiny, Part Two"
+        ]
+      }
+    ],
+    "omnibusTitles": [],
+    "omnibusIsbns": [],
+    "sources": [
+      "https://parents.simonandschuster.com/9780743423281",
+      "https://parents.simonandschuster.com/9780743423298",
+      "https://www.simonandschuster.co.uk/books/The-Left-Hand-Of-Destiny-Book-One/J-G-Hertzler/Star-Trek-Deep-Space-Nine/9781471106576",
+      "https://www.simonandschuster.co.uk/books/The-Left-Hand-Of-Destiny-Book-Two/J-G-Hertzler/Star-Trek-Deep-Space-Nine/9781471106583",
+      "https://memory-beta.fandom.com/wiki/The_Left_Hand_of_Destiny"
+    ]
+  },
+  {
     "id": "destiny",
     "name": "Destiny",
     "series": [

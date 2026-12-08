@@ -63,6 +63,7 @@ export function arcMatches(reference, arc, part, book) {
   const title = key(book.title);
   return titleMatches(arc, part, title) && (mainSeries(book) !== 7 || reference.flatMap(set => set.parts.filter(p => titleMatches(set, p, title))).length === 1);
 }
+const arcNames = new WeakMap();
 const memberships = new WeakMap();
 export function inArc(reference, book, arcId) {
   const signature = JSON.stringify([book.title, book.isbn, book.series, book.kind, book.storyArcId, book.storyArcPart]);
@@ -71,7 +72,11 @@ export function inArc(reference, book, arcId) {
     let ids = book.storyArcId ? [book.storyArcId] : reference.filter(arc => arc.parts.some(part => arcMatches(reference, arc, part, book))).map(arc => arc.id);
     if (!ids.length && (book.kind ?? 0) === 0) {
       const title = ' ' + key(book.title) + ' ', series = mainSeries(book);
-      ids = reference.filter(arc => arc.series.includes(series) && title.includes(' ' + key(arc.name) + ' ')).map(arc => arc.id);
+      if (!arcNames.has(reference)) arcNames.set(reference, reference.map(arc => ({arc, name:' ' + key(arc.name) + ' '})));
+      const named = arcNames.get(reference).filter(match => title.includes(match.name));
+      // A longer arc name identifies the title even when its catalog series is incorrect.
+      ids = named.filter(({arc, name}) => arc.series.includes(series) &&
+        !named.some(other => other.name !== name && other.name.includes(name))).map(({arc}) => arc.id);
     }
     cached = {reference, signature, ids:new Set(ids)}; memberships.set(book, cached);
   }

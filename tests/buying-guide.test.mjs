@@ -15,6 +15,22 @@ test('owning the first DS9 Avatar paperback puts only Book Two on its buying gui
   assert.deepEqual(missing([first, second]), []);
 });
 
+test('The Left Hand of Destiny and the Destiny trilogy start their own buying guides', () => {
+  const leftHand = 'the-left-hand-of-destiny';
+  const bookOne = entry('The Left Hand of Destiny, Book One', {series:2});
+  const trilogyOne = entry('Gods of Night', {series:2});
+  const arcItems = entries => buyingGuide(entries, novels, arcs, 2, 0, 1, 1, true).items
+    .filter(item => item.key.startsWith('arc:')).map(item => item.title);
+  assert.deepEqual(arcItems([bookOne]), ['The Left Hand of Destiny, Book Two']);
+  assert.deepEqual(arcItems([trilogyOne]), ['Lost Souls', 'Mere Mortals']);
+  const unnumbered = entry('The Left Hand of Destiny', {series:2});
+  const report = buyingGuide([unnumbered], novels, arcs, 2, 0, 1, 1, true);
+  assert.deepEqual(report.items.filter(item => item.key.startsWith('arc:')).map(item => item.key).sort(),
+    ['arc:' + leftHand + ':1', 'arc:' + leftHand + ':2']);
+  assert.ok(report.warnings.some(message => message.startsWith('The Left Hand of Destiny:')));
+  assert.ok(!report.warnings.some(message => message.startsWith('Destiny:')));
+});
+
 test('a crossover started in one franchise reveals only the selected franchise and format gaps', () => {
   const tng = entry('Behind Enemy Lines', {isbn:'067102499X'});
   const missing = books => guide(books,1,1,0,false,2).items

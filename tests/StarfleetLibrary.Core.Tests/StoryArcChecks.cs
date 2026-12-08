@@ -4,8 +4,8 @@ internal static class StoryArcChecks
 {
     public static void Coverage()
     {
-        Check.Equal(16, StoryArcs.Reference.Count);
-        Check.Equal(75, StoryArcs.Reference.Sum(arc => arc.Parts.Length));
+        Check.Equal(17, StoryArcs.Reference.Count);
+        Check.Equal(77, StoryArcs.Reference.Sum(arc => arc.Parts.Length));
         foreach (var arc in StoryArcs.Reference)
         {
             Check.Equal(Enumerable.Range(1, arc.Parts.Length).ToArray(), arc.Parts.Select(part => part.Number).ToArray(), true);
@@ -69,6 +69,35 @@ internal static class StoryArcChecks
         Check.Equal(0, BuyingGuide.Build(books, null, BookFormat.Ebook, 1, 63, false, true, arc.Id).Items.Length);
         Check.False(StoryArcs.Matches(arc, arc.Parts[0], new Book { Title = "Tales of the Dominion War", Series = TrekSeries.NextGeneration }));
     }
+    public static void LeftHandOfDestiny()
+    {
+        var arc = StoryArcs.Reference.Single(a => a.Id == "the-left-hand-of-destiny");
+        var first = new Book { Title = "The Left Hand of Destiny, Book One", Series = TrekSeries.DeepSpaceNine };
+        var second = first with { Title = "The Left Hand of Destiny, Book Two" };
+        Check.True(StoryArcs.Matches(arc, arc.Parts[0], first));
+        Check.True(StoryArcs.Matches(arc, arc.Parts[1], second));
+        Check.False(StoryArcs.InArc(first, "destiny"));
+        Check.Equal(2, StoryArcs.Analyze([first, second], arc, null).OwnedCount);
+        Check.Equal(arc.Parts[1].Title, BuyingGuide.Build([first], TrekSeries.DeepSpaceNine, null, 1, 27, true, true, arc.Id).Items.Single().Title);
+
+        foreach (var title in new[] { arc.Name, arc.Name + ": Unverified Subtitle" })
+        {
+            var unsorted = first with { Title = title };
+            Check.Equal(arc.Name, StoryArcs.Label(unsorted));
+            Check.Equal(0, StoryArcs.Analyze([unsorted], arc, null).OwnedCount);
+            var wrongSeries = unsorted with { Series = TrekSeries.NextGeneration };
+            Check.Equal("", StoryArcs.Label(wrongSeries));
+        }
+        var both = first with { Title = "The Left Hand of Destiny / The Dominion War" };
+        Check.True(StoryArcs.InArc(both, arc.Id) && StoryArcs.InArc(both, "dominion-war"));
+        Check.False(StoryArcs.InArc(both, "destiny"));
+
+        var trilogy = StoryArcs.Reference.Single(a => a.Id == "destiny");
+        Check.True(StoryArcs.Matches(trilogy, trilogy.Parts[0], first with { Isbn = trilogy.Parts[0].Isbns[0] }));
+        Check.Equal("Destiny · Part 2", StoryArcs.Label(first with { StoryArcId = "destiny", StoryArcPart = 2 }));
+        Check.Equal("", StoryArcs.Label(first with { StoryArcId = "none" }));
+    }
+
     public static void DayOfHonor()
     {
         var arc = StoryArcs.Reference.Single(a => a.Id == "day-of-honor");

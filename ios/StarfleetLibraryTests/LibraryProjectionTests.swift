@@ -141,6 +141,36 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertTrue(GuideProjection(rows: [first, second]).report(filter).items.isEmpty)
     }
 
+    func testLeftHandOfDestinyAndDestinyStartSeparateBuyingGuideArcs() {
+        let first = row("Star Trek: Deep Space Nine: The Left Hand of Destiny, Book One", series: 2)
+        let second = row("The Left Hand of Destiny, Book Two", series: 2)
+        XCTAssertEqual(first.membership.parts, [PartID(arc: "the-left-hand-of-destiny", number: 1)])
+        XCTAssertEqual(second.membership.parts, [PartID(arc: "the-left-hand-of-destiny", number: 2)])
+        XCTAssertEqual(GuideProjection(rows: [first]).report(GuideFilter()).items.map(\.title), [second.title])
+        XCTAssertTrue(GuideProjection(rows: [first, second]).report(GuideFilter()).items.isEmpty)
+
+        let trilogy = row("Gods of Night", series: 1)
+        XCTAssertEqual(trilogy.membership.parts, [PartID(arc: "destiny", number: 1)])
+        XCTAssertEqual(Set(GuideProjection(rows: [trilogy]).report(GuideFilter()).items.map(\.title)),
+                       ["Mere Mortals", "Lost Souls"])
+    }
+
+    func testNestedArcNamesRespectSeriesAndOnlyInferMembership() {
+        let title = "The Left Hand of Destiny, unnumbered volume"
+        let ds9 = row(title, series: 2).membership
+        XCTAssertEqual(ds9.arcs, ["the-left-hand-of-destiny"])
+        XCTAssertTrue(ds9.parts.isEmpty)
+        XCTAssertTrue(row(title, series: 1).membership.arcs.isEmpty)
+        XCTAssertEqual(row(title + " and Section 31", series: 2).membership.arcs,
+                       ["the-left-hand-of-destiny", "section-31"])
+        XCTAssertEqual(row("Destiny, unnumbered volume", series: 1).membership.arcs, ["destiny"])
+
+        let known = row(title, series: 2, isbn: "9781416551713")
+        XCTAssertEqual(known.membership.parts, [PartID(arc: "destiny", number: 1)])
+        let explicit: JSON = .object(["title": .string(title), "storyArcId": .string("destiny"), "storyArcPart": .number(2)])
+        XCTAssertEqual(ShelfReference.shared.memberships(explicit, series: 2).parts, [PartID(arc: "destiny", number: 2)])
+    }
+
     func testOwningACrossoverPartStartsTheArcForOtherSeriesInTheSameFormat() {
         let projection = GuideProjection(rows: [row("Behind Enemy Lines", isbn: "067102499X")])
         var filter = GuideFilter()
