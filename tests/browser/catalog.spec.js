@@ -293,7 +293,7 @@ test('administrators can propose a correction from a filtered catalog or its edi
   await expect(dialog.getByRole('combobox',{name:'Format',exact:true})).toBeDisabled();
   const format=dialog.getByRole('combobox',{name:'Format',exact:true});
   const storedFormat=await format.inputValue();
-  const source=dialog.getByLabel('Publisher or license-holder page');
+  const source=dialog.getByRole('textbox', {name:'Publisher or license-holder page (optional)', exact:true});
   const storedSource=await source.inputValue();
   await page.route('**/api/lookup/*',route=>route.fulfill({json:{
     isbn,title,suggestedFormat:storedFormat==='1'?2:1, metadataSource:'Penguin Random House',
