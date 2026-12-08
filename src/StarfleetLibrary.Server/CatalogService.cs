@@ -13,6 +13,13 @@ public sealed class CatalogException(string message, int status = 400, string? f
     public int Status { get; } = status;
 }
 
+public sealed record AdminApproval(string? Reason = null, bool? ConfirmsLicense = null, bool? ConfirmsMetadata = null,
+    bool? ConfirmsWorkLink = null, bool? ConfirmsWorkCover = null)
+{
+    // Installed clients can still submit the checklist. An empty request approves directly.
+    internal bool HasChecklist => ConfirmsLicense.HasValue || ConfirmsMetadata.HasValue || ConfirmsWorkLink.HasValue || ConfirmsWorkCover.HasValue;
+}
+
 public sealed class CatalogService(LibraryDatabase db)
 {
     public const int RequiredApprovals = 3;
@@ -195,20 +202,21 @@ public sealed class CatalogService(LibraryDatabase db)
         return proposal;
     }
 
-    public async Task ApproveAsAdminAsync(Guid memberId, Guid proposalId, string? reason, bool confirmsLicense,
-        bool confirmsMetadata, bool confirmsWorkLink, bool confirmsWorkCover, CancellationToken ct)
+    public async Task ApproveAsAdminAsync(Guid memberId, Guid proposalId, AdminApproval approval, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         await AdminAsync(memberId, ct);
-        if (!confirmsLicense || !confirmsMetadata) throw new CatalogException("Verify the official Star Trek license evidence and edition metadata before approving.", field: !confirmsLicense ? "confirmsLicense" : "confirmsMetadata");
-        if (reason is { Length: > 2000 }) throw new CatalogException("Keep the approval note within 2,000 characters.", field: "reason");
+        if (approval.HasChecklist && (approval.ConfirmsLicense != true || approval.ConfirmsMetadata != true))
+            throw new CatalogException("Verify the official Star Trek license evidence and edition metadata before approving.",
+                field: approval.ConfirmsLicense != true ? "confirmsLicense" : "confirmsMetadata");
+        if (approval.Reason is { Length: > 2000 }) throw new CatalogException("Keep the approval note within 2,000 characters.", field: "reason");
         var proposal = await db.Proposals.Include(p => p.WorkLink).Include(p => p.WorkCover).SingleOrDefaultAsync(p => p.Id == proposalId, ct)
             ?? throw new CatalogException("Submission not found.", 404);
         var definition = await PendingDefinitionAsync(proposal, ct);
-        CheckWorkConfirmations(proposal, confirmsWorkLink, confirmsWorkCover);
-        Audit(memberId, proposalId, AdminApprovalEvent, reason?.Trim() ?? "");
+        if (approval.HasChecklist) CheckWorkConfirmations(proposal, approval.ConfirmsWorkLink == true, approval.ConfirmsWorkCover == true);
+        Audit(memberId, proposalId, AdminApprovalEvent, approval.Reason?.Trim() ?? "");
         await PublishAsync(definition, proposal, ct, memberId,
-            $"Revision {definition.Version + 1} approved by an administrator who confirmed the license evidence and edition metadata.");
+            $"Revision {definition.Version + 1} approved by an administrator.");
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

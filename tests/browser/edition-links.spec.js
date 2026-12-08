@@ -68,7 +68,7 @@ test('members compare existing editions and explicitly review a link before the 
     expect(response.ok(), await response.text()).toBe(true);
     const created = await response.json();
     const approval = await page.request.post('/api/admin/proposals/' + created.id + '/approve', {
-      headers:{'X-CSRF-Token':csrf}, data:{reason:'',confirmsLicense:true,confirmsMetadata:true}
+      headers:{'X-CSRF-Token':csrf}, data:{}
     });
     expect(approval.ok(), await approval.text()).toBe(true);
     return await (await page.request.get('/api/catalog/' + created.editionId)).json();
@@ -171,26 +171,23 @@ test('members compare existing editions and explicitly review a link before the 
     await expect(dialog.getByRole('table', {name:'Compare editions'})).toContainText(target.metadata.isbn);
     await expect(dialog.locator('#review-form')).toHaveCount(0);
     await page.locator('#close-dialog').click();
-    const fullProposal = page.waitForResponse(r => r.url().endsWith('/api/proposals/'+proposal.id) && r.request().method()==='GET');
-    await row.getByRole('button', {name:'Review edition link and featured cover',exact:true}).click();
-    expect((await (await fullProposal).json()).workLink.targetEdition.id).toBe(target.id);
-    await expect(dialog.getByRole('heading', {name:'Approve edition link and featured cover',exact:true})).toBeVisible();
-    await expect(compare).toBeVisible();
+    const reviewLink = row.getByRole('button', {name:'Review edition link and featured cover',exact:true});
+    await reviewLink.click();
+    await expect(dialog.getByRole('heading', {name:'Link these editions',exact:true})).toBeVisible();
+    await expect(compare).toContainText(target.metadata.isbn);
     await expect(dialog.getByRole('heading', {name:'Featured cover',exact:true})).toBeVisible();
-    await expect(dialog.getByRole('checkbox', {name:/same book or comic/})).not.toBeChecked();
-    await dialog.getByRole('checkbox', {name:/officially licensed/}).check();
-    await dialog.getByRole('checkbox', {name:/edition, ISBN, format/}).check();
-    const publish = dialog.getByRole('button', {name:'Link editions and set featured cover',exact:true});
-    await publish.click();
-    await expect(dialog.getByRole('checkbox', {name:/same book or comic/})).toBeFocused();
-    await dialog.getByRole('checkbox', {name:/same book or comic/}).check();
-    await publish.click();
-    await expect(dialog.getByRole('checkbox', {name:/featured cover/})).toBeFocused();
-    await dialog.getByRole('checkbox', {name:/featured cover/}).check();
-    const published = page.waitForRequest(r => r.url().endsWith('/api/admin/proposals/'+proposal.id+'/approve'));
-    await publish.click();
-    expect((await published).postDataJSON()).toMatchObject({confirmsWorkLink:true,confirmsWorkCover:true});
-    await expect(dialog).toContainText('Approved by administrator');
+    await page.locator('#close-dialog').click();
+
+    const [published] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/admin/proposals/'+proposal.id+'/approve') && r.request().method()==='POST'),
+      row.getByRole('button', {name:'Approve edition link and featured cover as administrator',exact:true}).click()
+    ]);
+    expect(published.ok()).toBe(true);
+    expect(published.request().postDataJSON()).toEqual({});
+    await expect(reviewLink).toHaveCount(0);
+    await expect(dialog).toBeHidden();
+    await expect(catalogSearch).toHaveValue(source.metadata.isbn);
+    await row.getByRole('button', {name:title,exact:true}).click();
     await dialog.getByRole('button', {name:'Revision history'}).click();
     await expect(dialog.locator('summary').first()).toContainText('Edition link');
     await expect(dialog.locator('summary').first()).toContainText('Featured cover');
@@ -249,12 +246,7 @@ test('members compare existing editions and explicitly review a link before the 
     await expect(comparison).toBeVisible();
     await expect(dialog.getByRole('img', {name:'Current cover', exact:true})).toHaveAttribute('src', '/api/covers/' + digitalCover);
     await expect(dialog.getByRole('button', {name:'Revise submission'})).toHaveCount(0);
-    await dialog.getByRole('button', {name:'Approve as administrator'}).click();
-    await expect(dialog.getByRole('checkbox', {name:/same book or comic/})).toHaveCount(0);
-    await dialog.getByRole('checkbox', {name:/officially licensed/}).check();
-    await dialog.getByRole('checkbox', {name:/edition, ISBN, format/}).check();
-    await dialog.getByRole('checkbox', {name:/featured cover/}).check();
-    await dialog.getByRole('button', {name:'Publish featured cover'}).click();
+    await dialog.getByRole('button', {name:'Approve featured cover as administrator',exact:true}).click();
     await expect(dialog).toContainText('Approved by administrator');
     await page.goto('/?view=catalog');
     await expect(linked.getByRole('img')).toHaveAttribute('src', '/api/covers/' + printCover);

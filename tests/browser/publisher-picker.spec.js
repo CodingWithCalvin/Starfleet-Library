@@ -66,9 +66,6 @@ test('a proposed new publisher becomes a choice after its edition is approved', 
   await page.locator(`[data-proposal="${proposal.id}"]`).click();
   await expect(dialog.locator('#new-publisher')).toBeVisible();
   await dialog.getByRole('button',{name:'Approve as administrator'}).click();
-  await dialog.getByRole('checkbox',{name:/officially licensed/}).check();
-  await dialog.getByRole('checkbox',{name:/edition, ISBN, format/}).check();
-  await dialog.getByRole('button',{name:'Publish revision'}).click();
   await expect(dialog).toContainText('Approved by administrator');
   expect(await directory()).toContain(name);
   await page.goto('/?view=catalog');

@@ -78,12 +78,15 @@ internal static class FeaturedCoverChecks
         await Expect(Approve(combo, false, true), HttpStatusCode.BadRequest);
         await Expect(Approve(combo, true, false), HttpStatusCode.BadRequest);
         Check(Featured(await Public(paperback)) == hardcover.CoverAssetId, "A failed link approval changed the cover.");
-        await Expect(Approve(combo, true, true), HttpStatusCode.NoContent);
+        await Expect(admin.PostAsJsonAsync($"/api/admin/proposals/{combo}/approve", new { }), HttpStatusCode.NoContent);
         Check(Featured(await Public(paperback)) == ebook.CoverAssetId && (await Public(ebook)).GetProperty("workId").GetGuid() == firstWork.Id,
             "Combined approval did not link the work and select its artwork together.");
         await Expect(Approve(standalone, true), HttpStatusCode.Conflict);
         await db.Definitions.Where(d => d.Id == ebook.Id).ExecuteUpdateAsync(set => set.SetProperty(d => d.Withdrawn, true));
         Check(Featured(await Public(paperback)) != ebook.CoverAssetId, "The catalog disclosed withdrawn featured artwork.");
+        var newChoice = (await Json(Propose(cataloger, hardcover, hardcover))).GetProperty("id").GetGuid();
+        await Expect(admin.PostAsJsonAsync($"/api/admin/proposals/{newChoice}/approve", new { }), HttpStatusCode.NoContent);
+        Check(Featured(await Public(paperback)) == hardcover.CoverAssetId, "Direct approval did not apply the selected cover.");
     }
 
     private static async Task<JsonElement> Json(Task<HttpResponseMessage> request)

@@ -2,14 +2,22 @@ import SwiftUI
 
 struct ReviewScreen: View {
     let mine: Bool
+    @EnvironmentObject private var session: LibrarySession
+    @State private var lastApprovedTitle: String?
+    @State private var approvalConflict = ""
 
     var body: some View {
         CurationContent(path: "/api/proposals", query: ["mine": mine ? "true" : "false"]) { proposals in
             List {
+                if !approvalConflict.isEmpty {
+                    CurationNotice(message: approvalConflict)
+                } else if let lastApprovedTitle {
+                    Label("Approved “\(lastApprovedTitle)” as administrator.", systemImage: "checkmark.circle")
+                }
                 Section(mine ? "Your submissions" : "Awaiting approval") {
                     if proposals.items.isEmpty { Text("No submissions to show.").foregroundStyle(.secondary) }
                     ForEach(proposals.items, id: \.recordID) { row in
-                        NavigationLink { ProposalScreen(id: row["id"].text) } label: {
+                        let detail = NavigationLink { ProposalScreen(id: row["id"].text) } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(row["metadata"]["title"].text).font(.headline)
                                 if !row["targetEditionId"].isNull { Label(EditionLinkLabels.heading(for: row["state"].int), systemImage: "link").font(.caption) }
@@ -18,6 +26,22 @@ struct ReviewScreen: View {
                                 Text(row["state"].int == 1 ? CurationLabels.approval(row["approvalSource"].text) : "\(row["approvals"].int) of \(row["requiredApprovals"].int) approvals")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
+                        }
+                        if session.isAdmin && row["state"] == .number(0) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                detail.buttonStyle(.plain)
+                                let title = row["metadata"]["title"].text
+                                let label = adminApprovalLabel(link: !row["targetEditionId"].isNull, cover: !row["coverEditionId"].isNull,
+                                                               newBook: row["baseVersion"].int == 0)
+                                AdminProposalApproval(id: row.recordID, label: label, onConflict: { message in
+                                    approvalConflict = "“\(title)” · \(message)"
+                                }) {
+                                    approvalConflict = ""
+                                    lastApprovedTitle = title
+                                }
+                            }
+                        } else {
+                            detail
                         }
                     }
                 }
@@ -48,6 +72,53 @@ struct ReviewScreen: View {
         }
         .navigationTitle(mine ? "My Submissions" : "Review Submissions")
         .toolbar { NavigationLink { DefinitionEditor() } label: { Label("Submit A Book", systemImage: "plus") } }
+    }
+}
+
+private func adminApprovalLabel(link: Bool, cover: Bool, newBook: Bool) -> String {
+    if link && cover { return "Approve edition link and featured cover" }
+    if link { return "Approve edition link" }
+    if cover { return "Approve featured cover" }
+    return newBook ? "Approve new book" : "Approve revision"
+}
+
+extension LibrarySession {
+    func approveProposalAsAdministrator(_ id: String) async throws {
+        do {
+            _ = try await post("/api/admin/proposals/\(id)/approve")
+        } catch let error as APIError where error.status == 409 {
+            changed()
+            throw error
+        }
+        changed()
+    }
+}
+
+private struct AdminProposalApproval: View {
+    @EnvironmentObject private var session: LibrarySession
+    let id: String
+    let label: String
+    var onConflict: ((String) -> Void)? = nil
+    var onApproved: () -> Void = {}
+    @State private var approved = false
+
+    var body: some View {
+        if approved {
+            Label("Approved by administrator", systemImage: "checkmark.circle")
+        } else {
+            CurationAction(title: label) {
+                do {
+                    try await session.approveProposalAsAdministrator(id)
+                    approved = true
+                    onApproved()
+                } catch let error as APIError where error.status == 409 {
+                    guard let onConflict else { throw error }
+                    onConflict(error.localizedDescription)
+                }
+            }
+            .buttonStyle(.bordered)
+            .accessibilityHint("Publish this submission as an administrator.")
+        }
     }
 }
 
@@ -92,6 +163,18 @@ private struct ProposalDetail: View {
                     Text(CurationLabels.approval(proposal["approvalSource"].text))
                 } else {
                     Text("\(CurationLabels.choice(CurationLabels.states, proposal["state"])) · \(proposal["reviews"].items.filter { $0["approve"].flag }.count) of 3 approvals")
+                }
+            }
+
+            if pending && session.isAdmin {
+                Section("Administrator decision") {
+                    if !proposal["withdrawn"].flag && !work.linkStale && !work.coverStale && proposal["baseVersion"].int == proposal["current"]["version"].int {
+                        AdminProposalApproval(id: id, label: adminApprovalLabel(link: isLink, cover: changesCover,
+                                                                             newBook: proposal["baseVersion"].int == 0))
+                    }
+                    NavigationLink("Reject Submission") {
+                        ReasonScreen(title: "Reject Submission", detail: "Explain the issue to the contributor.", path: "/api/admin/proposals/\(id)/reject", destructive: true)
+                    }
                 }
             }
 
@@ -150,26 +233,19 @@ private struct ProposalDetail: View {
                     }
                 }
             }
-            if pending && !mine { communitySection }
+            if pending && !mine {
+                Section("Community review") {
+                    if session.isAdmin {
+                        DisclosureGroup("Review as a community member") { communityControls }
+                    } else {
+                        communityControls
+                    }
+                }
+            }
             if pending && mine && !isLink && !changesCover {
                 Section {
                     NavigationLink("Revise Submission") { DefinitionEditor(proposal: proposal) }
                 } footer: { Text("Submitting a revision restarts community voting.") }
-            }
-            if pending && session.isAdmin {
-                Section("Administrator decision") {
-                    if !proposal["withdrawn"].flag && !work.linkStale && !work.coverStale && proposal["baseVersion"].int == proposal["current"]["version"].int {
-                        NavigationLink("Approve As Administrator") {
-                            ReasonScreen(title: isLink ? approvalLabel.capitalized : "Approve As Administrator",
-                                         detail: work.summary ?? "Publish \(metadata["title"].text) in the shared catalog.",
-                                         path: "/api/admin/proposals/\(id)/approve", verifies: true, requiresReason: false,
-                                         work: work)
-                        }
-                    }
-                    NavigationLink("Reject Submission") {
-                        ReasonScreen(title: "Reject Submission", detail: "Explain the issue to the contributor.", path: "/api/admin/proposals/\(id)/reject", destructive: true)
-                    }
-                }
             }
             if proposal["state"].int == 1 && !proposal["current"].isNull && !proposal["withdrawn"].flag {
                 NavigationLink("View Approved Edition") { CatalogBookScreen(id: proposal["current"]["id"].text, edition: proposal["current"]) }
@@ -199,34 +275,32 @@ private struct ProposalDetail: View {
         }
     }
 
-    private var communitySection: some View {
-        Section("Community review") {
-            Toggle("I verified this is an officially licensed Star Trek publication.", isOn: $license)
-                .onChange(of: license) { _, _ in reviewFeedback.clear("confirmsLicense") }
-            reviewFeedback.feedback("confirmsLicense")
-            Toggle("I checked the edition, ISBN, format, artwork, and metadata.", isOn: $verified)
-                .onChange(of: verified) { _, _ in reviewFeedback.clear("confirmsMetadata") }
-            reviewFeedback.feedback("confirmsMetadata")
-            if isLink {
-                Toggle("I verified these are two editions of the same book or comic.", isOn: $confirmsLink)
-                    .onChange(of: confirmsLink) { _, _ in reviewFeedback.clear("confirmsWorkLink") }
-                reviewFeedback.feedback("confirmsWorkLink")
-            }
-            if changesCover {
-                Toggle("I verified this artwork should be the featured cover for this work.", isOn: $confirmsCover)
-                    .onChange(of: confirmsCover) { _, _ in reviewFeedback.clear("confirmsWorkCover") }
-                reviewFeedback.feedback("confirmsWorkCover")
-            }
-            TextField("Review notes (optional for approval)", text: $comment, axis: .vertical).lineLimit(2...6)
-                .onChange(of: comment) { _, _ in reviewFeedback.clear("comment") }
-            reviewFeedback.feedback("comment")
-            Button(approvalLabel) { reviewFeedback.run("vote") { try await vote(true) } }
-                .disabled(!license || !verified || !work.allowsApproval(linkConfirmed: confirmsLink, coverConfirmed: confirmsCover)
-                    || reviewFeedback.active != nil)
-            Button("Request a correction") { reviewFeedback.run("vote") { try await vote(false) } }
-                .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reviewFeedback.active != nil)
-            reviewFeedback.feedback("vote")
+    @ViewBuilder private var communityControls: some View {
+        Toggle("I verified this is an officially licensed Star Trek publication.", isOn: $license)
+            .onChange(of: license) { _, _ in reviewFeedback.clear("confirmsLicense") }
+        reviewFeedback.feedback("confirmsLicense")
+        Toggle("I checked the edition, ISBN, format, artwork, and metadata.", isOn: $verified)
+            .onChange(of: verified) { _, _ in reviewFeedback.clear("confirmsMetadata") }
+        reviewFeedback.feedback("confirmsMetadata")
+        if isLink {
+            Toggle("I verified these are two editions of the same book or comic.", isOn: $confirmsLink)
+                .onChange(of: confirmsLink) { _, _ in reviewFeedback.clear("confirmsWorkLink") }
+            reviewFeedback.feedback("confirmsWorkLink")
         }
+        if changesCover {
+            Toggle("I verified this artwork should be the featured cover for this work.", isOn: $confirmsCover)
+                .onChange(of: confirmsCover) { _, _ in reviewFeedback.clear("confirmsWorkCover") }
+            reviewFeedback.feedback("confirmsWorkCover")
+        }
+        TextField("Review notes (optional for approval)", text: $comment, axis: .vertical).lineLimit(2...6)
+            .onChange(of: comment) { _, _ in reviewFeedback.clear("comment") }
+        reviewFeedback.feedback("comment")
+        Button(approvalLabel) { reviewFeedback.run("vote") { try await vote(true) } }
+            .disabled(!license || !verified || !work.allowsApproval(linkConfirmed: confirmsLink, coverConfirmed: confirmsCover)
+                || reviewFeedback.active != nil)
+        Button("Request a correction") { reviewFeedback.run("vote") { try await vote(false) } }
+            .disabled(comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || reviewFeedback.active != nil)
+        reviewFeedback.feedback("vote")
     }
     private func vote(_ approve: Bool) async throws {
         var fields: [String: JSON] = [

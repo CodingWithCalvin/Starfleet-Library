@@ -230,63 +230,27 @@ struct ReasonScreen: View {
     let path: String
     var fields: [String: JSON] = [:]
     var destructive = false
-    var verifies = false
-    let work: ProposalWorkReview?
     var requiresReason = true
     var success: (() -> Void)? = nil
     @State private var reason = ""
-    @State private var license = false
-    @State private var metadata = false
-    @State private var confirmsLink = false
-    @State private var confirmsCover = false
     @StateObject private var feedback = AccountFeedback()
 
     init(title: String, detail: String, path: String, fields: [String: JSON] = [:], destructive: Bool = false,
-         verifies: Bool = false, requiresReason: Bool = true, work: ProposalWorkReview? = nil, success: (() -> Void)? = nil) {
+         requiresReason: Bool = true, success: (() -> Void)? = nil) {
         self.title = title
         self.detail = detail
         self.path = path
         self.fields = fields
         self.destructive = destructive
-        self.verifies = verifies
-        self.work = work
         self.requiresReason = requiresReason
         self.success = success
     }
 
     var body: some View {
         Form {
-            if let work, work.linksEditions {
-                Section(work.heading) {
-                    Text(detail)
-                    if let note = work.existingLinksNote { Text(note).font(.footnote).foregroundStyle(.secondary) }
-                }
-                Section(work.editionLabels.first) { EditionLinkFacts(metadata: work.source) }
-                Section(work.editionLabels.second) { EditionLinkFacts(metadata: work.link["targetEdition"]["metadata"]) }
-            } else {
-                Section { Text(detail) }
-            }
-            if let work, work.changesCover { FeaturedCoverComparison(change: work.cover) }
-            if verifies {
-                Toggle("I verified this is an officially licensed Star Trek publication.", isOn: $license)
-                    .onChange(of: license) { _, _ in feedback.clear("confirmsLicense") }
-                feedback.feedback("confirmsLicense")
-                Toggle("I checked the edition, ISBN, format, artwork, and metadata.", isOn: $metadata)
-                    .onChange(of: metadata) { _, _ in feedback.clear("confirmsMetadata") }
-                feedback.feedback("confirmsMetadata")
-                if work?.linksEditions == true {
-                    Toggle("I verified these are two editions of the same book or comic.", isOn: $confirmsLink)
-                        .onChange(of: confirmsLink) { _, _ in feedback.clear("confirmsWorkLink") }
-                    feedback.feedback("confirmsWorkLink")
-                }
-                if work?.changesCover == true {
-                    Toggle("I verified this artwork should be the featured cover for this work.", isOn: $confirmsCover)
-                        .onChange(of: confirmsCover) { _, _ in feedback.clear("confirmsWorkCover") }
-                    feedback.feedback("confirmsWorkCover")
-                }
-            }
-            if requiresReason || verifies {
-                Section(requiresReason ? "Reason" : "Reason (optional)") {
+            Section { Text(detail) }
+            if requiresReason {
+                Section("Reason") {
                     TextField("Reason", text: $reason, axis: .vertical).lineLimit(3...8)
                         .onChange(of: reason) { _, _ in feedback.clear("reason") }
                     feedback.feedback("reason")
@@ -295,21 +259,13 @@ struct ReasonScreen: View {
             Button(title, role: destructive ? .destructive : nil) {
                 feedback.run("decision") {
                     var body = fields
-                    if requiresReason || verifies { body["reason"] = .string(reason) }
-                    if verifies {
-                        body["confirmsLicense"] = .bool(license)
-                        body["confirmsMetadata"] = .bool(metadata)
-                        if let work {
-                            body.merge(work.confirmationFields(linkConfirmed: confirmsLink, coverConfirmed: confirmsCover)) { _, new in new }
-                        }
-                    }
+                    if requiresReason { body["reason"] = .string(reason) }
                     _ = try await session.post(path, .object(body))
                     session.changed()
                     dismiss()
                     success?()
                 }
-            }.disabled(feedback.active != nil || (requiresReason && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                || (verifies && !(license && metadata)) || work?.allowsApproval(linkConfirmed: confirmsLink, coverConfirmed: confirmsCover) == false)
+            }.disabled(feedback.active != nil || (requiresReason && reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
             feedback.feedback("decision")
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)

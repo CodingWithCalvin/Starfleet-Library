@@ -53,6 +53,12 @@ final class CurationIntegrationTests: XCTestCase {
             XCTAssertEqual(error.status, 403)
         }
         do {
+            try await session.approveProposalAsAdministrator(id)
+            XCTFail("An ordinary member could publish a submission as administrator.")
+        } catch let error as APIError {
+            XCTAssertEqual(error.status, 403)
+        }
+        do {
             _ = try await session.get("/api/admin/overview")
             XCTFail("An ordinary member could open administration.")
         } catch let error as APIError {
@@ -79,5 +85,39 @@ final class CurationIntegrationTests: XCTestCase {
         XCTAssertTrue(updated["current"].isNull)
         let original = try await session.get("/api/proposals/" + id)
         XCTAssertEqual(original["state"], .number(3))
+    }
+
+    @MainActor
+    func testAdministratorDirectlyApprovesOwnBookAndRefreshesTheCatalog() async throws {
+        guard let token = ProcessInfo.processInfo.environment["LIBRARY_FIXTURE_ADMIN_SESSION"], !token.isEmpty else {
+            throw XCTSkip("Run ios/test-simulator.sh to use the disposable administrator fixture.")
+        }
+        let fixture = try XCTUnwrap(URL(string: "http://localhost:5268"))
+        let config = URLSessionConfiguration.ephemeral
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [.name: "Starfleet.Session", .value: token, .domain: "localhost", .path: "/"]))
+        try XCTUnwrap(config.httpCookieStorage).setCookie(cookie)
+        let session = LibrarySession(api: LibraryAPI(base: fixture, configuration: config))
+        try await session.refreshAccount()
+        XCTAssertTrue(session.isAdmin)
+
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        draft.edit("title", "Star Trek: Administrator Approval Fixture")
+        draft.edit("authors", "Fixture Author")
+        draft.edit("publisher", "Fixture Publisher")
+        draft.edit("publisherIdentifier", "QA-" + UUID().uuidString)
+        draft.edit("format", "1")
+        XCTAssertNil(draft.issue)
+        let created = try await session.post("/api/proposals", draft.submission)
+        let proposalID = created["id"].text
+        XCTAssertNotNil(UUID(uuidString: proposalID))
+
+        let generation = session.generation
+        try await session.approveProposalAsAdministrator(proposalID)
+        XCTAssertGreaterThan(session.generation, generation)
+        let approved = try await session.get("/api/proposals/" + proposalID)
+        XCTAssertEqual(approved["state"], .number(1))
+        XCTAssertEqual(approved["approvalSource"], .string("administrator"))
+        XCTAssertEqual(approved["current"]["metadata"]["title"], .string(draft["title"]))
+        XCTAssertEqual(approved["reviews"], .array([]))
     }
 }

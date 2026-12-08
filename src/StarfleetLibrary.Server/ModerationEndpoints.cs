@@ -128,7 +128,7 @@ public static class ModerationEndpoints
         });
         admin.MapPost("/proposals/{id:guid}/approve", async (Guid id, AdminApproval request, HttpContext context, CatalogService service, CancellationToken ct) =>
         {
-            await service.ApproveAsAdminAsync(AccountAuthentication.UserId(context.User), id, request.Reason, request.ConfirmsLicense, request.ConfirmsMetadata, request.ConfirmsWorkLink, request.ConfirmsWorkCover, ct);
+            await service.ApproveAsAdminAsync(AccountAuthentication.UserId(context.User), id, request, ct);
             return Results.NoContent();
         }).RequireRateLimiting("write");
         admin.MapPost("/proposals/{id:guid}/reject", async (Guid id, Decision request, HttpContext context, LibraryDatabase db) =>
@@ -202,7 +202,6 @@ public static class ModerationEndpoints
     private static void Audit(LibraryDatabase db, HttpContext context, Guid subject, string action, string reason) => db.Audit.Add(new() { ActorId = AccountAuthentication.UserId(context.User), SubjectId = subject, Action = action, Reason = reason.Trim() });
     public sealed record ReportRequest(Guid SubjectId, bool IsProposal, string Reason);
     public sealed record Decision(string Reason);
-    public sealed record AdminApproval(string? Reason, bool ConfirmsLicense, bool ConfirmsMetadata, bool ConfirmsWorkLink = false, bool ConfirmsWorkCover = false);
     public sealed record Availability(bool Withdrawn, string Reason);
     public sealed record MemberAccess(bool IsAdmin, bool Suspended, string Reason);
     public sealed record DeleteMemberRequest(string? Confirmation, string Reason);

@@ -45,6 +45,7 @@ done
 export TEST_RUNNER_STARFLEET_TEST_SERVER=http://localhost:5268
 export TEST_RUNNER_LIBRARY_FIXTURE_EMAIL="$(jq -r .loginEmail work/browser-fixture.json)"
 export TEST_RUNNER_LIBRARY_FIXTURE_PASSWORD="$(jq -r .loginPassword work/browser-fixture.json)"
+export TEST_RUNNER_LIBRARY_FIXTURE_ADMIN_SESSION="$(jq -er .cookie work/browser-fixture.json)"
 xcodebuild test -project "$project" -scheme "$scheme" -configuration Debug \
   -destination "platform=iOS Simulator,id=$destination" -parallel-testing-enabled NO \
   -derivedDataPath work/ios/simulator

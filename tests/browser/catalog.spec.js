@@ -219,6 +219,9 @@ test('owner reviews underlying catalog data and adds approved copies without exp
   await page.getByRole('button',{name:'Review Submissions',exact:true}).click();
   await page.locator(`[data-proposal="${fixture.proposalId}"]`).click();
   await expect(page.getByRole('dialog').getByText('Catalog title standard', {exact:true})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Approve as administrator',exact:true})).toBeVisible();
+  await expect(dialog.getByRole('checkbox',{name:/officially licensed/})).toBeHidden();
+  await dialog.getByText('Community review',{exact:true}).click();
   await expect(page.getByRole('button',{name:'Approve this revision'})).toBeVisible();
   await page.getByRole('button',{name:'Approve this revision'}).click();
   await expect(page.getByRole('alert')).toContainText('Verify the official Star Trek');

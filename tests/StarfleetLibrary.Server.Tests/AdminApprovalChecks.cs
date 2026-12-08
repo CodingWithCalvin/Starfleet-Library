@@ -50,14 +50,15 @@ internal static class AdminApprovalChecks
             "The enriched catalog ignored the page offset.");
         Check((await Json(reader.GetAsync(publicList))).GetProperty("total").GetInt32() == 0,
             "An unpublished edition appeared in the member catalog.");
-        Task<HttpResponseMessage> Approve(HttpClient actor, Guid proposal, string explanation = reason, bool license = true, bool metadata = true) =>
-            actor.PostAsJsonAsync($"/api/admin/proposals/{proposal}/approve", new { reason = explanation, confirmsLicense = license, confirmsMetadata = metadata });
+        Task<HttpResponseMessage> Approve(HttpClient actor, Guid proposal) =>
+            actor.PostAsJsonAsync($"/api/admin/proposals/{proposal}/approve", new { });
         await Expect(Approve(guest, id), HttpStatusCode.Unauthorized);
         await Expect(Approve(reader, id), HttpStatusCode.Forbidden);
         await Expect(Approve(admin, Guid.NewGuid()), HttpStatusCode.NotFound);
-        await Expect(Approve(admin, id, new string('a', 2001)), HttpStatusCode.BadRequest);
-        await Expect(Approve(admin, id, license: false), HttpStatusCode.BadRequest);
-        await Expect(Approve(admin, id, metadata: false), HttpStatusCode.BadRequest);
+        var approveUrl = $"/api/admin/proposals/{id}/approve";
+        await Expect(admin.PostAsJsonAsync(approveUrl, new { reason = new string('a', 2001) }), HttpStatusCode.BadRequest);
+        await Expect(admin.PostAsJsonAsync(approveUrl, new { confirmsMetadata = true, confirmsLicense = false }), HttpStatusCode.BadRequest);
+        await Expect(admin.PostAsJsonAsync(approveUrl, new { confirmsMetadata = false, confirmsLicense = true }), HttpStatusCode.BadRequest);
         await Expect(admin.PostAsJsonAsync($"/api/proposals/{id}/review", new CatalogEndpoints.ReviewRequest(true, true, true, "")), HttpStatusCode.Forbidden);
         // Stored submissions can predate current evidence rules. The administrator must still approve a valid edition.
         var draft = db.Proposals.Where(p => p.Id == id);
@@ -67,9 +68,9 @@ internal static class AdminApprovalChecks
         try { await Expect(Approve(admin, id), HttpStatusCode.BadRequest); }
         finally { await draft.ExecuteUpdateAsync(q => q.SetProperty(p => p.Metadata, original)); }
         await Expect(guest.GetAsync(publicUrl), HttpStatusCode.NotFound);
-        await Expect(Approve(admin, id, " " + reason + " "), HttpStatusCode.NoContent);
+        await Expect(Approve(admin, id), HttpStatusCode.NoContent);
         await Expect(Approve(admin, id), HttpStatusCode.Conflict);
-        await CheckDecision(id, members[4].Id, members[4].Id, reason);
+        await CheckDecision(id, members[4].Id, members[4].Id, "");
         var published = await Json(guest.GetAsync(publicUrl));
         Check(published.GetProperty("metadata").GetProperty("officialSourceUrl").GetString() == "",
             "Publication without a source link did not preserve the empty field");
@@ -103,9 +104,9 @@ internal static class AdminApprovalChecks
             "The admin catalog failed to preserve withdrawn metadata or the public catalog exposed the withdrawn edition.");
         await Expect(Approve(owner, winning), HttpStatusCode.Conflict);
         await Expect(Availability(false), HttpStatusCode.NoContent);
-        await Expect(owner.PostAsJsonAsync($"/api/admin/proposals/{winning}/approve", new { confirmsLicense = true, confirmsMetadata = true }), HttpStatusCode.NoContent);
+        await Expect(owner.PostAsJsonAsync($"/api/admin/proposals/{winning}/approve", new { reason = " " + reason + " ", confirmsLicense = true, confirmsMetadata = true }), HttpStatusCode.NoContent);
         await Expect(Approve(owner, stale), HttpStatusCode.Conflict);
-        await CheckDecision(winning, members[5].Id, members[3].Id, "");
+        await CheckDecision(winning, members[5].Id, members[3].Id, reason);
         var history = await Json(guest.GetAsync(publicUrl + "/history"));
         Check(history.GetArrayLength() == 2 && history.EnumerateArray().All(h => h.GetProperty("approvalSource").GetString() == "administrator" && !h.GetProperty("initialImport").GetBoolean())
             && !history.GetRawText().Contains(reason), "Public history misattributed an administrator decision or published its private reason.");
@@ -130,7 +131,7 @@ internal static class AdminApprovalChecks
             var audit = await db.Audit.Where(e => e.SubjectId == proposal).ToListAsync();
             var decision = audit.Single(e => e.Action == "proposal.admin-approved");
             var publication = audit.Single(e => e.Action == "definition.published");
-            Check(decision.ActorId == actor && decision.Reason == expectedReason && publication.ActorId == actor && !publication.Reason.Contains("3 independent"),
+            Check(decision.ActorId == actor && decision.Reason == expectedReason && publication.ActorId == actor && publication.Reason.Contains("approved by an administrator."),
                 "The audit failed to record the actual approving member and moderation reason.");
         }
     }

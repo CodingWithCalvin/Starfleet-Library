@@ -1,7 +1,7 @@
 import {expect, test} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
-test('an administrator publishes their submission, adds it, and approves a correction from the book catalog', async ({page, context, browser, browserName, baseURL}) => {
+test('an administrator approves from proposal details and the review queue with a single click', async ({page, context, browser, browserName, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   const reader = await browser.newPage({baseURL});
@@ -17,20 +17,6 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await expect(table.getByRole('rowheader')).toHaveText(['Title']);
     await expect(table.getByRole('cell')).toHaveText([title,title+' revised']);
     await expect(dialog.getByText('View license evidence', {exact:true})).toBeVisible();
-  }
-  async function publish(note = '') {
-    await dialog.getByRole('button', {name:'Approve as administrator', exact:true}).click();
-    if (note) await verifyTitleOnly();
-    else await expect(dialog.getByRole('link', {name:/publisher or license-holder page/i})).toHaveAttribute('href',sourceUrl);
-    await dialog.getByRole('checkbox', {name:/officially licensed Star Trek/i}).check();
-    const metadataCheck = dialog.getByRole('checkbox', {name:/edition, ISBN, format, artwork and metadata/i});
-    await expect(metadataCheck).toHaveJSProperty('required', true);
-    await metadataCheck.check();
-    const approvalNote = dialog.getByLabel('Approval note (optional)');
-    await expect(approvalNote).toHaveJSProperty('required', false);
-    if (note) await approvalNote.fill(note);
-    await dialog.getByRole('button', {name:'Publish revision', exact:true}).click();
-    await expect(dialog).toContainText('Approved by administrator');
   }
   try {
     await page.goto('/?view=catalog');
@@ -54,6 +40,7 @@ test('an administrator publishes their submission, adds it, and approves a corre
     expect(submission.ok()).toBe(true);
     const proposal = await submission.json();
     await expect(page.getByRole('heading', {name:'My Submissions', level:1})).toBeVisible();
+    await expect(page.locator(`[data-admin-approval="${proposal.id}"]`)).toHaveAccessibleName('Approve as administrator');
     await page.locator(`[data-proposal="${proposal.id}"]`).click();
     await expect(dialog.getByRole('button', {name:'Approve this revision', exact:true})).toHaveCount(0);
     await expect(dialog).toContainText('0 / 3');
@@ -102,7 +89,13 @@ test('an administrator publishes their submission, adds it, and approves a corre
     const ownReview = review.locator('.review-comment').filter({hasText:'Checked the edition.'});
     await expect.poll(() => ownReview.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
 
-    await publish();
+    const [approval] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/admin/proposals/'+proposal.id+'/approve') && r.request().method()==='POST'),
+      dialog.getByRole('button', {name:'Approve as administrator', exact:true}).click()
+    ]);
+    expect(approval.ok()).toBe(true);
+    expect(approval.request().postDataJSON()).toEqual({});
+    await expect(dialog).toContainText('Approved by administrator');
     const privateReviewer = dialog.locator('.review-comment').filter({hasText:'Checked the edition.'});
     await expect(privateReviewer).toBeVisible();
     await expect(privateReviewer.locator('img')).toHaveCount(0);
@@ -124,7 +117,42 @@ test('an administrator publishes their submission, adds it, and approves a corre
     await expect(dialog).toBeHidden();
     await row.getByRole('button', {name:'Review pending revision'}).click();
     await verifyTitleOnly();
-    await publish('Verified the updated edition title.');
+    await dialog.getByRole('button', {name:'Close and return to the list'}).click();
+    await page.goto('/?view=reviews');
+    const entry = page.locator('[data-proposal]').filter({hasText:corrected});
+    const correctionId = await entry.getAttribute('data-proposal');
+    const endpoint = '/api/admin/proposals/'+correctionId+'/approve';
+    const approve = page.locator(`[data-admin-approval="${correctionId}"]`);
+    await expect(approve).toHaveAccessibleName('Approve as administrator');
+    // Hold the first request so a second click and a retry can be tested independently.
+    let finishAttempt;
+    const pending = new Promise(resolve => { finishAttempt = resolve; });
+    const attempts = [];
+    page.on('request', request => {
+      if (request.method()==='POST' && request.url().endsWith(endpoint)) attempts.push(request.postDataJSON());
+    });
+    await page.route('**'+endpoint, async route => {
+      await pending;
+      await route.fulfill({status:503, json:{error:'Approval service temporarily unavailable.'}});
+    }, {times:1});
+    try {
+      await approve.evaluate(button => { button.click(); button.click(); });
+      await expect.poll(() => attempts.length).toBe(1);
+      await expect(approve).toBeDisabled();
+      await expect(dialog).toBeHidden();
+    } finally {
+      finishAttempt();
+    }
+    await expect(page.getByText('Approval service temporarily unavailable.', {exact:true})).toBeVisible();
+    await expect(approve).toBeEnabled();
+    const [retry] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith(endpoint) && r.request().method()==='POST'),
+      approve.click()
+    ]);
+    expect(retry.ok()).toBe(true);
+    expect(attempts).toEqual([{},{}]);
+    await expect(entry).toHaveCount(0);
+    await expect(dialog).toBeHidden();
     await page.goto('/?view=collection');
     await page.getByRole('searchbox').fill(corrected);
     await expect(page.locator('.cover-tile')).toHaveCount(1);
@@ -173,4 +201,41 @@ test('an administrator publishes their submission, adds it, and approves a corre
     }
     await reader.close();
   }
+});
+
+test('a slow refresh cannot restore a pending action after a second approval', async ({page,context,baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL}]);
+  const approved = new Set();
+  let releaseRefresh, refreshStarted;
+  const waitForRelease = new Promise(resolve => { releaseRefresh = resolve; });
+  const firstRefresh = new Promise(resolve => { refreshStarted = resolve; });
+  await page.route('**/api/proposals?mine=true', async route => {
+    const rows = ['first','second'].map(id => ({
+      id, state:approved.has(id) ? 1 : 0, approvalSource:approved.has(id) ? 'administrator' : null,
+      metadata:{title:id+' edition',format:0}, approvals:0, requiredApprovals:3
+    }));
+    if (approved.size===1) {
+      refreshStarted();
+      await waitForRelease;
+    }
+    await route.fulfill({json:rows});
+  });
+  await page.route('**/api/admin/proposals/*/approve', async route => {
+    approved.add(new URL(route.request().url()).pathname.split('/').at(-2));
+    await route.fulfill({status:204});
+  });
+  await page.goto('/?view=submissions');
+  const completed = page.locator('.review-item .review-votes').filter({hasText:'Approved by administrator'});
+  try {
+    await page.locator('[data-admin-approval="first"]').click();
+    await firstRefresh;
+    await page.locator('[data-admin-approval="second"]').click();
+    await expect(completed).toHaveCount(2);
+  } finally {
+    releaseRefresh();
+  }
+  await page.waitForLoadState('networkidle');
+  await expect(completed).toHaveCount(2);
+  await expect(page.locator('[data-admin-approval]')).toHaveCount(0);
 });

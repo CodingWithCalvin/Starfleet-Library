@@ -55,6 +55,7 @@ const passwords = passwordDialogs({api, modal, busy, finishSignIn, rememberDesti
 const memberMenu = accountMenu(() => passwords.login());
 const destinationKey = 'starfleet.signin.destination';
 const filters = () => state.filters[state.view] ??= defaults();
+const approvalsInFlight = new Set();
 const adminViews = ['reports','members'];
 const managingCatalog = () => state.view === 'catalog' && !!state.account?.member?.isAdmin;
 const approvedEdition = e => e.version > 0 && !e.withdrawn;
@@ -137,7 +138,7 @@ async function busy(button, action, anchor = button) {
       field = control instanceof RadioNodeList ? [...control].find(item => item.checked) || control[0] : control;
     }
     const target = field || anchor;
-    if (target && (form || dialog || anchor !== button)) {
+    if (target && (form || dialog || anchor !== button || button?.hasAttribute('data-admin-approval'))) {
       if (lastEdit(target) > submittedAt) return;
       const invalid = target.matches('input,select,textarea') && (!!field || error.status === 400 || error.status === 422);
       showFormError(target, error.message, {invalid});
@@ -202,7 +203,9 @@ async function loadCollection() {
   if(state.account?.member?.id!==memberId)return;
   state.copies=data.copies;state.ownEditions=data.editions;state.withdrawn=data.withdrawn;
 }
+let catalogRequest = 0;
 async function loadCatalog() {
+  const request = ++catalogRequest;
   const member = state.account?.member;
   const admin = !!member?.isAdmin && state.view === 'catalog';
   const generation = state.generation;
@@ -211,7 +214,7 @@ async function loadCatalog() {
   let total;
   do {
     const page = await api(url + editions.length);
-    if (generation !== state.generation || member !== state.account?.member) return;
+    if (request !== catalogRequest || generation !== state.generation || member !== state.account?.member) return false;
     const batch = admin ? page.items : page.editions;
     editions.push(...batch);
     total = page.total;
@@ -219,6 +222,7 @@ async function loadCatalog() {
   } while (editions.length < total);
   state.catalogDefinitions = admin ? editions : [];
   state.editions = admin ? editions.filter(approvedEdition) : editions;
+  return true;
 }
 async function navigate(view, push=true) {
   const legacyDefinitions = view === 'admin';
@@ -510,10 +514,15 @@ function updateGuideFilters(changed) {
   if (changed === 'series' && $('#series').value !== '')
     $('#last').value = suggestedNumberEnd(entries(), Number($('#series').value)) || 1;
 }
+let reviewsRequest = 0;
 async function loadReviews(view, generation) {
+  const request = ++reviewsRequest;
   const [proposals, validation] = await Promise.all([api('/api/proposals?mine='+(view==='submissions')),
     view==='reviews' ? api('/api/spreadsheet-imports/validation') : []]);
-  if (generation===state.generation) { state.proposals=proposals; state.validation=validation; }
+  if (request!==reviewsRequest || generation!==state.generation) return false;
+  state.proposals=proposals;
+  state.validation=validation;
+  return true;
 }
 function approvalLabel(source) {
   if (source==='administrator') return 'Approved by administrator';
@@ -527,19 +536,30 @@ function groupAction(link, cover) {
   if (link && cover) return 'edition link and featured cover';
   return link ? 'edition link' : cover ? 'featured cover' : '';
 }
+function adminApproveButton(id, action) {
+  const label = action ? 'Approve '+action+' as administrator' : 'Approve as administrator';
+  return `<button type="button" data-admin-approval="${escape(id)}" class="primary">${label}</button>`;
+}
 function pendingReviewAction(definition) {
   if (!definition.pendingProposalId) return '';
-  const pending=definition.pendingProposal;
-  const action=groupAction(pending?.targetEditionId,pending?.coverEditionId);
-  return action ? `<button data-admin-approval="${definition.pendingProposalId}">Review ${action}</button> `
-    : `<button data-proposal="${definition.pendingProposalId}">Review pending revision</button> `;
+  const pending = definition.pendingProposal;
+  const action = groupAction(pending?.targetEditionId,pending?.coverEditionId);
+  const id = definition.pendingProposalId;
+  return `<button data-proposal="${escape(id)}">Review ${action || 'pending revision'}</button> ${adminApproveButton(id, action)}`;
+}
+function reviewListItem(p) {
+  const kind = proposalType(p);
+  const status = p.state===1 ? approvalLabel(p.approvalSource) : p.approvals+' / '+p.requiredApprovals+' community approvals';
+  const details = `<button class="review-item" data-proposal="${p.id}"><span><strong>${escape(p.metadata.title)}</strong><small>${kind ? kind+' · ' : ''}${formats[p.metadata.format]} · ${escape(p.metadata.isbn||p.metadata.publisherIdentifier)} · ${states[p.state]}</small></span><span class="review-votes">${status}</span></button>`;
+  if (!state.account.member?.isAdmin || p.state!==0) return details;
+  return `<div class="admin-review-row" role="group" aria-label="${escape(p.metadata.title)}">${details}${adminApproveButton(p.id,groupAction(p.targetEditionId,p.coverEditionId))}</div>`;
 }
 function renderReviews() {
   const reviewing=state.view==='reviews';
   const listedProposals=new Set(state.proposals.map(p=>p.id));
   const queue=reviewing?(state.validation||[]).filter(r=>r.status==='queued'||(r.status==='pending'&&r.proposalId&&!listedProposals.has(r.proposalId))):[];
   $('#result-count').textContent=reviewing?`${state.proposals.length} submissions · ${queue.length} spreadsheet entries`:state.proposals.length+' submissions';
-  const submissions=state.proposals.length?`<div class="review-list">${state.proposals.map(p=>`<button class="review-item" data-proposal="${p.id}"><span><strong>${escape(p.metadata.title)}</strong><small>${proposalType(p) ? proposalType(p)+' · ' : ''}${formats[p.metadata.format]} · ${escape(p.metadata.isbn||p.metadata.publisherIdentifier)} · ${states[p.state]}</small></span><span class="review-votes">${p.state===1 ? approvalLabel(p.approvalSource) : p.approvals+' / '+p.requiredApprovals+' community approvals'}</span></button>`).join('')}</div>`:'<p class="muted">No submissions to show.</p>';
+  const submissions=state.proposals.length ? '<div class="review-list">'+state.proposals.map(reviewListItem).join('')+'</div>' : '<p class="muted">No submissions to show.</p>';
   $('#content').innerHTML=reviewing?`<section><h2>Awaiting approval</h2>${submissions}</section><section class="form-section"><h2>Spreadsheet validation</h2>${queue.length?`<p>Check that the edition is an officially licensed Star Trek publication before submitting it for approval.</p><div class="review-list">${queue.map(r=>`<button class="review-item" ${r.status==='pending'?'data-proposal="'+escape(r.proposalId)+'"':'data-validate-row="'+escape(r.id)+'"'}><span><strong>${escape(r.title||r.isbn)}</strong><small>${escape([r.authors,r.isbn,formats[r.format]].filter(Boolean).join(' · '))}</small></span><span class="review-votes">${r.status==='pending'?'Review submission':'Check edition'}</span></button>`).join('')}</div>`:'<p class="muted">No spreadsheet entries need validation.</p>'}</section>`:submissions;
 }
 function showSharedEdition(id,workId) {
@@ -1010,10 +1030,9 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     message('Submitted for approval.');
   });};
 }
-function reviewChecks(required = false, workLink = false, workCover = false) {
-  const constraint = required ? 'required' : '';
-  return `<label class="check"><input id="license-check" name="confirmsLicense" type="checkbox" ${constraint}>I verified that this is an officially licensed Star Trek publication.</label>
-    <label class="check"><input id="metadata-check" name="confirmsMetadata" type="checkbox" ${constraint}>I checked the edition, ISBN, format, artwork and metadata.</label>
+function reviewChecks(workLink, workCover) {
+  return `<label class="check"><input id="license-check" name="confirmsLicense" type="checkbox">I verified that this is an officially licensed Star Trek publication.</label>
+    <label class="check"><input id="metadata-check" name="confirmsMetadata" type="checkbox">I checked the edition, ISBN, format, artwork and metadata.</label>
     ${workLink?'<label class="check"><input name="confirmsWorkLink" type="checkbox" required>I verified that these are two editions of the same book or comic.</label>':''}
     ${workCover?'<label class="check"><input name="confirmsWorkCover" type="checkbox" required>I approve this featured cover for the grouped editions.</label>':''}`;
 }
@@ -1049,6 +1068,7 @@ function renderProposal(p) {
   const stale=p.state===0 && !canPublish(p);
   const checkPublisher=p.state===0 && !groupChange && m.publisher && (!p.baseVersion || m.publisher!==current?.publisher);
   const linkTitle = ['Link these editions', 'Editions linked', 'Edition link rejected', 'Edition link superseded'][p.state] ?? 'Proposed edition link';
+  const peerReview = p.state===0 && p.submitterId!==state.account.member.id ? `<form id="review-form">${reviewChecks(p.workLink, p.workCover)}<label class="form-section">Review notes (optional for approval)<textarea id="review-comment" name="comment" maxlength="2000"></textarea></label><div class="actions"><button class="primary" type="submit" ${stale?'disabled':''}>${action?'Approve '+action:'Approve this revision'}</button><button id="request-correction" type="button">Request a correction</button></div></form>` : '';
   modal(p.workLink ? linkTitle : m.title,`<p class="muted">${p.state===1 ? approvalLabel(p.approvalSource) : states[p.state]+' · '+p.reviews.filter(r=>r.approve).length+' / 3 community approvals'}</p>
     ${p.workLink?`<section class="form-section"><p>${escape(editionLinkDescription(m,p.workLink.targetEdition.metadata,p.state))}</p>
       ${editionComparison(m,p.workLink.targetEdition.metadata,p.state===0 && !stale && p.relatedEditions?.length)}${p.workLink.stale?'<p class="notice">One of these editions has changed since submission. This link needs a new proposal.</p>':''}</section>`:''}
@@ -1058,9 +1078,9 @@ function renderProposal(p) {
     ${p.state===0&&!groupChange&&(!p.baseVersion||m.title!==(p.baseMetadata??current)?.title)?catalogTitleStandard:''}
     ${stale&&!p.workLink?.stale&&!p.workCover?.stale?'<p class="notice">The approved edition has changed or was withdrawn. Review the current edition before submitting another revision.</p>':''}
     ${checkPublisher?`<p id="new-publisher" class="notice" hidden>New catalog publisher: ${escape(m.publisher)}</p>`:''}
-    ${p.state===0&&p.submitterId!==state.account.member.id?`<form id="review-form">${reviewChecks(false, p.workLink, p.workCover)}<label class="form-section">Review notes (optional for approval)<textarea id="review-comment" name="comment" maxlength="2000"></textarea></label><div class="actions"><button class="primary" type="submit" ${stale?'disabled':''}>${action?'Approve '+action:'Approve this revision'}</button><button id="request-correction" type="button">Request a correction</button></div></form>`:''}
     ${p.state===0&&!groupChange&&p.submitterId===state.account.member.id?'<p class="notice">Revising your submission restarts community voting. Other members can cast independent votes.</p><button id="replace-proposal">Revise submission</button>':''}
-    ${state.account.member?.isAdmin&&p.state===0?`<section class="form-section"><h3>Administrator decision</h3><div class="actions">${canPublish(p) ? `<button data-admin-approval="${p.id}" class="primary">${p.workLink ? 'Approve '+action+' as administrator' : 'Approve as administrator'}</button>` : ''}<button class="danger" data-reject="${p.id}">Reject submission</button></div></section>`:''}
+    ${state.account.member?.isAdmin&&p.state===0?`<section class="form-section"><h3>Administrator decision</h3><div class="actions">${canPublish(p) ? adminApproveButton(p.id,action) : ''}<button class="danger" data-reject="${p.id}">Reject submission</button></div></section>`:''}
+    ${state.account.member?.isAdmin && peerReview ? '<details class="form-section"><summary>Community review</summary>'+peerReview+'</details>' : peerReview}
     ${p.state===1 && p.current && !p.withdrawn ? `<div class="actions"><button class="primary" data-add="0" data-id="${p.editionId}">Add to collection</button><button data-history="${p.editionId}">Revision history</button></div>` : ''}
     <div class="actions"><button data-report="${p.id}" data-is-proposal="true">Report a problem</button></div>
     ${(p.decisions||[]).map(d=>`<p class="notice">Administrator decision: ${escape(d.reason)}</p>`).join('')}<h3 class="form-section">Reviews</h3>${p.reviews.length?p.reviews.map(r=>`<div class="review-comment"><strong>${memberIdentity(r)}</strong> · ${r.approve?'Approved':'Correction requested'}${noteParagraph(r.comment)}</div>`).join(''):'<p class="muted">No community reviews.</p>'}`);
@@ -1081,46 +1101,56 @@ function renderProposal(p) {
     if (cached && cached.version<p.current.version) Object.assign(cached,p.current);
   }
 }
-async function adminApprovalForm(id, button) {
+async function approveAsAdministrator(id, button) {
+  if (!state.account.member?.isAdmin || approvalsInFlight.has(id)) return;
   const generation = state.generation;
-  const proposal = await api('/api/proposals/'+id);
-  if (generation!==state.generation || !button.isConnected || button.closest('dialog')?.open===false) return;
-  if (!canPublish(proposal)) {
-    renderProposal(proposal);
-    return;
-  }
-  const link = proposal.workLink;
-  const workCover = proposal.workCover;
-  const action = groupAction(link, workCover);
-  const description = link ? editionLinkDescription(proposal.metadata,link.targetEdition.metadata)
-    : workCover ? `Choose the cover shown for grouped editions of “${proposal.metadata.title}”.` : `Publish “${proposal.metadata.title}” in the shared catalog.`;
-  const summary = (link ? editionComparison(proposal.metadata,link.targetEdition.metadata,proposal.relatedEditions?.length) : '') +
-    (workCover ? featuredComparison(workCover) : '') +
-    (action ? '' : reviewMetadata(proposal,proposal.current?.metadata,state.arcs)) + unchangedLicenseEvidence(proposal);
-  decisionForm(action ? 'Approve '+action : 'Approve as administrator', description,
-    async (reason, form) => {
-      const values = new FormData(form);
-      let notice = action ? 'Published '+action+'.' : 'Revision published.';
-      try {
-        await api('/api/admin/proposals/'+proposal.id+'/approve','POST',{
-          reason, confirmsLicense:values.has('confirmsLicense'), confirmsMetadata:values.has('confirmsMetadata'), confirmsWorkLink:values.has('confirmsWorkLink'), confirmsWorkCover:values.has('confirmsWorkCover')
-        });
-      } catch (error) {
-        if (error.status!==409) throw error;
-        const latest = await api('/api/proposals/'+proposal.id);
-        if (latest.state===0) throw error;
-        notice = 'This revision was already decided.';
+  const dialog = button.closest('dialog');
+  approvalsInFlight.add(id);
+  try {
+    let latest;
+    let notice = 'Approved by administrator.';
+    try {
+      await api('/api/admin/proposals/'+id+'/approve','POST',{});
+    } catch (error) {
+      if (error.status!==409) throw error;
+      latest = await api('/api/proposals/'+id);
+      if (latest.state===0) {
+        if (generation!==state.generation || !button.isConnected) return;
+        if (!canPublish(latest) && (dialog ? dialog.open : !$('#dialog').open)) {
+          renderProposal(latest);
+          return;
+        }
+        throw error;
+      }
+      notice = 'This submission was already decided.';
+    }
+
+    if (generation!==state.generation) return;
+    // Replace the completed action immediately, even when loading the new list or details fails.
+    const result = document.createElement('span');
+    result.setAttribute('role','status');
+    result.textContent = notice;
+    button.replaceWith(result);
+    message(notice);
+    try {
+      if (dialog?.open && result.isConnected) {
+        latest ??= await api('/api/proposals/'+id);
+        if (generation===state.generation && dialog.open && result.isConnected) renderProposal(latest);
       }
       if (generation!==state.generation) return;
       if (managingCatalog() || adminViews.includes(state.view)) await refreshManagementView();
       else if (['reviews','submissions'].includes(state.view)) {
-        await loadReviews(state.view,generation);
-        if (generation===state.generation) renderReviews();
+        if (await loadReviews(state.view,generation)) renderReviews();
       }
-      if (generation!==state.generation) return;
-      if (form.isConnected && $('#dialog').open) await showProposal(proposal.id);
-      message(notice);
-    }, {approval:proposal, summary, onCancel:()=>showProposal(proposal.id)});
+    } catch {
+      if (generation===state.generation) {
+        result.textContent = notice+' Refresh to see the updated details.';
+        message(result.textContent);
+      }
+    }
+  } finally {
+    approvalsInFlight.delete(id);
+  }
 }
 async function accountAction(action) {
   if(action==='signin'){passwords.login();return;}
@@ -1222,29 +1252,17 @@ async function showHistory(id) {
   const rows=await api('/api/catalog/'+id+'/history');
   modal('Definition revision history',rows.map((row,i)=>`<details class="revision" ${i===0?'open':''}><summary>Revision ${row.version} · ${proposalType(row) ? proposalType(row)+' · ' : ''} ${memberIdentity({displayName:row.contributor, avatarUrl:row.avatarUrl})}</summary><p class="muted">${approvalLabel(row.approvalSource)} · Submitted ${new Date(row.submittedAt).toLocaleDateString()}</p>${row.targetEditionId?`<p><a href="/?view=catalog&amp;definition=${encodeURIComponent(row.targetEditionId)}">View the linked edition</a></p>`:''}${state.account.member?`<button data-proposal="${row.id}">View reviewed changes</button>`:''}${metadataDetails(row.metadata)}${publicationSource(row.metadata)}</details>`).join(''));
 }
-function decisionForm(title,description,save,{approval=null,summary='',onCancel}={}) {
-  const adminApproval = !!approval;
-  const publish = approval?.workLink
-    ? 'Link editions' + (approval.workCover ? ' and set featured cover' : '')
-    : approval?.workCover ? 'Publish featured cover' : 'Publish revision';
-  modal(title,`<p>${escape(description)}</p>${summary}<form id="decision-form">${approval?reviewChecks(true,approval.workLink,approval.workCover):''}
-    <label>${adminApproval?'Approval note (optional)':'Reason'}<textarea name="reason" ${adminApproval?'':'required'} maxlength="2000"></textarea></label>
-    <div class="actions">${onCancel?'<button type="button" id="cancel-decision">Cancel</button>':''}
-      <button type="submit" class="primary">${adminApproval?publish:'Save decision'}</button></div></form>`);
+function decisionForm(title,description,save) {
+  modal(title,`<p>${escape(description)}</p><form id="decision-form">
+    <label>Reason<textarea name="reason" required maxlength="2000"></textarea></label>
+    <div class="actions"><button type="submit" class="primary">Save decision</button></div></form>`);
   const form = $('#decision-form');
-  if (adminApproval) {
-    const heading=$('#dialog-title');
-    heading.tabIndex=-1;
-    heading.focus();
-    heading.scrollIntoView({block:'nearest'});
-  }
-  if (onCancel) $('#cancel-decision').onclick=e=>busy(e.currentTarget,onCancel);
   form.onsubmit=e=>{
     e.preventDefault();
     busy(e.submitter,()=>{
       const reason=form.elements.reason.value.trim();
-      if (!adminApproval && !reason) return showFormError(form.elements.reason, 'Enter a reason for this decision.', {invalid:true});
-      return save(reason,form);
+      if (!reason) return showFormError(form.elements.reason, 'Enter a reason for this decision.', {invalid:true});
+      return save(reason);
     });
   };
 }
@@ -1287,8 +1305,8 @@ async function loadEditionManagement(panel,id,data) {
 async function refreshManagementView() {
   const generation=state.generation;
   if(managingCatalog()){
-    await Promise.all([loadCatalog(),loadCatalogTools()]);
-    if(generation===state.generation)render();
+    const [updated] = await Promise.all([loadCatalog(),loadCatalogTools()]);
+    if(updated && generation===state.generation)render();
   }else if(adminViews.includes(state.view))await renderAdmin();
 }
 function initialCatalogControls(overview) {
@@ -1435,7 +1453,7 @@ async function start() {
     }
     if(button.dataset.related)metadataForm({related:edition(button.dataset.related)});
     if(button.dataset.proposal)await showProposal(button.dataset.proposal);
-    if(button.dataset.adminApproval)await adminApprovalForm(button.dataset.adminApproval,button);
+    if(button.dataset.adminApproval)await approveAsAdministrator(button.dataset.adminApproval,button);
     if(button.dataset.history)await showHistory(button.dataset.history);
     if(button.dataset.validateRow)validateSpreadsheetRow(button.dataset.validateRow);
     if(button.dataset.report)reportForm(button.dataset.report,button.dataset.isProposal==='true');
