@@ -224,14 +224,14 @@ struct DefinitionEditor: View {
             picker("series", CurationLabels.series)
             field("bookNumber")
             VStack(alignment: .leading) {
-                Picker("Story / arc collection", selection: binding("storyArcId")) {
-                    Text("Infer from references").tag("")
+                Picker("Story / arc collection", selection: Binding(get: { draft.selectedStoryArc }, set: { binding("storyArcId").wrappedValue = $0 })) {
+                    if draft.selectedStoryArc.isEmpty { Text("Choose a story arc").tag("") }
                     Text("No story arc").tag("none")
-                    if !draft["storyArcId"].isEmpty && draft["storyArcId"] != "none" && !Self.arcs.contains(where: { $0.id == draft["storyArcId"] }) {
-                        Text(draft["storyArcId"]).tag(draft["storyArcId"])
+                    if let id = StoryReference.assignedID(draft.selectedStoryArc), !Self.arcs.contains(where: { $0.id == id }) {
+                        Text("Unlisted story arc").tag(id)
                     }
                     ForEach(Self.arcs, id: \.id) { arc in Text(arc.name).tag(arc.id) }
-                }
+                }.accessibilityIdentifier("definition-story-arc")
                 errorLine("storyArcId")
             }.id("storyArcId")
             field("storyArcPart", label: "Part number (0 for omnibus)", keyboard: .numberPad)

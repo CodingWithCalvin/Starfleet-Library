@@ -69,7 +69,7 @@ Use a colon followed by one space between a title and its subtitle, even when th
 
 Use the same spelling for paperback, ebook and other editions that share a published title. Record format, printing, abridgment or revision in **Format** and **Edition description** as applicable. A translation or retitled edition keeps its own published title. Use **Work / story** to link editions of the same work.
 
-**Title** sort follows the saved title, including its initial article. Reading order belongs in the arc and part fields. If the arc is missing from the selector, leave **Infer from references** selected and keep any published volume designation needed to identify the book.
+**Title** sort follows the saved title, including its initial article. Reading order belongs in the arc and part fields. Choose a named arc or **No story arc** when submitting an edition. If its arc is missing from the selector, choose **No story arc** and keep any published volume designation needed to identify the book. You can propose the arc and part once the arc is listed.
 
 If sources disagree, check the edition and explain your choice in the submission. For existing records, compare other formats and propose a correction against each affected edition. Approval updates the title wherever that edition appears.
 
@@ -91,7 +91,7 @@ Administrators and owners can use **Catalog status** to find pending submissions
 
 Administrators and owners can download the approved, available editions from **Book Catalog → Catalog workbook** on the website or iPhone. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
 
-For new editions, enter a title, format, publisher and either an ISBN or a publisher/issue identifier. Add authors, series, story arc, and other details as available. To correct existing editions, edit the exported rows and keep their Edition ID, Work ID and Version. Blank cells preserve the current values. If a row has gone stale, export it again before submitting the correction.
+For new editions, enter a title, format, publisher and either an ISBN or a publisher/issue identifier. Add authors, series, story arc, and other details as available. To correct existing editions, edit the exported rows and keep their Edition ID, Work ID and Version. Blank cells preserve the current values. Enter **No story arc** to clear an assignment. Changing the arc also clears the previous part unless the row includes a new part number. If a row has gone stale, export it again before submitting the correction.
 
 The Publisher column uses the catalog name, including **DK**, **Pocket Books**, and **Pioneer Books**. Imports recognize older Pocket Books labels such as “Pocket” and “Pocket Books/Star Trek”. A distinct imprint such as **Pocket Star** has its own entry.
 

@@ -12,12 +12,12 @@ export function titleKey(title) {
 }
 function describe(book, arcs) {
   let reference=null, referenceTitle=null;
-  if((book.kind??0)===0) {
-    const omnibus=arcs.find(arc=>isArcOmnibus(arc,book,arcs));
-    if(omnibus)reference='omnibus:'+omnibus.id;
+  const arc=arcs.find(arc=>arc.id===book.storyArcId);
+  if(arc && (book.kind??0)===0) {
+    if(isArcOmnibus(arc,book))reference='omnibus:'+arc.id;
     else {
-      const matches=arcs.flatMap(arc=>arc.parts.filter(part=>arcMatches(arcs,arc,part,book)).map(part=>({arc,part})));
-      if(matches.length===1) {const {arc,part}=matches[0];reference=`arc:${arc.id}:${part.number}`;referenceTitle=titleKey(part.title);}
+      const part=arc.parts.find(part=>arcMatches(arcs,arc,part,book));
+      if(part) {reference=`arc:${arc.id}:${part.number}`;referenceTitle=titleKey(part.title);}
     }
   }
   const raw=String(book.bookNumber??'').trim().replace(/^#\s*/,'');

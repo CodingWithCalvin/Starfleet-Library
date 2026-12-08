@@ -7,11 +7,12 @@ import {buyingGuide, parseNumberedReference} from '../src/StarfleetLibrary.Serve
 const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.json', import.meta.url)));
 const novels = parseNumberedReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/numbered-novels.tsv', import.meta.url), 'utf8'));
 const entry = (title, extra={}) => ({book:{title, series:1, kind:0, format:0, ownership:0, isbn:'', bookNumber:'', ...extra}});
+const assigned = (arc, part, title, extra = {}) => entry(title, {...extra, storyArcId:arc, storyArcPart:part});
 const guide = (entries, series=null, arc='', format=null, print=true) => buyingGuide(entries,novels,arcs,series,format,1,63,print,true,arc);
 const filters = {ownership:0,search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title'};
-test('Dominion War title variants fill the correct TNG and DS9 parts while ebooks stay out of print gaps',()=>{
+test('Explicit Dominion War assignments fill the correct TNG and DS9 parts while ebooks stay out of print gaps',()=>{
  const arc=arcs.find(a=>a.id==='dominion-war');
- const books=[entry('The Dominion War, Book One: Behind Enemy Lines',{isbn:'9780671024994'}),entry('The Dominion War: Book 1',{format:2}),entry('Star Trek: The Next Generation: The Dominion War: Tunnel Through the Stars',{format:2}),entry('Star Trek: Deep Space Nine: The Dominion Wars: Call to Action',{series:2,format:2}),entry('Star Trek: The Dominion War: Sacrifice of Angels',{series:2,format:2})];
+ const books=[assigned(arc.id,1,'The Dominion War, Book One: Behind Enemy Lines',{isbn:'9780671024994'}),assigned(arc.id,1,'The Dominion War: Book 1',{format:2}),assigned(arc.id,3,'Star Trek: The Next Generation: The Dominion War: Tunnel Through the Stars',{format:2}),assigned(arc.id,2,'Star Trek: Deep Space Nine: The Dominion Wars: Call to Action',{series:2,format:2}),assigned(arc.id,4,'Star Trek: The Dominion War: Sacrifice of Angels',{series:2,format:2})];
  assert.equal(filterBooks(books,{...filters,arc:arc.id},arcs).length,5);
  assert.equal(storyArcReport(books,arcs,arc,null,true).ownedCount,1);
  assert.equal(storyArcReport(books,arcs,arc,2).ownedCount,4);
@@ -28,9 +29,9 @@ test('main series retain old IDs and recognize explicitly branded imports withou
   assert.equal(mainSeries(entry('Department of Temporal Investigations: Shield of the Gods',{series:7}).book),14);
   assert.equal(mainSeries(entry('Star Trek: Titan: Taking Wing',{series:1}).book),1);
 });
-test('arc inference is conservative and explicit arc assignments and opt-outs take priority', () => {
-  assert.equal(inArc(arcs,entry('Rogue: Section 31').book,'section-31'),true);
-  assert.equal(inArc(arcs,entry('Star Trek: The Fall: Peaceable Kingdoms',{series:7}).book,'the-fall'),true);
+test('arc filtering and labels use saved choices and preserve unnumbered assignments', () => {
+  assert.equal(inArc(arcs,entry('Rogue: Section 31').book,'section-31'),false);
+  assert.equal(inArc(arcs,entry('Star Trek: The Fall: Peaceable Kingdoms',{series:7}).book,'the-fall'),false);
   assert.equal(inArc(arcs,entry('The Fall of Terok Nor',{series:2}).book,'the-fall'),false);
   assert.equal(inArc(arcs,entry('Star Trek: Manifest Destiny',{series:7,kind:1}).book,'destiny'),false);
   assert.equal(inArc(arcs,entry('Rogue: Section 31',{storyArcId:'none'}).book,'section-31'),false);
@@ -45,7 +46,7 @@ test('arc inference is conservative and explicit arc assignments and opt-outs ta
   assert.equal(storyArcReport([entry('Custom omnibus',{storyArcId:'destiny',storyArcPart:0,format:2})],arcs,destiny,2).ownedCount,3);
 });
 test('collection and wishlist combine main series, arc, format and text search', () => {
-  const books=[entry('Rogue: Section 31'),entry('Rogue: Section 31',{format:2}),entry('Rogue: Section 31',{ownership:1}),entry('Shadow',{series:3}),entry('A different TNG book')];
+  const books=[assigned('section-31',2,'Rogue: Section 31'),assigned('section-31',2,'Rogue: Section 31',{format:2}),assigned('section-31',2,'Rogue: Section 31',{ownership:1}),assigned('section-31',3,'Shadow',{series:3}),entry('A different TNG book')];
   assert.equal(filterBooks(books,{...filters,series:'1',arc:'section-31',format:'0'},arcs).length,1);
   assert.equal(filterBooks(books,{...filters,ownership:1,series:'1',arc:'section-31'},arcs).length,1);
   assert.equal(filterBooks(books,{...filters,search:'Section 31'},arcs).length,3);
@@ -69,8 +70,8 @@ test('book searches ignore punctuation and spacing within each searchable field'
 test('explicitly selected arcs show unstarted gaps and intersect the main series and print format', () => {
   assert.equal(guide([],null,'section-31').items.length,6);
   assert.deepEqual(guide([],1,'section-31').items.map(i=>i.title),['Control','Rogue']);
-  assert.equal(guide([entry('Rogue: Section 31')],null,'section-31').items.length,5);
-  assert.equal(guide([entry('Rogue: Section 31',{format:2})],null,'section-31').items.length,6);
+  assert.equal(guide([assigned('section-31',2,'Rogue: Section 31')],null,'section-31').items.length,5);
+  assert.equal(guide([assigned('section-31',2,'Rogue: Section 31',{format:2})],null,'section-31').items.length,6);
   assert.ok(guide([],null,'section-31').items.every(i=>i.reasons.includes('Missing Section 31 · Novel. You selected this arc.')));
   const print=guide([],null,'typhon-pact'), ebooks=guide([],null,'typhon-pact',2,false);
   assert.equal(print.items.length,7); assert.equal(ebooks.items.length,8);

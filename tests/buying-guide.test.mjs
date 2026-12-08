@@ -6,10 +6,11 @@ import {arcLabel, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/s
 const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.json', import.meta.url)));
 const novels = parseNumberedReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/numbered-novels.tsv', import.meta.url), 'utf8'));
 const entry = (title, extra = {}) => ({book:{title, series:1, kind:0, format:0, ownership:0, isbn:'', bookNumber:'', ...extra}});
+const assigned = (arc, part, title, extra = {}) => entry(title, {...extra, storyArcId:arc, storyArcPart:part});
 const guide = (entries, first, last, format = null, physical = true, series = 1) => buyingGuide(entries, novels, arcs, series, format, first, last, physical);
 test('owning the first DS9 Avatar paperback puts only Book Two on its buying guide', () => {
-  const first = entry('Avatar, Book One', {series:2, isbn:'074340050X'});
-  const second = entry('Avatar, Book Two', {series:2});
+  const first = assigned('avatar', 1, 'Avatar, Book One', {series:2, isbn:'074340050X'});
+  const second = assigned('avatar', 2, 'Avatar, Book Two', {series:2});
   const missing = entries => buyingGuide(entries, novels, arcs, 2, 0, 1, 1, true, true, 'avatar').items.map(i => i.title);
   assert.deepEqual(missing([first]), ['Avatar, Book Two']);
   assert.deepEqual(missing([first, second]), []);
@@ -17,13 +18,13 @@ test('owning the first DS9 Avatar paperback puts only Book Two on its buying gui
 
 test('The Left Hand of Destiny and the Destiny trilogy start their own buying guides', () => {
   const leftHand = 'the-left-hand-of-destiny';
-  const bookOne = entry('The Left Hand of Destiny, Book One', {series:2});
-  const trilogyOne = entry('Gods of Night', {series:2});
+  const bookOne = assigned(leftHand, 1, 'The Left Hand of Destiny, Book One', {series:2});
+  const trilogyOne = assigned('destiny', 1, 'Gods of Night', {series:2});
   const arcItems = entries => buyingGuide(entries, novels, arcs, 2, 0, 1, 1, true).items
     .filter(item => item.key.startsWith('arc:')).map(item => item.title);
   assert.deepEqual(arcItems([bookOne]), ['The Left Hand of Destiny, Book Two']);
   assert.deepEqual(arcItems([trilogyOne]), ['Lost Souls', 'Mere Mortals']);
-  const unnumbered = entry('The Left Hand of Destiny', {series:2});
+  const unnumbered = assigned(leftHand, null, 'The Left Hand of Destiny', {series:2});
   const report = buyingGuide([unnumbered], novels, arcs, 2, 0, 1, 1, true);
   assert.deepEqual(report.items.filter(item => item.key.startsWith('arc:')).map(item => item.key).sort(),
     ['arc:' + leftHand + ':1', 'arc:' + leftHand + ':2']);
@@ -32,22 +33,22 @@ test('The Left Hand of Destiny and the Destiny trilogy start their own buying gu
 });
 
 test('a crossover started in one franchise reveals only the selected franchise and format gaps', () => {
-  const tng = entry('Behind Enemy Lines', {isbn:'067102499X'});
+  const tng = assigned('dominion-war', 1, 'Behind Enemy Lines', {isbn:'067102499X'});
   const missing = books => guide(books,1,1,0,false,2).items
     .filter(item => item.reasons.some(reason => reason.startsWith('Missing The Dominion War')))
     .map(item => item.title);
   assert.deepEqual(missing([tng]), ['Call to Arms','Sacrifice of Angels']);
-  assert.deepEqual(missing([tng,entry('Call to Arms', {series:2})]), ['Sacrifice of Angels']);
-  assert.deepEqual(missing([entry('Behind Enemy Lines', {format:2})]), []);
-  assert.deepEqual(missing([entry('Behind Enemy Lines', {ownership:1})]), []);
+  assert.deepEqual(missing([tng,assigned('dominion-war', 2, 'Call to Arms', {series:2})]), ['Sacrifice of Angels']);
+  assert.deepEqual(missing([assigned('dominion-war', 1, 'Behind Enemy Lines', {format:2})]), []);
+  assert.deepEqual(missing([assigned('dominion-war', 1, 'Behind Enemy Lines', {ownership:1})]), []);
 });
 
 test('a full crossover omnibus filed under one franchise covers the other installments', () => {
   const arc = arcs.find(a => a.id === 'day-of-honor');
-  const omnibus = entry('Day of Honor Omnibus', {series:1});
+  const omnibus = assigned(arc.id, 0, 'Day of Honor Omnibus', {series:1});
   const report = book => storyArcReport([book], arcs, arc, 0, false, 2);
   assert.deepEqual(report(omnibus).slots.map(s => s.status), ['Owned via omnibus','Owned via omnibus']);
-  const individual = entry(omnibus.book.title, {series:1, isbn:'9780671006754'});
+  const individual = assigned(arc.id, 2, omnibus.book.title, {series:1, isbn:'9780671006754'});
   assert.deepEqual(report(individual).slots.map(s => s.status), ['Owned','Missing']);
   assert.equal(arcLabel(arcs, individual.book), 'Day of Honor · Book 2 of 4');
   assert.equal(report(entry(omnibus.book.title, {storyArcId:'none'})).ownedCount, 0);
@@ -65,7 +66,7 @@ test('gap explanations distinguish collection evidence from explicit filters', (
     number+'You selected the TNG numbered range.',part+'You included unstarted arcs.'
   ]);
   // Both scopes generate the same gaps, but only the broader scope has a matching owned book.
-  const firstDigital = entry(arc.parts[0].title,{isbn:arc.parts[0].isbns[0], format:2});
+  const firstDigital = assigned(arc.id, 1, arc.parts[0].title,{isbn:arc.parts[0].isbns[0], format:2});
   assert.deepEqual(reasons(scopedGuide([firstDigital],true,arc.id)),[
     number+'You own other numbered TNG books.',part+'You started this arc.'
   ]);
@@ -73,8 +74,8 @@ test('gap explanations distinguish collection evidence from explicit filters', (
 test('buying guide merges wishes, numbered gaps and arcs; ISBNs fill blank numbers', () => {
   assert.equal(novels.length,208);
   const helix = arcs.find(a => a.id === 'double-helix');
-  const books = helix.parts.slice(0,5).map(p => entry(p.title, {isbn:p.isbns[0]}));
-  const wish = entry('The First Virtue', {isbn:helix.parts[5].isbns[0], ownership:1});
+  const books = helix.parts.slice(0,5).map(p => assigned(helix.id, p.number, p.title, {isbn:p.isbns[0]}));
+  const wish = assigned(helix.id, 6, 'The First Virtue', {isbn:helix.parts[5].isbns[0], ownership:1});
   books.push(wish, structuredClone(wish));
   const before = JSON.stringify(books), result = guide(books,51,56);
   assert.equal(result.items.length,1); assert.equal(result.items[0].reasons.length,3);
@@ -82,9 +83,19 @@ test('buying guide merges wishes, numbered gaps and arcs; ISBNs fill blank numbe
   assert.deepEqual(result.items[0].reasons,['On your wishlist (Paperback)','Missing TNG #56. You own other numbered TNG books.','Missing Double Helix · part 6 of 6. You started this arc.']);
   assert.match(shoppingList(result),/Missing TNG #56/);
   assert.equal(JSON.stringify(books),before);
-  books.push(entry('The First Virtue'));
+  books.push(assigned(helix.id, 6, 'The First Virtue'));
   assert.equal(guide(books,51,56).items.length,0);
 });
+test('an unassigned numbered book fills its numbered slot but cannot fill an arc slot', () => {
+  const arc = arcs.find(a => a.id === 'double-helix');
+  const first = entry('Infection', {isbn:arc.parts[0].isbns[0]});
+  const selected = entries => buyingGuide(entries, novels, arcs, 1, 0, 51, 51, true, true, arc.id);
+  const gap = selected([first]).items.find(i => i.key === 'number:1:51');
+  assert.deepEqual(gap.reasons, ['Missing Double Helix · part 1 of 6. You selected this arc.']);
+  assert.equal(guide([first],51,51).items.length, 0);
+  assert.equal(selected([assigned(arc.id, 1, 'Infection', {isbn:first.book.isbn})]).items.some(i => i.key === gap.key), false);
+});
+
 test('hardcover wishes survive paperback ownership; ebooks do not fill print gaps', () => {
   const novel = novels.find(n => n.series === 1 && n.number === 1);
   const paper = entry(novel.title,{isbn:novel.isbn}), wish = entry(novel.title,{isbn:novel.isbn,format:1,ownership:1});
@@ -101,7 +112,7 @@ test('hardcover wishes survive paperback ownership; ebooks do not fill print gap
   assert.equal(guide([digital],1,1).items[0].formatReason,'Print editions only is on. You have no print copy.');
   assert.equal(guide([digital],1,1,1).items[0].formatReason,'No hardcover copy in your collection.');
   assert.equal(guide([digital],1,1,2,false).items.length,0);
-  const omnibus = entry('Double Helix Omnibus',{format:2});
+  const omnibus = assigned('double-helix', 0, 'Double Helix Omnibus',{format:2});
   const omnibusNeeds = guide([omnibus],51,56,null,false);
   assert.equal(omnibusNeeds.items.length,6);
   assert.ok(omnibusNeeds.items.every(item => item.ownedFormats.join() === 'E-book (omnibus)'));
@@ -151,19 +162,19 @@ test('broadening a shopping list keeps every print need and includes digitally s
 test('wishlist and arc identification do not turn a filled or out-of-range number into a numbered gap', () => {
   const last = arcs.find(a=>a.id==='double-helix').parts.at(-1);
   const first = entry('Infection',{storyArcId:'double-helix',storyArcPart:1});
-  const paperWish = entry(last.title,{isbn:last.isbns[0], ownership:1});
-  const audioWish = entry(last.title,{isbn:last.isbns[0], ownership:1,format:3});
+  const paperWish = assigned('double-helix', 6, last.title,{isbn:last.isbns[0], ownership:1});
+  const audioWish = assigned('double-helix', 6, last.title,{isbn:last.isbns[0], ownership:1,format:3});
   const outOfRange = guide([first, paperWish, audioWish, structuredClone(paperWish)],51,51,null,false);
   const part = outOfRange.items.find(i=>i.key==='number:1:56');
   assert.deepEqual(part.reasons,['On your wishlist (Paperback, Audiobook)','Missing Double Helix · part 6 of 6. You started this arc.']);
   assert.deepEqual(part.formats,['Paperback','Audiobook']);
-  const hardcover = entry(last.title,{isbn:last.isbns[0],format:1});
+  const hardcover = assigned('double-helix', 6, last.title,{isbn:last.isbns[0],format:1});
   const exactWish = guide([first,hardcover,paperWish],56,56).items.find(i=>i.key==='number:1:56');
   assert.deepEqual(exactWish.reasons,['On your wishlist (Paperback)']);
   assert.deepEqual(exactWish.ownedFormats,['Hardcover']);
   assert.equal(exactWish.formatReason,'');
   assert.deepEqual(exactWish.gapFormats,[]);
-  const alreadyOwned = guide([hardcover, entry(last.title,{isbn:last.isbns[0],format:1,ownership:1})],56,56);
+  const alreadyOwned = guide([hardcover, assigned('double-helix', 6, last.title,{isbn:last.isbns[0],format:1,ownership:1})],56,56);
   assert.ok(!alreadyOwned.items.some(i=>i.key==='number:1:56' || i.onWishlist));
 });
 

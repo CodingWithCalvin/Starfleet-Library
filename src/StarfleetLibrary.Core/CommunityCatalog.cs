@@ -19,7 +19,8 @@ public sealed record EditionMetadata
     public PublicationType PublicationType { get; init; }
     public TrekSeries Series { get; init; } = TrekSeries.Other;
     public string BookNumber { get; init; } = "";
-    public string StoryArcId { get; init; } = "";
+    private string storyArcId = "none";
+    public string StoryArcId { get => storyArcId; init => storyArcId = StoryArcs.CanonicalId(value); }
     public int? StoryArcPart { get; init; }
     public int PageCount { get; init; }
     public string? CoverAssetId { get; init; }

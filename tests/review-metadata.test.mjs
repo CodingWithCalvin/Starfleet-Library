@@ -21,6 +21,13 @@ test('first definitions expose populated fields and distinguish zero-valued sele
   assert.match(html,/Q &amp; A/); assert.match(html,/Paperback/); assert.match(html,/Novel/);
   assert.match(html,/DK \(Dorling Kindersley\)/); assert.doesNotMatch(html,/Page count|Cover artwork|Story arc|Not set|<dt>Kind/);
 });
+test('an older blank story arc and No story arc have the same review label', () => {
+  assert.match(reviewMetadata({...draft,metadata:{...old,storyArcId:'none'}},old,arcs), /No edition details changed/);
+  assert.match(reviewMetadata({...draft,metadata:{...old,storyArcId:'auto'}},old,arcs), /No edition details changed/);
+  const html = reviewMetadata({...draft,metadata:{...old,storyArcId:'dominion-war'}},old,arcs);
+  assert.match(html, /<td>No story arc<\/td><td>The Dominion War<\/td>/);
+});
+
 test('uses the actual base of a historical revision and keeps grouping separate from metadata changes', () => {
   const proposal = {...draft, state:1,current:{version:9},metadata:{...old,authors:'New & Revised'}};
   assert.match(reviewMetadata(proposal, old, arcs),/unavailable for comparison/);

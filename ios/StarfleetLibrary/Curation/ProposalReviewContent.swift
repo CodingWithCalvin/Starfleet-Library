@@ -145,18 +145,14 @@ struct ProposalMetadataReview {
         if key == "pageCount" && json.int == 0 { return .null }
         if case let .string(value) = json {
             let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            if text.isEmpty || (key == "storyArcId" && text == "auto") { return .null }
+            if text.isEmpty || (key == "storyArcId" && StoryReference.assignedID(text) == nil) { return .null }
             return .string(text)
         }
         return json
     }
 
     static func display(_ key: String, _ value: JSON) -> String {
-        if key == "storyArcId" {
-            if value.isNull { return "Infer from references" }
-            if value.text == "none" { return "No story arc" }
-            return ShelfReference.shared.arcs.first { $0.id == value.text }?.name ?? "Unrecognized story arc"
-        }
+        if key == "storyArcId" { return CurationLabels.display(key, value) }
         if value.isNull { return key == "coverAssetId" ? "No cover" : "Not set" }
         if key == "storyArcPart" { return value.int == 0 ? "Omnibus" : "Part \(value.int)" }
         return CurationLabels.display(key, value)

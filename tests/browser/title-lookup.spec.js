@@ -43,6 +43,7 @@ test('members compare title matches, choose an edition and submit its editable m
   await expect(dialog.getByLabel('Publisher', {exact:true})).toHaveValue(ebook.publisher);
   await expect(dialog.getByLabel('Publication year')).toHaveValue(ebook.publicationYear);
   await expect(dialog.getByLabel('Publisher or license-holder page')).toHaveValue('');
+  await dialog.getByLabel('Story / arc collection').selectOption('none');
   await draftTitle.fill('An Uncharted Sector, Book One');
   const [submission] = await Promise.all([
     page.waitForResponse(r => r.url().endsWith('/api/proposals') && r.request().method() === 'POST'),

@@ -13,6 +13,10 @@ struct DefinitionDraft {
     let row: JSON?
     var locked: Bool { existing != nil || proposal != nil }
 
+    var selectedStoryArc: String {
+        StoryReference.assignedID(self["storyArcId"]) ?? (locked || self["storyArcId"] == "none" ? "none" : "")
+    }
+
     var coverSearchQuery: [String: String] {
         var query = [String: String]()
         let title = self["title"].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -42,7 +46,7 @@ struct DefinitionDraft {
             for (key, value) in source.fields { values[key] = CurationLabels.value(value) }
         }
         if let related {
-            for key in ["isbn", "publisherIdentifier", "edition", "format", "coverAssetId", "officialSourceUrl", "eligibilityNotes"] {
+            for key in ["isbn", "publisherIdentifier", "edition", "format", "coverAssetId", "officialSourceUrl", "eligibilityNotes", "storyArcId", "storyArcPart"] {
                 values[key] = ""
             }
             workID = related["workId"].text
@@ -62,6 +66,7 @@ struct DefinitionDraft {
     }
     func readOnly(_ key: String) -> Bool {
         if locked && ["format", "isbn"].contains(key) { return true }
+        if key == "storyArcPart" && StoryReference.assignedID(self["storyArcId"]) == nil { return true }
         guard let row else { return false }
         switch key {
         case "format": return !row["format"].isNull
@@ -80,6 +85,7 @@ struct DefinitionDraft {
     mutating func edit(_ key: String, _ value: String) {
         guard !readOnly(key) else { return }
         if key == "isbn" { clearSuggestions() } else { manual.insert(key) }
+        if key == "storyArcId" && value != selectedStoryArc { values["storyArcPart"] = "" }
         values[key] = value
     }
 
@@ -106,6 +112,7 @@ struct DefinitionDraft {
             return (key, message)
         }
         if self["isbn"].isEmpty && self["publisherIdentifier"].isEmpty { return ("isbn", "Enter an ISBN or a publisher / issue identifier.") }
+        if selectedStoryArc.isEmpty { return ("storyArcId", "Choose a story arc or No story arc.") }
         for key in ["pageCount", "storyArcPart"] where !self[key].isEmpty {
             if Int32(self[key]).map({ $0 >= 0 }) != true { return (key, "Enter a nonnegative whole number.") }
         }

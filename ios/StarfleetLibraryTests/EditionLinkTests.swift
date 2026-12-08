@@ -80,7 +80,10 @@ final class EditionLinkTests: XCTestCase {
         XCTAssertEqual(ProposalMetadataReview(proposal: .object(fields)).fields.map(\.id), ["format", "coverAssetId"])
         fields["baseVersion"] = .number(0)
         XCTAssertEqual(ProposalMetadataReview(proposal: .object(fields)).fields.map(\.id), ["title", "format", "coverAssetId"])
-        XCTAssertEqual(ProposalMetadataReview.display("storyArcId", .null), "Infer from references")
+        XCTAssertEqual(ProposalMetadataReview.display("storyArcId", .null), "No story arc")
+        let sameArc = ProposalMetadataReview(metadata: .object(["storyArcId": .string("none")]), baseVersion: 1,
+                                             baseline: .object(["storyArcId": .string("")]))
+        XCTAssertTrue(sameArc.fields.isEmpty)
         XCTAssertEqual(ProposalMetadataReview.display("storyArcId", .string("none")), "No story arc")
         XCTAssertEqual(ProposalMetadataReview.display("storyArcPart", .number(0)), "Omnibus")
         let arc = try XCTUnwrap(ShelfReference.shared.arcs.first)

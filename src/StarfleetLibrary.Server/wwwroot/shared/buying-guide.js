@@ -47,7 +47,7 @@ function shelfIndex(entries, arcs, numbers) {
         numbers.lookup({title:part.title, series:(part.series ?? arc.series)[0]});
       const key = number ? numberKey(number.series, number.number) : `arc:${arc.id}:${part.number}`;
       for (const {book} of [...owned, ...wishlist]) {
-        const omnibus = isArcOmnibus(arc, book, arcs);
+        const omnibus = isArcOmnibus(arc, book);
         if (!omnibus && !membership.has(book)) membership.set(book, {key, number});
         if (book.ownership === 0) recordOwned(key, book.format, omnibus);
       }
@@ -69,6 +69,7 @@ function shelfIndex(entries, arcs, numbers) {
 export function buyingGuide(entries, novels, arcs, series, format, first, last, physicalOnly = false, startedArcsOnly = true, arcId = '') {
   const numbers = numberedIndex(novels);
   const {books, reports, ownership} = shelfIndex(entries, arcs, numbers);
+  const selectedArcKeys = new Set(reports.find(({arc}) => arc.id === arcId)?.slots.map(slot => slot.key));
   const print = {label:'Print', matches:printFormat};
   const any = {label:'Any format', matches:() => true};
   const selected = format != null ? {label:formats[format], matches:value => value === format} : physicalOnly ? print : any;
@@ -82,8 +83,6 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     return items.get(key);
   }
   function addGap(key, title, isbn, reason, context, started, scope, allowedFormats) {
-    const held = ownership.get(key);
-    if (held && [...held.individual, ...held.omnibus].some(scope.matches)) return;
     const item = itemFor(key, title);
     item.isbn ||= isbn;
     // Print and all-format runs can identify the same gap. Prefer the scope where the member owns a book.
@@ -119,7 +118,9 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       for (let number = start; number <= end; number++) {
         const key = numberKey(run, number);
         const novel = numbers.byNumber.get(key);
-        if (arcId && (!novel || !inArc(arcs, novel, arcId))) continue;
+        if (arcId && !selectedArcKeys.has(key)) continue;
+        const held = ownership.get(key);
+        if (held && [...held.individual, ...held.omnibus].some(scope.matches)) continue;
         const label = `${seriesCodes[run]} #${number}`;
         addGap(key, novel?.title ?? label + ' (title unknown)', novel?.isbn ?? '', 'Missing ' + label, context, started, scope);
       }
@@ -131,8 +132,8 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
         unmatched.some(({book}) => scope.matches(book.format));
       if (!arcId && startedArcsOnly && !started) continue;
       const context = started ? 'You started this arc.' : arcId ? 'You selected this arc.' : 'You included unstarted arcs.';
-      for (const {part, key, isbn} of available) {
-        if (!includesSeries(arc, part, series)) continue;
+      for (const {part, key, isbn, owned} of available) {
+        if (!includesSeries(arc, part, series) || owned.some(({book}) => scope.matches(book.format))) continue;
         const detail = part.label ?? `part ${part.number} of ${arc.parts.length}`;
         addGap(key, part.title, isbn, `Missing ${arc.name} · ${detail}`, context, started, scope, part.formats);
       }

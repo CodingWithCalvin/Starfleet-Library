@@ -13,7 +13,11 @@ internal static class CoverGroupingChecks
             ("Voyager: Spirit Walk: Old Wounds", "Star Trek: Voyager: Spirit Walk: Old Wounds") })
             Check.True(CoverGroups.SameGroup(Entry(a), Entry(b)), a);
         Check.True(CoverGroups.SameGroup(Entry("Alternate title", "0306406152"), Entry("Very different title", "9780306406157")));
-        Check.True(CoverGroups.SameGroup(Entry("The Dominion War: Book 1"), Entry("Behind Enemy Lines", "9780671024994")));
+        var firstVolume = Entry("The Dominion War: Book 1");
+        var alternate = Entry("Behind Enemy Lines", "9780671024994");
+        Check.False(CoverGroups.SameGroup(firstVolume, alternate));
+        Check.True(CoverGroups.SameGroup(firstVolume with { StoryArcId = "dominion-war", StoryArcPart = 1 },
+            alternate with { StoryArcId = "dominion-war", StoryArcPart = 1 }));
         Check.True(CoverGroups.SameGroup(Entry("Genesis Wave: Book One"), Entry("The Genesis Wave, Book One", "9780743411820") with { Format = BookFormat.Paperback }));
         Check.False(CoverGroups.SameGroup(Entry("Genesis Wave: Book One"), Entry("The Genesis Wave, Book Two")));
         Check.False(CoverGroups.SameGroup(Entry("Gemworld, Book One"), Entry("Gemworld, Book Two")));

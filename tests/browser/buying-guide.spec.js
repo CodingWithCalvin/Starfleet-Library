@@ -65,7 +65,7 @@ test('the checklist fits wide, tablet, phone and three-column printed pages', as
 test('a Day of Honor paperback starts the crossover when shopping for DS9 books', async ({page}) => {
   const id = randomUUID();
   const edition = {id, workId:randomUUID(), version:1, metadata:{title:'Ancient Blood', authors:'Diane Carey',
-    isbn:'9780671002381', series:1, kind:0, format:0, bookNumber:'', storyArcId:'', storyArcPart:null}};
+    isbn:'9780671002381', series:1, kind:0, format:0, bookNumber:'', storyArcId:'day-of-honor', storyArcPart:1}};
   await page.route('**/api/account', route=>route.fulfill({json:{member:{id:randomUUID(), displayName:'Shelf shopper', hasPassword:true}}}));
   await page.route('**/api/collection', route=>route.fulfill({json:{editions:[edition], copies:[{id:randomUUID(), editionId:id, ownership:0}], withdrawn:[]}}));
   await page.goto('/?view=guide');

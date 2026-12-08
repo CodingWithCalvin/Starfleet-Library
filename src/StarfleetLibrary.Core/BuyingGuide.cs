@@ -95,7 +95,7 @@ public static class BuyingGuide
                 var key = $"number:{(int)selectedSeries}:{number}";
                 if (covered.Contains(key)) continue;
                 var novel = NumberedBooks.Reference.FirstOrDefault(n => n.Series == selectedSeries && n.Number == number);
-                if (!string.IsNullOrEmpty(arcId) && (novel is null || !StoryArcs.InArc(new Book { Title = novel.Title, Isbn = novel.Isbn, Series = selectedSeries }, arcId))) continue;
+                if (!string.IsNullOrEmpty(arcId) && (novel is null || !StoryArcs.IncludesNumberedReference(arcId, novel))) continue;
                 Add(key, novel?.Title ?? $"{selectedSeries.ShortName()} #{number} (title unknown)", novel?.Isbn ?? "", $"{selectedSeries.ShortName()} #{number}", selectedFormat);
             }
         }
@@ -107,9 +107,9 @@ public static class BuyingGuide
             {
                 var isbn = slot.Part.Isbns.Select(IsbnUtility.Canonical).FirstOrDefault(s => s is not null) ?? "";
                 var candidate = new Book { Title = slot.Part.Title, Isbn = isbn, Series = series ?? (slot.Part.Series ?? arc.Series)[0], StoryArcId = arc.Id, StoryArcPart = slot.Part.Number };
-                if (owned.Any(b => InFormat(b) && Key(b) == Identity(candidate))) continue;
-                Add(Identity(candidate), slot.Part.Title, isbn, slot.Part.Label is null ? $"{arc.Name} {slot.Part.Number}/{arc.Parts.Length}" : $"{arc.Name} · {slot.Part.Label}", selectedFormat);
-                if (IdentifyNumber(candidate) is { } numbered) Add(Identity(candidate), slot.Part.Title, isbn, $"{numbered.Series.ShortName()} #{numbered.Number}", selectedFormat);
+                var key = Identity(candidate);
+                Add(key, slot.Part.Title, isbn, slot.Part.Label is null ? $"{arc.Name} {slot.Part.Number}/{arc.Parts.Length}" : $"{arc.Name} · {slot.Part.Label}", selectedFormat);
+                if (IdentifyNumber(candidate) is { } numbered && !covered.Contains(key)) Add(key, slot.Part.Title, isbn, $"{numbered.Series.ShortName()} #{numbered.Number}", selectedFormat);
             }
             var unmatched = report.Unmatched.Count(book => series is null || book.Series == series);
             if (unmatched > 0) warnings.Add($"{arc.Name}: review {unmatched} unmatched owned titles.");

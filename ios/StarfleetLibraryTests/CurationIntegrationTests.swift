@@ -26,6 +26,7 @@ final class CurationIntegrationTests: XCTestCase {
         draft.edit("publisherIdentifier", "QA-" + UUID().uuidString)
         draft.edit("officialSourceUrl", "https://publisher.example.test/star-trek/simulator")
         draft.edit("eligibilityNotes", "Synthetic licensing evidence for the disposable test catalog.")
+        draft.edit("storyArcId", "none")
         XCTAssertNil(draft.issue)
 
         let created = try await session.post("/api/proposals", draft.submission)
@@ -106,6 +107,7 @@ final class CurationIntegrationTests: XCTestCase {
         draft.edit("publisher", "Fixture Publisher")
         draft.edit("publisherIdentifier", "QA-" + UUID().uuidString)
         draft.edit("format", "1")
+        draft.edit("storyArcId", "none")
         XCTAssertNil(draft.issue)
         let created = try await session.post("/api/proposals", draft.submission)
         let proposalID = created["id"].text

@@ -70,7 +70,7 @@ public static class NumberedBooks
         bool InFormat(Book book) => (format is null || book.Format == format) && (!physicalOnly || book.Format is BookFormat.Paperback or BookFormat.Hardcover);
         var owned = selected.Where(book => book.Ownership == OwnershipStatus.Owned && InFormat(book)).ToArray();
         var slots = Enumerable.Range(first, last - first + 1).Where(number => string.IsNullOrEmpty(arcId) ||
-            selected.Any(b => ParseNumber(b.BookNumber) == number) || Reference.Any(n => n.Series == series && n.Number == number && StoryArcs.InArc(new Book { Title = n.Title, Isbn = n.Isbn, Series = series }, arcId))).Select(number =>
+            selected.Any(b => ParseNumber(b.BookNumber) == number) || Reference.Any(n => n.Series == series && n.Number == number && StoryArcs.IncludesNumberedReference(arcId, n))).Select(number =>
         {
             var matches = selected.Where(book => ParseNumber(book.BookNumber) == number).ToArray();
             return new NumberedSlot(number, matches.Where(book => book.Ownership == OwnershipStatus.Owned && InFormat(book)).ToArray(),

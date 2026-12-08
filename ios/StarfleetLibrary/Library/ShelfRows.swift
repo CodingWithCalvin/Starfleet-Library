@@ -87,16 +87,22 @@ struct ShelfRow: Identifiable {
         let m = edition["metadata"]
         let mainSeries = m["series"].isNull ? -1 : ShelfText.series(m)
         series = mainSeries
-        let membership = reference.memberships(m, series: mainSeries)
+        let membership = reference.memberships(m)
         self.membership = membership
         count = max(1, edition["count"].int)
-        arcLabel = reference.arcs.compactMap { arc -> String? in
-            guard membership.arcs.contains(arc.id) else { return nil }
-            if membership.omnibus.contains(arc.id) { return arc.name + " · Omnibus" }
-            let parts = arc.parts.filter { membership.parts.contains(PartID(arc: arc.id, number: $0.number)) }
-            guard parts.count == 1, let p = parts.first else { return arc.name }
-            return arc.name + " · " + (p.label ?? "Part \(p.number)")
-        }.joined(separator: " · ")
+        if let id = membership.arcs.first {
+            let arc = reference.arcs.first { $0.id == id }
+            let name = arc?.name ?? "Unlisted story arc"
+            if case let .number(value) = m["storyArcPart"], let number = Int(exactly: value) {
+                let part = arc?.parts.first { $0.number == number }
+                let label = number == 0 ? "Omnibus" : (part?.label ?? "Part \(number)")
+                arcLabel = name + " · " + label
+            } else {
+                arcLabel = name
+            }
+        } else {
+            arcLabel = ""
+        }
         let fields = ["title","authors","isbn","publisherIdentifier","bookNumber"].map { m[$0].text }
         let labels = [ShelfText.label(CurationLabels.series, mainSeries), ShelfText.label(ShelfText.seriesCodes, mainSeries), m["kind"].int == 1 ? "COMIC" : "", arcLabel]
         searchTerms = (fields + labels).map(ShelfText.searchable)
