@@ -559,8 +559,9 @@ function reviewListItem(p) {
   const kind = proposalType(p);
   const status = p.state===1 ? approvalLabel(p.approvalSource) : p.approvals+' / '+p.requiredApprovals+' community approvals';
   const details = `<button class="review-item" data-proposal="${p.id}"><span><strong>${escape(p.metadata.title)}</strong><small>${kind ? kind+' · ' : ''}${formats[p.metadata.format]} · ${escape(p.metadata.isbn||p.metadata.publisherIdentifier)} · ${states[p.state]}</small></span><span class="review-votes">${status}</span></button>`;
-  if (!state.account.member?.isAdmin || p.state!==0) return details;
-  return `<div class="admin-review-row" role="group" aria-label="${escape(p.metadata.title)}">${details}${adminApproveButton(p.id,groupAction(p.targetEditionId,p.coverEditionId))}</div>`;
+  if (!state.account.member?.isAdmin) return details;
+  const action = p.state===0 ? `<div class="review-card-action">${adminApproveButton(p.id,groupAction(p.targetEditionId,p.coverEditionId))}</div>` : '';
+  return `<div class="admin-review-row" role="group" aria-label="${escape(p.metadata.title)}">${details}${action}</div>`;
 }
 function renderReviews() {
   const reviewing=state.view==='reviews';
@@ -1196,7 +1197,13 @@ async function approveAsAdministrator(id, button) {
     const result = document.createElement('span');
     result.setAttribute('role','status');
     result.textContent = notice;
-    button.replaceWith(result);
+    if (button.parentElement?.classList.contains('review-card-action')) {
+      // Keep the original button's footprint while its confirmation is visible.
+      button.inert = true;
+      button.after(result);
+    } else {
+      button.replaceWith(result);
+    }
     message(notice);
     try {
       if (dialog?.open && result.isConnected) {

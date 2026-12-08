@@ -123,13 +123,21 @@ body[data-view=members] .result-bar,body[data-view=reports] .result-bar{display:
 .member-pages{align-items:center}
 .member-delete{padding-top:18px;margin-top:24px;border-top:1px solid var(--line)}
 #member-access .check input{width:auto}
-.admin-review-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
-.admin-review-row>.review-item{min-width:0;height:100%}
-.admin-review-row>.form-error{grid-column:1/-1}
-@media(max-width:600px){
-  .admin-review-row{grid-template-columns:minmax(0,1fr)}
-  .admin-review-row>[data-admin-approval]{justify-self:start}
+.admin-review-row{
+  --review-padding:20px;
+  display:grid; grid-template-columns:minmax(0,1fr);
+  border:1px solid var(--line); border-radius:9px; background:var(--surface);
 }
+.admin-review-row>.review-item{min-width:0;padding:var(--review-padding);border:0;border-radius:8px}
+.admin-review-row>.review-item:focus-visible{outline-offset:-3px}
+.review-card-action{
+  display:grid; grid-template-columns:minmax(0,1fr); justify-items:start; align-items:center;
+  padding:0 var(--review-padding) var(--review-padding);
+}
+.review-card-action>button,.review-card-action>[role=status]{grid-area:1/1;max-width:100%}
+.review-card-action>button[inert]{visibility:hidden}
+.review-card-action>[role=status]{font-weight:600;overflow-wrap:anywhere}
+@media(max-width:500px){.admin-review-row{--review-padding:15px}}
 #member-delete strong{overflow-wrap:anywhere}
 @media(max-width:600px){#member-results th,#member-results td{padding:8px}#member-results .manage-member{padding:6px 8px}}
 
