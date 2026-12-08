@@ -10,8 +10,8 @@ internal static class SeriesArcChecks
         Check.Equal(TrekSeries.Titan, BookKinds.MainSeries(titan));
         Check.Equal(TrekSeries.NextGeneration, BookKinds.MainSeries(titan with { Series = TrekSeries.NextGeneration }));
         Check.Equal(TrekSeries.NewFrontier, BookKinds.MainSeries(new Book { Title = "Star Trek: New Frontier", Kind = BookKind.Comic }));
-        Check.True(StoryArcs.InArc(new Book { Title = "Rogue: Section 31", Series = TrekSeries.NextGeneration }, "section-31"));
-        Check.True(StoryArcs.InArc(new Book { Title = "Star Trek: The Fall: Peaceable Kingdoms" }, "the-fall"));
+        Check.False(StoryArcs.InArc(new Book { Title = "Rogue: Section 31", Series = TrekSeries.NextGeneration }, "section-31"));
+        Check.False(StoryArcs.InArc(new Book { Title = "Star Trek: The Fall: Peaceable Kingdoms" }, "the-fall"));
         Check.False(StoryArcs.InArc(new Book { Title = "The Fall of Terok Nor", Series = TrekSeries.DeepSpaceNine }, "the-fall"));
         Check.False(StoryArcs.InArc(new Book { Title = "Star Trek: Manifest Destiny", Kind = BookKind.Comic }, "destiny"));
         Check.False(StoryArcs.InArc(new Book { Title = "Rogue: Section 31", StoryArcId = "none" }, "section-31"));
@@ -33,7 +33,7 @@ internal static class SeriesArcChecks
             => BuyingGuide.Build(books, series, format, 1, 63, print, true, arc);
         Check.Equal(6, Guide([], arc: "section-31").Items.Length);
         Check.Equal(new[] { "Control", "Rogue" }, Guide([], TrekSeries.NextGeneration, "section-31").Items.Select(i => i.Title).ToArray(), true);
-        var rogue = new Book { Title = "Rogue: Section 31", Series = TrekSeries.NextGeneration };
+        var rogue = new Book { Title = "Rogue: Section 31", StoryArcId = "section-31", StoryArcPart = 2, Series = TrekSeries.NextGeneration };
         Check.Equal(5, Guide([rogue], arc: "section-31").Items.Length);
         Check.Equal(6, Guide([rogue with { Format = BookFormat.Ebook }], arc: "section-31").Items.Length);
         Check.True(Guide([], arc: "section-31").Items.All(i => i.Reasons.Contains("Section 31 · Novel")));
@@ -54,7 +54,7 @@ internal static class SeriesArcChecks
     public static void ValidateParts()
     {
         var book = new Book { Title = "Custom title", Series = TrekSeries.Titan, StoryArcId = "destiny", StoryArcPart = 3 };
-        foreach (var invalid in new[] { book with { StoryArcId = "", StoryArcPart = 1 }, book with { StoryArcId = "none", StoryArcPart = 0 }, book with { StoryArcPart = -1 }, book with { StoryArcPart = 99 }, book with { StoryArcId = "invalid id" } })
+        foreach (var invalid in new[] { book with { StoryArcId = "", StoryArcPart = 1 }, book with { StoryArcId = "none", StoryArcPart = 0 }, book with { StoryArcId = "auto", StoryArcPart = 1 }, book with { StoryArcPart = -1 }, book with { StoryArcPart = 99 }, book with { StoryArcId = "invalid id" } })
             Check.True(invalid.ValidationError is not null);
     }
 }

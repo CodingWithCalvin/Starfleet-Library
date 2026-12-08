@@ -86,6 +86,7 @@ struct GuideProjection {
     }
 
     private var owned = [String: Owned]()
+    private var ownedParts = [PartID: Owned]()
     private var entries = [Entry]()
     private var slots = [PartID: Slot]()
     private let reference: ShelfReference
@@ -113,8 +114,15 @@ struct GuideProjection {
                     let pid = PartID(arc: arc.id, number: part.number)
                     guard row.membership.parts.contains(pid), let slot = slots[pid] else { continue }
                     if !omnibus && firstSlot == nil { firstSlot = slot }
-                    if ownedCopy && omnibus { owned[slot.id, default: Owned()].omnibus.insert(row.format) }
-                    if ownedCopy && !omnibus { owned[slot.id, default: Owned()].individual.insert(row.format) }
+                    if ownedCopy {
+                        if omnibus {
+                            ownedParts[pid, default: Owned()].omnibus.insert(row.format)
+                            owned[slot.id, default: Owned()].omnibus.insert(row.format)
+                        } else {
+                            ownedParts[pid, default: Owned()].individual.insert(row.format)
+                            owned[slot.id, default: Owned()].individual.insert(row.format)
+                        }
+                    }
                 }
             }
             let number = reference.runBook(row.metadata, series: row.series) ?? firstSlot?.number
@@ -138,10 +146,17 @@ struct GuideProjection {
         let scopes = selected.format == -1 ? [GuideScope(format: -2), selected] : [selected]
         var results = [String: GuideItem]()
         var warnings = Set<String>()
+        var arcGapOwnership = [String: Owned]()
+        let selectedRunSlots = Set(slots.compactMap { $0.key.arc == arcFilter ? $0.value.number?.id : nil })
 
         func addGap(_ key: String, title: String, isbn: String, reason: String, context: String, started: Bool,
-                    scope: GuideScope, formats: [Int]? = nil) {
-            if let present = owned[key], present.individual.union(present.omnibus).contains(where: scope.contains) { return }
+                    scope: GuideScope, formats: [Int]? = nil, part: PartID? = nil) {
+            let present = part.map { ownedParts[$0] ?? Owned() } ?? owned[key] ?? Owned()
+            if present.individual.union(present.omnibus).contains(where: scope.contains) { return }
+            if part != nil {
+                arcGapOwnership[key, default: Owned()].individual.formUnion(present.individual)
+                arcGapOwnership[key, default: Owned()].omnibus.formUnion(present.omnibus)
+            }
             var item = results[key] ?? GuideItem(id: key, title: title)
             if scope.format == -2 { item.hasPrintGap = true }
             if item.isbn.isEmpty { item.isbn = isbn }
@@ -179,11 +194,7 @@ struct GuideProjection {
                 for n in from...to {
                     let key = "number:\(run):\(n)"
                     let novel = reference.numbers[key]
-                    if !arcFilter.isEmpty {
-                        guard let novel else { continue }
-                        let m: JSON = .object(["title": .string(novel.title), "isbn": .string(novel.isbn), "series": .number(Double(run))])
-                        guard reference.memberships(m, series: run).arcs.contains(arcFilter) else { continue }
-                    }
+                    if !arcFilter.isEmpty && !selectedRunSlots.contains(key) { continue }
                     let label = "\(code) #\(n)"
                     addGap(key, title: novel?.title ?? "\(label) (title unknown)", isbn: novel?.isbn ?? "",
                            reason: "Missing \(label)", context: context, started: started, scope: scope)
@@ -199,11 +210,12 @@ struct GuideProjection {
                 }
                 if arcFilter.isEmpty && !started { continue }
                 for p in inFormat where series < 0 || (p.series ?? arc.series).contains(series) {
-                    guard let slot = slots[PartID(arc: arc.id, number: p.number)] else { continue }
+                    let part = PartID(arc: arc.id, number: p.number)
+                    guard let slot = slots[part] else { continue }
                     let detail = p.label ?? "part \(p.number) of \(arc.parts.count)"
                     addGap(slot.id, title: p.title, isbn: slot.isbn, reason: "Missing \(arc.name) · \(detail)",
                            context: started ? "You started this arc." : "You selected this arc.",
-                           started: started, scope: scope, formats: p.formats)
+                           started: started, scope: scope, formats: p.formats, part: part)
                 }
             }
         }
@@ -218,7 +230,7 @@ struct GuideProjection {
         if uncertain > 0 && arcFilter.isEmpty { warnings.insert("\(uncertain) owned editions have no recognized series number. Some may be unnumbered releases.") }
         let items = results.values.map { value -> GuideItem in
             var item = value
-            if let have = owned[item.id] {
+            if let have = arcGapOwnership[item.id] ?? owned[item.id] {
                 item.held = CurationLabels.formats.indices.compactMap { n in
                     have.individual.contains(n) ? CurationLabels.formats[n] : have.omnibus.contains(n) ? CurationLabels.formats[n] + " (omnibus)" : nil
                 }

@@ -300,25 +300,25 @@ try
         Pass("reviewed edition links preserve exact ISBNs and copies, and surface other owned formats after approval");
         await FeaturedCoverChecks.Run(linkScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients);
         Pass("reviewed cover choices preserve edition artwork, handle unowned formats and reject stale proposals");
+        await TitleLookupChecks.Run(anonymous, clients[7]);
+        Pass("title lookup finds and ranks external editions, handles missing sources, and requires a signed-in member");
+        await IsbnCoverChecks.Run(anonymous, clients[7], coverLookup);
+        Pass("ISBN cover lookup follows artwork redirects, falls back by edition and distinguishes outages from missing covers");
+        await IsbnCoverChecks.Publisher(clients[7], coverLookup);
+        Pass("publisher cover search returns high-resolution artwork and source for the exact edition");
+        var coverMember = new Member { DisplayName = "ISBN cover selector" };
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
+            db.Members.Add(coverMember);
+            await db.SaveChangesAsync();
+        }
+        using var coverClient = await SignIn(coverMember);
+        await IsbnCoverChecks.Choices(anonymous, coverClient, clients[7], coverLookup);
+        Pass("exact ISBN cover choices protect private previews, deduplicate artwork, bound results and distinguish partial outages");
+        await IsbnCoverChecks.Combined(anonymous, coverClient, coverLookup);
+        Pass("combined cover search ranks ISBN and title matches, preserves work context and deduplicates concurrent searches");
     }
-    await TitleLookupChecks.Run(anonymous, clients[7]);
-    Pass("title lookup finds and ranks external editions, handles missing sources, and requires a signed-in member");
-    await IsbnCoverChecks.Run(anonymous, clients[7], coverLookup);
-    Pass("ISBN cover lookup follows artwork redirects, falls back by edition and distinguishes outages from missing covers");
-    await IsbnCoverChecks.Publisher(clients[7], coverLookup);
-    Pass("publisher cover search returns high-resolution artwork and source for the exact edition");
-    var coverMember = new Member { DisplayName = "ISBN cover selector" };
-    await using (var scope = factory.Services.CreateAsyncScope())
-    {
-        var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
-        db.Members.Add(coverMember);
-        await db.SaveChangesAsync();
-    }
-    using var coverClient = await SignIn(coverMember);
-    await IsbnCoverChecks.Choices(anonymous, coverClient, clients[7], coverLookup);
-    Pass("exact ISBN cover choices protect private previews, deduplicate artwork, bound results and distinguish partial outages");
-    await IsbnCoverChecks.Combined(anonymous, coverClient, coverLookup);
-    Pass("combined cover search ranks ISBN and title matches, preserves work context and deduplicates concurrent searches");
     using var secondSession = await SignIn(members[0]);
     await Status(await clients[0].PostAsync("/api/account/revoke-all", null), HttpStatusCode.NoContent);
     await Status(await clients[0].GetAsync("/api/collection"), HttpStatusCode.Unauthorized);

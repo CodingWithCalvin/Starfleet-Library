@@ -207,5 +207,14 @@ final class LibraryJourneyTests: XCTestCase {
         let remove = app.buttons["definition-remove-cover"].firstMatch
         for _ in 0..<5 where !remove.isHittable { app.swipeUp() }
         XCTAssertTrue(remove.isHittable, "The selected cover should be removable from this draft.")
+        let arcPicker = app.buttons["definition-story-arc"]
+        for _ in 0..<10 where !arcPicker.isHittable { app.swipeDown() }
+        XCTAssertTrue(arcPicker.isHittable)
+        XCTAssertTrue([arcPicker.label, arcPicker.value as? String ?? ""].joined(separator: " ").contains("Choose a story arc"))
+        arcPicker.tap()
+        let standalone = app.buttons["No story arc"]
+        XCTAssertTrue(standalone.waitForExistence(timeout: 5))
+        standalone.tap()
+        XCTAssertTrue([arcPicker.label, arcPicker.value as? String ?? ""].joined(separator: " ").contains("No story arc"))
     }
 }

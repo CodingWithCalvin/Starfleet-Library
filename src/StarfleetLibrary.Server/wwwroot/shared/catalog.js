@@ -17,6 +17,9 @@ export function numberedReport(entries, series, format, first, last, physicalOnl
   const selected = entries.filter(({book}) => mainSeries(book) === series && (book.kind ?? 0) === 0 && (!arcId || inArc(arcs, book, arcId)));
   const inFormat = ({book}) => (format == null || book.format === format) && (!physicalOnly || book.format === 0 || book.format === 1);
   const owned = selected.filter(entry => entry.book.ownership === 0 && inFormat(entry));
+  const referenceParts = arcs.find(arc => arc.id === arcId)?.parts ?? [];
+  const referenceIsbns = new Set(referenceParts.flatMap(part => part.isbns.map(arcIsbnKey)));
+  const arcNumbers = new Set(novels.filter(n => n.series === series && referenceIsbns.has(arcIsbnKey(n.isbn))).map(n => n.number));
   const slots = Array.from({length: last - first + 1}, (_, index) => {
     const number = first + index;
     const matches = selected.filter(({book}) => parseBookNumber(book.bookNumber) === number);
@@ -25,7 +28,7 @@ export function numberedReport(entries, series, format, first, last, physicalOnl
     const otherFormats = matches.filter(entry => entry.book.ownership === 0 && !inFormat(entry));
     return {number, owned: copies, wishlist, otherFormats, missing: copies.length === 0, status: copies.length ? 'Owned' : wishlist.length ? 'On wishlist' : 'Missing'};
   });
-  return {slots: slots.filter(slot => !arcId || selected.some(({book}) => parseBookNumber(book.bookNumber) === slot.number) || novels.some(n => n.series === series && n.number === slot.number && inArc(arcs, {...n, kind:0}, arcId))), needsNumber: owned.filter(({book}) => parseBookNumber(book.bookNumber) == null), outsideRange: owned.filter(({book}) => {const number = parseBookNumber(book.bookNumber); return number != null && (number < first || number > last);})};
+  return {slots: slots.filter(slot => !arcId || selected.some(({book}) => parseBookNumber(book.bookNumber) === slot.number) || arcNumbers.has(slot.number)), needsNumber: owned.filter(({book}) => parseBookNumber(book.bookNumber) == null), outsideRange: owned.filter(({book}) => {const number = parseBookNumber(book.bookNumber); return number != null && (number < first || number > last);})};
 }
 export const catalogLabel = book => [book.kind === 1 ? 'COMIC' : '', seriesCodes[mainSeries(book)] ?? 'OTHER'].filter(Boolean).join(' · ');
 const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});

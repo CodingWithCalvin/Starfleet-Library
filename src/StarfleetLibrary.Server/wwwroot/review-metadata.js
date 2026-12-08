@@ -1,5 +1,6 @@
 import {formats, seriesNames} from './shared/catalog.js';
 import {escape} from './shared/html.js';
+import {hasStoryArc} from './shared/story-arcs.js';
 
 export const publicationTypes = ['Novel','Comic','Reference book','Technical manual','Guide','Other licensed publication'];
 const labels = {
@@ -11,14 +12,14 @@ const labels = {
 };
 
 function valueFor(key, value, arcs, side) {
-  if (key === 'storyArcId' && !value) return 'Infer from references';
+  if (key === 'storyArcId' && !hasStoryArc(value)) return 'No story arc';
   if (value == null || value === '' || (key === 'pageCount' && value <= 0)) return 'Not set';
   switch (key) {
     case 'format': return escape(formats[value] || 'Unknown format');
     case 'series': return escape(seriesNames[value] || 'Unknown series');
     case 'publicationType': return escape(publicationTypes[value] || 'Unknown publication type');
     case 'publisher': return escape(value === 'DK' ? 'DK (Dorling Kindersley)' : value);
-    case 'storyArcId': return escape(value === 'none' ? 'No story arc' : arcs.find(a => a.id === value)?.name || 'Unrecognized story arc');
+    case 'storyArcId': return escape(arcs.find(a => a.id === value)?.name || 'Unlisted story arc (' + value + ')');
     case 'storyArcPart': return value === 0 ? 'Omnibus' : 'Part ' + escape(value);
     case 'bookNumber': return '#' + escape(String(value).replace(/^#\s*/, ''));
     case 'pageCount': return escape(value) + (value === 1 ? ' page' : ' pages');

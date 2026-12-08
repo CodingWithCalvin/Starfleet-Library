@@ -35,9 +35,9 @@ public sealed record Book
     [JsonRequired] public DateTimeOffset AddedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? FinishedAt { get; set; }
     public string? CoverUrl { get; set; }
-    // Empty uses reference matching; "none" explicitly excludes inferred arc membership.
+    // Legacy empty and "auto" values also mean no story arc.
     public string StoryArcId { get; set; } = string.Empty;
-    // Null means unknown/inferred; zero is a complete-arc omnibus. This is not BookNumber.
+    // Null means the part is unspecified; zero is a complete-arc omnibus. This is not BookNumber.
     public int? StoryArcPart { get; set; }
     // Set only for copies linked to the approved community catalog.
     public Guid? DefinitionId { get; set; }
@@ -61,7 +61,7 @@ public sealed record Book
         if (string.IsNullOrWhiteSpace(Title)) return new("Enter a book title.", "title");
         if (StoryArcId is null || StoryArcId.Length > 100 || StoryArcId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')) return new("Choose a valid story arc.", "storyArcId");
         if (StoryArcPart is < 0 or > 1000) return new("Choose a story arc before setting its part.", "storyArcPart");
-        if (StoryArcPart is not null && (StoryArcId.Length == 0 || StoryArcId == "none")) return new("Choose a story arc before setting its part.", "storyArcId");
+        if (StoryArcPart is not null && StoryArcs.CanonicalId(StoryArcId) == "none") return new("Choose a story arc before setting its part.", "storyArcId");
         if (StoryArcPart is > 0 && StoryArcs.Reference.FirstOrDefault(a => a.Id == StoryArcId) is { } arc && !arc.Parts.Any(p => p.Number == StoryArcPart)) return new("Choose a part from this story arc.", "storyArcPart");
         const string invalidSelection = "Choose a recognized series, format, ownership, and reading status.";
         if (!Enum.IsDefined(Series)) return new(invalidSelection, "series");

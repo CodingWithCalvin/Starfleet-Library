@@ -3,11 +3,13 @@ import XCTest
 
 final class LibraryProjectionTests: XCTestCase {
     private func row(_ title: String, series: Int = 1, format: Int = 0, wish: Bool = false,
-                     isbn: String = "", work: String = "work", count: Int = 1) -> ShelfRow {
-        let m: JSON = .object(["title": .string(title), "series": .number(Double(series)),
-                               "format": .number(Double(format)), "isbn": .string(isbn)])
+                     isbn: String = "", work: String = "work", count: Int = 1, arc: String? = nil, part: Int? = nil) -> ShelfRow {
+        var m: [String: JSON] = ["title": .string(title), "series": .number(Double(series)),
+                                 "format": .number(Double(format)), "isbn": .string(isbn)]
+        m["storyArcId"] = arc.map(JSON.string)
+        m["storyArcPart"] = part.map { .number(Double($0)) }
         let edition: JSON = .object(["id": .string(UUID().uuidString), "workId": .string(work),
-                                     "count": .number(Double(count)), "metadata": m])
+                                     "count": .number(Double(count)), "metadata": .object(m)])
         return ShelfRow(edition: edition, copy: .object(["id": .string(UUID().uuidString), "ownership": .number(wish ? 1 : 0)]))
     }
 
@@ -114,7 +116,7 @@ final class LibraryProjectionTests: XCTestCase {
 
     func testDoubleHelixCombinesMissingPartNumberAndWishlist() throws {
         let arc = try XCTUnwrap(ShelfReference.shared.arcs.first { $0.id == "double-helix" })
-        let shelf = arc.parts.map { p in row(p.title, wish: p.number == 6, isbn: p.isbns[0]) }
+        let shelf = arc.parts.map { p in row(p.title, wish: p.number == 6, isbn: p.isbns[0], arc: arc.id, part: p.number) }
         var filter = GuideFilter()
         filter.shelf.series = 1; filter.first = 51; filter.last = 56
         let report = GuideProjection(rows: shelf).report(filter)
@@ -127,8 +129,76 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertFalse(item.referenceISBN)
     }
 
+    func testAvatarGuideUsesAssignedParts() {
+        let first = row("Avatar, Book One", series: 2, arc: "avatar", part: 1)
+        let second = row("Avatar", series: 2, isbn: "0743400518", arc: "avatar", part: 2)
+        XCTAssertEqual(first.membership.parts, [PartID(arc: "avatar", number: 1)])
+        XCTAssertEqual(second.membership.parts, [PartID(arc: "avatar", number: 2)])
+
+        var filter = GuideFilter()
+        filter.shelf.series = 2
+        filter.shelf.arc = "avatar"
+        let missing = GuideProjection(rows: [first]).report(filter).items
+        XCTAssertEqual(missing.map(\.title), ["Avatar, Book Two"])
+        XCTAssertTrue(GuideProjection(rows: [first, second]).report(filter).items.isEmpty)
+    }
+
+    func testStandaloneLeftHandOfDestinyDoesNotStartEitherArc() {
+        let standalone = row("The Left Hand of Destiny, Book One", series: 2, arc: "none")
+        let inferredPreviously = row("Gods of Night", series: 1, isbn: "9781416551713")
+        for book in [standalone, inferredPreviously] {
+            XCTAssertTrue(book.membership.arcs.isEmpty)
+            XCTAssertTrue(book.arcLabel.isEmpty)
+            XCTAssertTrue(GuideProjection(rows: [book]).report(GuideFilter()).items.isEmpty)
+        }
+        let trilogy = row("Gods of Night", series: 1, arc: "destiny", part: 1)
+        XCTAssertEqual(trilogy.membership.parts, [PartID(arc: "destiny", number: 1)])
+        var filter = ShelfFilter()
+        filter.arc = "destiny"
+        XCTAssertEqual(filter.apply([standalone, inferredPreviously, trilogy], query: "").map(\.id), [trilogy.id])
+        XCTAssertEqual(Set(GuideProjection(rows: [standalone, trilogy]).report(GuideFilter()).items.map(\.title)),
+                       ["Mere Mortals", "Lost Souls"])
+    }
+
+    func testReadingOrderRequiresAnExplicitPartEvenWhenISBNOrTitleMatches() {
+        let unnumbered = row("Avatar, Book Two", series: 2, isbn: "0743400518", arc: "avatar")
+        XCTAssertEqual(unnumbered.membership.arcs, ["avatar"])
+        XCTAssertEqual(unnumbered.arcLabel, "Avatar")
+        XCTAssertTrue(unnumbered.membership.parts.isEmpty)
+        let report = GuideProjection(rows: [unnumbered]).report(GuideFilter())
+        XCTAssertEqual(Set(report.items.map(\.title)), ["Avatar, Book One", "Avatar, Book Two"])
+
+        let assigned = row("Avatar, Book Two", series: 2, isbn: "0743400518", arc: "avatar", part: 1)
+        XCTAssertEqual(assigned.membership.parts, [PartID(arc: "avatar", number: 1)])
+    }
+
+    func testUnlistedArcKeepsItsRecordedPart() {
+        let book = row("Legacy title", arc: "historical-arc", part: 4)
+        XCTAssertEqual(book.arcLabel, "Unlisted story arc · Part 4")
+        let saved: JSON = .object(["metadata": book.metadata])
+        var draft = DefinitionDraft(edition: saved, proposal: nil, related: nil, row: nil)
+        draft.edit("authors", "Updated author")
+        XCTAssertEqual(draft.selectedStoryArc, "historical-arc")
+        XCTAssertEqual(draft.submission["metadata"]["storyArcId"], .string("historical-arc"))
+        XCTAssertEqual(draft.submission["metadata"]["storyArcPart"], .number(4))
+    }
+
+    func testOwnedNumberedBookDoesNotFillAnUnassignedArcSlot() throws {
+        let arc = try XCTUnwrap(ShelfReference.shared.arcs.first { $0.id == "double-helix" })
+        let book = try XCTUnwrap(arc.parts.first)
+        var filter = GuideFilter()
+        filter.shelf.series = 1; filter.shelf.arc = arc.id; filter.first = 51; filter.last = 56
+        let unassigned = row(book.title, isbn: try XCTUnwrap(book.isbns.first))
+        let report = GuideProjection(rows: [unassigned]).report(filter)
+        let gap = try XCTUnwrap(report.items.first { $0.title == book.title })
+        XCTAssertEqual(gap.reasons.count, 1)
+        XCTAssertTrue(gap.reasons[0].hasPrefix("Missing Double Helix"))
+        XCTAssertTrue(gap.held.isEmpty)
+        XCTAssertTrue(report.items.contains { $0.reasons.contains("Missing TNG #52") })
+    }
+
     func testOwningACrossoverPartStartsTheArcForOtherSeriesInTheSameFormat() {
-        let projection = GuideProjection(rows: [row("Behind Enemy Lines", isbn: "067102499X")])
+        let projection = GuideProjection(rows: [row("Behind Enemy Lines", isbn: "067102499X", arc: "dominion-war", part: 1)])
         var filter = GuideFilter()
         filter.shelf.series = 2
         filter.shelf.format = 0
@@ -145,32 +215,21 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertEqual(dominionGaps(), ["Tunnel Through the Stars"])
     }
 
-    func testNamedCrossoverOmnibusCoversEveryFranchiseAndHonorsStrongerIdentifiers() throws {
-        let reference = ShelfReference.shared
-        let arc = try XCTUnwrap(reference.arcs.first { $0.id == "day-of-honor" })
-        let omnibus = "Day of Honor Omnibus"
-        func membership(series: Int, isbn: String = "", explicitPart: Int? = nil) -> ArcMembership {
-            var m: [String: JSON] = ["title": .string(omnibus), "isbn": .string(isbn)]
-            if let explicitPart {
-                m["storyArcId"] = .string(arc.id)
-                m["storyArcPart"] = .number(Double(explicitPart))
-            }
-            return reference.memberships(.object(m), series: series)
-        }
-        let allParts = Set(arc.parts.map { PartID(arc: arc.id, number: $0.number) })
-        for franchise in [1, 2, 7] {
-            let match = membership(series: franchise)
-            XCTAssertTrue(match.omnibus.contains(arc.id))
-            XCTAssertEqual(match.parts, allParts)
-        }
-        XCTAssertEqual(allParts.count, 6)
-        XCTAssertTrue(membership(series: 5).parts.isEmpty)
-        let matchingISBN = membership(series: 2, isbn: "9780671002381")
-        XCTAssertTrue(matchingISBN.omnibus.isEmpty)
-        XCTAssertEqual(matchingISBN.parts, [PartID(arc: arc.id, number: 1)])
-        let explicit = membership(series: 2, isbn: "9780671002381", explicitPart: 4)
-        XCTAssertTrue(explicit.omnibus.isEmpty)
-        XCTAssertEqual(explicit.parts, [PartID(arc: arc.id, number: 4)])
+    func testOnlyAnExplicitZeroMarksAnArcOmnibus() throws {
+        let arc = try XCTUnwrap(ShelfReference.shared.arcs.first { $0.id == "day-of-honor" })
+        let title = "Day of Honor Omnibus"
+        let isbn = try XCTUnwrap(arc.omnibusIsbns.first)
+        let unassigned = row(title, isbn: isbn)
+        XCTAssertTrue(unassigned.membership.arcs.isEmpty)
+        let unknownPart = row(title, isbn: isbn, arc: arc.id)
+        XCTAssertTrue(unknownPart.membership.omnibus.isEmpty)
+        XCTAssertTrue(unknownPart.membership.parts.isEmpty)
+        let omnibus = row(title, isbn: isbn, arc: arc.id, part: 0)
+        XCTAssertEqual(omnibus.membership.omnibus, [arc.id])
+        XCTAssertEqual(omnibus.membership.parts, Set(arc.parts.map { PartID(arc: arc.id, number: $0.number) }))
+        let individual = row(title, isbn: isbn, arc: arc.id, part: 4)
+        XCTAssertTrue(individual.membership.omnibus.isEmpty)
+        XCTAssertEqual(individual.membership.parts, [PartID(arc: arc.id, number: 4)])
     }
 
     func testBroadGuideKeepsUnfilledPrintRunEvenWhenAnEbookIsOwned() throws {
@@ -227,8 +286,8 @@ final class LibraryProjectionTests: XCTestCase {
         let part = try XCTUnwrap(arc.parts.first)
         let referenceISBN = try XCTUnwrap(part.isbns.first)
         let series = try XCTUnwrap((part.series ?? arc.series).first)
-        let omnibus = row("Day of Honor Omnibus", series: 1)
-        let wish = row(part.title, series: series, wish: true, isbn: referenceISBN)
+        let omnibus = row("Day of Honor Omnibus", series: 1, arc: arc.id, part: 0)
+        let wish = row(part.title, series: series, wish: true, isbn: referenceISBN, arc: arc.id, part: part.number)
         var filter = GuideFilter()
         filter.shelf.arc = arc.id
         filter.shelf.format = 0

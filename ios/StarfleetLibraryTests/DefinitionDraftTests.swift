@@ -250,7 +250,27 @@ final class DefinitionDraftTests: XCTestCase {
         XCTAssertEqual(draft.submission["workId"], .string("work"))
         draft.edit("format", "2")
         draft.edit("publisherIdentifier", "digital-edition")
+        XCTAssertEqual(draft.issue?.0, "storyArcId")
+        XCTAssertTrue(draft.readOnly("storyArcPart"))
+        draft.edit("storyArcId", "none")
         XCTAssertNil(draft.issue)
+    }
+
+    func testEditingLegacyStandaloneKeepsTheSavedArcUntilAnExplicitChoice() {
+        for saved in ["", "none"] {
+            let edition: JSON = .object(["metadata": .object(["storyArcId": .string(saved)])])
+            var draft = DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil)
+            XCTAssertEqual(draft.selectedStoryArc, "none")
+            draft.edit("authors", "Verified author")
+            XCTAssertEqual(draft.submission["metadata"]["storyArcId"], .string(saved))
+            draft.edit("storyArcId", "avatar")
+            XCTAssertFalse(draft.readOnly("storyArcPart"))
+            draft.edit("storyArcPart", "0")
+            XCTAssertEqual(draft.submission["metadata"]["storyArcPart"], .number(0))
+            draft.edit("storyArcId", "none")
+            XCTAssertTrue(draft.readOnly("storyArcPart"))
+            XCTAssertEqual(draft.submission["metadata"]["storyArcPart"], .null)
+        }
     }
 
     func testSpreadsheetRulesAndSupersedingSubmission() {

@@ -128,6 +128,24 @@ internal static class SpreadsheetChecks
             contribution[0].HasFormat || contribution[1] is not { Number: 3, Error: not null } ||
             contribution[2] is not { Number: 4, Error: not null })
             throw new Exception("A partial or invalid contributor row was applied incorrectly.");
+
+        using var arcs = Workbook(Row(Text("ISBN"), Text("Story arc"), Text("Story arc part")) +
+            Row(Text(book.Isbn)) + Row(Text(book.Isbn), Text("The Left Hand of Destiny")) +
+            Row(Text(book.Isbn), Text("No story arc")) + Row(Text(book.Isbn), Text("none"), Text("1")));
+        var arcRows = await CatalogWorkbook.ReadAsync(arcs);
+        var assigned = book with { StoryArcId = "destiny", StoryArcPart = 2 };
+        Check.Equal(assigned, arcRows[0].ApplyTo(assigned));
+        Check.Equal(assigned with { StoryArcId = "the-left-hand-of-destiny", StoryArcPart = null }, arcRows[1].ApplyTo(assigned));
+        Check.Equal(book, arcRows[2].ApplyTo(assigned));
+        Check.True(arcRows[3].ApplyTo(assigned).ValidationError != null);
+        // Check deserialization of saved API records, including the original automatic marker.
+        foreach (var stored in new[] { "{}", """{"storyArcId":null}""", """{"storyArcId":""}""", """{"storyArcId":"auto"}""" })
+            Check.Equal("none", System.Text.Json.JsonSerializer.Deserialize<EditionMetadata>(stored, System.Text.Json.JsonSerializerOptions.Web)!.StoryArcId);
+        var legacy = book with { StoryArcId = "" };
+        using var legacyExport = new MemoryStream(CatalogWorkbook.Write([edition with { Metadata = legacy }]));
+        var imported = (await CatalogWorkbook.ReadAsync(legacyExport)).Single();
+        Check.Equal("none", imported.Metadata.StoryArcId);
+        Check.Equal(legacy.Normalize(), imported.ApplyTo(legacy).Normalize());
     }
 
     public static async Task WebsiteTemplate()

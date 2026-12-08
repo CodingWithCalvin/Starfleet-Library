@@ -23,10 +23,10 @@ test('public catalog exposes approved definitions and preserves filters after de
   await expect(page.locator('.cover-tile').first()).toBeVisible();
   await page.locator('.cover-tile').first().click();
   await expect(page.getByRole('heading',{name:'Definition details'})).toBeVisible();
-  await expect(page.getByRole('dialog').getByText('The Genesis Wave · Part 1', {exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('No story arc', {exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Revision history'}).click();
   await expect(page.getByRole('heading',{name:'Definition revision history'})).toBeVisible();
-  await expect(page.locator('.revision[open]').getByText('Unassigned', {exact:true})).toBeVisible();
+  await expect(page.locator('.revision[open]').getByText('No story arc', {exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Close and return to the list'}).click();
   await expect(page.getByRole('searchbox')).toHaveValue('Genesis');
   await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('table');
@@ -55,7 +55,7 @@ test('public catalog exposes approved definitions and preserves filters after de
 });
 
 test('edition details distinguish the Day of Honor companion from its numbered novels', async ({page}) => {
-  const metadata = {title:'Day of Honor: The Television Episode', isbn:'9780671019815', series:3, format:0, kind:0, publicationType:0};
+  const metadata = {title:'Day of Honor: The Television Episode', isbn:'9780671019815', series:3, storyArcId:'day-of-honor', storyArcPart:5, format:0, kind:0, publicationType:0};
   const edition = {id:'television', workId:'television', metadata, version:1};
   await page.route('**/api/catalog?skip=*', route => route.fulfill({json:{total:1, editions:[edition]}}));
   await page.goto('/?view=catalog');
@@ -410,6 +410,7 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await dialog.getByRole('combobox',{name:'Publication type',exact:true}).selectOption({label:'Comic'});
   await dialog.getByLabel('Publisher',{exact:true}).fill('Test publisher');
   await dialog.getByRole('button',{name:'Add a new publisher'}).click();
+  await dialog.getByLabel('Story / arc collection').selectOption('none');
   await dialog.getByLabel('Publisher / issue identifier').fill('BROWSER-TEST-ISSUE');
   const sourceNote = 'The publisher imprint is on the comic’s credits page.';
   await dialog.getByText('Source note (optional)', {exact:true}).click();
@@ -748,6 +749,7 @@ test('phone catalog errors appear beside the failing field and clear when it is 
   await dialog.getByLabel('Title', {exact:true}).fill('Phone field validation');
   await dialog.getByRole('combobox', {name:'Format', exact:true}).selectOption({label:'Paperback'});
   await dialog.getByLabel('Publisher', {exact:true}).fill('Pocket Books');
+  await dialog.getByLabel('Story / arc collection').selectOption('none');
   const year = dialog.getByLabel('Publication year');
   await year.fill('19xx');
   await dialog.getByRole('button', {name:'Submit for review'}).click();

@@ -1,6 +1,6 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
 import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js?v=guide-reasons';
-import {arcLabel} from '/shared/story-arcs.js';
+import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
 import {bookScanner} from './book-scanner.js';
@@ -854,7 +854,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   if(!state.account.member){passwords.login('', 'Sign in to submit an edition for community review.');return;}
   const original=proposal?.metadata||existing?.metadata;
   const m=original?{...original}:{title:'',authors:'',isbn:'',publisherIdentifier:'',publisher:'',publicationYear:'',edition:'',format:'',kind:0,publicationType:0,series:7,bookNumber:'',storyArcId:'',storyArcPart:null,pageCount:0,coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''};
-  if(related){Object.assign(m,related.metadata,{isbn:'',publisherIdentifier:'',edition:'',format:'',coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''});}
+  if(related){Object.assign(m,related.metadata,{storyArcId:'',storyArcPart:null,isbn:'',publisherIdentifier:'',edition:'',format:'',coverAssetId:null,officialSourceUrl:'',eligibilityNotes:''});}
   if(validationRow){
     for(const key of ['title','authors','isbn','publisher','publicationYear','edition','series','bookNumber','storyArcId','storyArcPart','pageCount']){
       if(validationRow[key]!=null)m[key]=validationRow[key];
@@ -864,6 +864,10 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   }
   const locked=!!existing||!!proposal;
   const adminCorrection=existing && (managingCatalog() || adminViews.includes(state.view));
+  const arcChoices = [['none', 'No story arc'], ...state.arcs.map(arc => [arc.id, arc.name])];
+  if (hasStoryArc(m.storyArcId) && !arcChoices.some(([id]) => id === m.storyArcId)) {
+    arcChoices.push([m.storyArcId, 'Unlisted story arc (' + m.storyArcId + ')']);
+  }
   const titleHint = validationRow && !validationRow.isbn
     ? 'This spreadsheet row uses the title and author to identify the edition. You can propose a title correction after approval.'
     : 'Use the book’s distinctive title. Enter the series and story arc in their own fields.';
@@ -882,7 +886,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       <small id="catalog-title-hint">${titleHint}</small>
       ${catalogTitleStandard}
     </div>
-    <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId">${choiceOptions([['none','No story arc'], ...state.arcs.map(a => [a.id, a.name])], 'Infer from references')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
+    <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId" required>${choiceOptions(arcChoices, locked ? undefined : 'Choose a story arc')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section cover-artwork"><legend>COVER ARTWORK</legend>
       <div id="cover-preview"></div>
       <label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-file-hint"></label>
@@ -933,6 +937,18 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     const field = form.elements[key];
     if (field && field.type !== 'file') field.value = value ?? '';
   }
+  const arcField = form.elements.storyArcId, partField = form.elements.storyArcPart;
+  if ((locked && !hasStoryArc(m.storyArcId)) || m.storyArcId === 'auto') arcField.value = 'none';
+  if (!locked) arcField.querySelector('option[value=""]').disabled = true;
+  function setPartAvailability() {
+    partField.disabled = !hasStoryArc(arcField.value);
+    if (partField.disabled) partField.value = '';
+  }
+  setPartAvailability();
+  arcField.addEventListener('change', () => {
+    partField.value = '';
+    setPartAvailability();
+  });
   const authorField = form.elements.authors;
   if (!authorField.readOnly) {
     const label = authorField.labels[0];
@@ -1086,6 +1102,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     formatAuthors();
     m.publisher=publishers.value();
     for(const key of ['title','authors','isbn','publisherIdentifier','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
+    if (original && !original.storyArcId && m.storyArcId === 'none') m.storyArcId = '';
     for(const key of ['format','publicationType','series','pageCount'])m[key]=Number(form.elements[key].value);
     m.kind=m.publicationType===1?1:0;m.storyArcPart=form.elements.storyArcPart.value===''?null:Number(form.elements.storyArcPart.value);
     const path=validationRow?`/api/spreadsheet-imports/validation/${validationRow.id}/submit`:'/api/proposals';
@@ -1316,8 +1333,9 @@ function noteParagraph(note) {
   return note?.trim() ? `<p>${escape(note)}</p>` : '';
 }
 function metadataDetails(m, resolvedArc = '') {
-  const arc=state.arcs.find(a=>a.id===m.storyArcId);
-  const arcRows=resolvedArc ? [['Story / arc',resolvedArc]] : [['Story / arc',arc?.name||(m.storyArcId==='none'?'None':'Unassigned')],['Part',m.storyArcPart===0?'Omnibus':m.storyArcPart]];
+  const hasArc = hasStoryArc(m.storyArcId);
+  const arcName = hasArc ? state.arcs.find(a => a.id === m.storyArcId)?.name || 'Unlisted story arc (' + m.storyArcId + ')' : 'No story arc';
+  const arcRows=resolvedArc ? [['Story / arc',resolvedArc]] : [['Story / arc',arcName],['Part',hasArc ? (m.storyArcPart===0?'Omnibus':m.storyArcPart) : null]];
   const rows=[['Title',m.title],['Authors',m.authors],['ISBN',m.isbn],['Publisher identifier',m.publisherIdentifier],['Format',formats[m.format]],['Publication type',publicationTypes[m.publicationType]],['Series',seriesNames[m.series]],['Series number',m.bookNumber],...arcRows,['Publisher',m.publisher],['Year',m.publicationYear],['Edition',m.edition],['Pages',m.pageCount||'Unknown']];
   return `<dl class="metadata">${rows.filter(([,v])=>v!==null&&v!==undefined&&v!=='').map(([k,v])=>`<div><dt>${escape(k)}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>`;
 }

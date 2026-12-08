@@ -15,14 +15,6 @@ enum ShelfText {
 
     static func searchable(_ text: String) -> String { words(text).replacingOccurrences(of: " ", with: "") }
 
-    static func arcTitle(_ text: String) -> String {
-        var result = words(text)
-        for prefix in ["star trek ", "the next generation ", "next generation ", "the original series ", "original series ", "deep space nine ", "deep space 9 ", "voyager ", "enterprise ", "the "] {
-            if result.hasPrefix(prefix) { result.removeFirst(prefix.count) }
-        }
-        return result
-    }
-
     static func workTitle(_ text: String) -> String {
         // The guide uses the title only when neither a numbered entry nor a story part identifies the work.
         let brands = #"(?:the )?(?:next generation|original series|animated series)|deep space (?:nine|9)|voyager|enterprise|discovery|picard|strange new worlds|titan|new frontier|vanguard|seekers|(?:starfleet )?corps of engineers|department of temporal investigations|lower decks|prodigy"#
@@ -78,6 +70,10 @@ enum ShelfText {
 }
 
 struct StoryReference: Decodable {
+    static func assignedID(_ value: String) -> String? {
+        value.isEmpty || value == "none" || value == "auto" ? nil : value
+    }
+
     let id: String
     let name: String
     let series: [Int]
@@ -122,11 +118,6 @@ struct ShelfReference {
     let numbers: [String: RunBook]
     let numberedISBN: [String: RunBook]
     let numberedTitle: [String: [RunBook]]
-    private var titleIndex = [String: Set<PartID>]()
-    private var isbnIndex = [String: PartID]()
-    private var omnibusTitle = [String: [String]]()
-    private var arcTitles = [String: String]()
-
     init(bundle: Bundle) {
         let data = bundle.url(forResource: "story-arcs", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
         arcs = data.flatMap { try? JSONDecoder().decode([StoryReference].self, from: $0) } ?? []
@@ -139,59 +130,21 @@ struct ShelfReference {
         numbers = Dictionary(novels.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
         numberedISBN = Dictionary(novels.map { ($0.isbn, $0) }, uniquingKeysWith: { $1 })
         numberedTitle = Dictionary(grouping: novels) { "\($0.series):\(ShelfText.workTitle($0.title))" }
-        let words = ["","one","two","three","four","five","six","seven","eight","nine"]
-        let roman = ["","i","ii","iii","iv","v","vi","vii","viii","ix"]
-        for arc in arcs {
-            arcTitles[arc.id] = " " + ShelfText.arcTitle(arc.name) + " "
-            omnibusTitle[arc.id] = arc.omnibusTitles.map(ShelfText.arcTitle)
-            for part in arc.parts {
-                let id = PartID(arc: arc.id, number: part.number)
-                var titles = [part.title, "\(arc.name) \(part.title)", "\(part.title) \(arc.name)"] + part.aliases
-                var ordinals = [String(part.number)]
-                if words.indices.contains(part.number) { ordinals += [words[part.number], roman[part.number]] }
-                for number in ordinals {
-                    for tag in ["", "book ", "part "] {
-                        titles += ["\(arc.name) \(tag)\(number) \(part.title)", "\(arc.name) \(part.title) \(tag)\(number)", "\(part.title) \(arc.name) \(tag)\(number)"]
-                    }
-                }
-                for title in titles { titleIndex[ShelfText.arcTitle(title), default: []].insert(id) }
-                for isbn in part.isbns.compactMap(ShelfText.isbn) { isbnIndex[isbn] = id }
-            }
-            for isbn in arc.omnibusIsbns.compactMap(ShelfText.isbn) { isbnIndex[isbn] = PartID(arc: arc.id, number: 0) }
-        }
     }
 
-    func memberships(_ m: JSON, series: Int) -> ArcMembership {
-        let explicit = m["storyArcId"].text
-        var result = ArcMembership()
-        if !explicit.isEmpty { result.arcs.insert(explicit) }
-        guard m["kind"].int == 0, explicit != "none" else { return result }
-        let title = ShelfText.arcTitle(m["title"].text)
-        let explicitPart = m["storyArcPart"]
-        let known = ShelfText.isbn(m["isbn"].text).flatMap { isbnIndex[$0] }
-        let candidates = titleIndex[title] ?? []
-        for arc in arcs where explicit.isEmpty || explicit == arc.id {
-            let isOmnibus: Bool
-            if !explicit.isEmpty && !explicitPart.isNull { isOmnibus = explicitPart.int == 0 }
-            else if let known { isOmnibus = known.arc == arc.id && known.number == 0 }
-            else { isOmnibus = arc.series.contains(series) && omnibusTitle[arc.id]?.contains(title) == true }
-            if isOmnibus { result.omnibus.insert(arc.id) }
-            for part in arc.parts {
-                let id = PartID(arc: arc.id, number: part.number)
-                let matches: Bool
-                if !explicit.isEmpty && !explicitPart.isNull { matches = isOmnibus || explicitPart.int == part.number }
-                else if let known { matches = known.arc == arc.id && (known.number == 0 || known == id) }
-                else if isOmnibus { matches = true }
-                else if explicit.isEmpty && series != 7 && !(part.series ?? arc.series).contains(series) { matches = false }
-                else { matches = candidates.contains(id) && (series != 7 || candidates.count == 1) }
-                if matches { result.parts.insert(id); result.arcs.insert(arc.id) }
-            }
+    func memberships(_ metadata: JSON) -> ArcMembership {
+        var membership = ArcMembership()
+        guard let id = StoryReference.assignedID(metadata["storyArcId"].text) else { return membership }
+        membership.arcs.insert(id)
+        guard metadata["kind"].int == 0, case let .number(value) = metadata["storyArcPart"],
+              let number = Int(exactly: value), let arc = arcs.first(where: { $0.id == id }) else { return membership }
+        if number == 0 {
+            membership.omnibus.insert(id)
+            membership.parts = Set(arc.parts.map { PartID(arc: id, number: $0.number) })
+        } else if arc.parts.contains(where: { $0.number == number }) {
+            membership.parts.insert(PartID(arc: id, number: number))
         }
-        if result.arcs.isEmpty {
-            let padded = " " + title + " "
-            for arc in arcs where arc.series.contains(series) && padded.contains(arcTitles[arc.id] ?? "\u{0}") { result.arcs.insert(arc.id) }
-        }
-        return result
+        return membership
     }
 
     func runBook(_ metadata: JSON, series: Int) -> RunBook? {

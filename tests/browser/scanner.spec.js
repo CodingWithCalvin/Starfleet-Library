@@ -207,6 +207,7 @@ test('scanning an ISBN fills the catalog draft and submits the chosen format for
   await expect(draft.getByLabel('Title', {exact:true})).toHaveValue('Scanner digital');
   await expect(draft.getByLabel('Authors', {exact:true})).toHaveValue('Different author');
   await expect.poll(() => page.evaluate(() => window.testBarcodeTrack?.readyState)).toBe('ended');
+  await draft.getByLabel('Story / arc collection').selectOption('none');
   const [submitted] = await Promise.all([
     page.waitForResponse(r => r.url().endsWith('/api/proposals') && r.request().method() === 'POST'),
     draft.getByRole('button', {name:'Submit for review'}).click()

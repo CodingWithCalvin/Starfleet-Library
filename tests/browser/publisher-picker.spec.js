@@ -34,6 +34,7 @@ test('the publisher picker searches aliases and submits the canonical name behin
   await authors.press('Tab');
   await expect(authors).toHaveValue('Author One, Jr., Author Two, Author Three');
   await dialog.getByRole('combobox',{name:'Format',exact:true}).selectOption('1');
+  await dialog.getByLabel('Story / arc collection').selectOption('none');
   await dialog.getByLabel('Publisher / issue identifier').fill('PICKER-LABEL-FIXTURE');
   await page.route('**/api/proposals', route => route.fulfill({json:{id:'fixture'}}));
   const posted = page.waitForRequest(r => r.url().endsWith('/api/proposals') && r.method()==='POST');
@@ -51,6 +52,7 @@ test('a proposed new publisher becomes a choice after its edition is approved', 
   const field = dialog.getByRole('combobox',{name:'Publisher',exact:true});
   await dialog.getByLabel('Title',{exact:true}).fill('Publisher picker approval ' + browserName);
   await dialog.getByRole('combobox',{name:'Format',exact:true}).selectOption('0');
+  await dialog.getByLabel('Story / arc collection').selectOption('none');
   await dialog.getByLabel('Publisher / issue identifier').fill('PICKER-APPROVE-'+browserName);
   await field.fill(name);
   const submit = dialog.getByRole('button',{name:'Submit for review'});
@@ -83,6 +85,7 @@ test('knowing an alias does not add an unapproved publisher to the list', async 
   const field = dialog.getByRole('combobox',{name:'Publisher',exact:true});
   await dialog.getByLabel('Title',{exact:true}).fill('Publisher alias fixture');
   await dialog.getByRole('combobox',{name:'Format',exact:true}).selectOption('0');
+  await dialog.getByLabel('Story / arc collection').selectOption('none');
   await dialog.getByLabel('Publisher / issue identifier').fill('NEW-PUBLISHER-ALIAS');
   await field.fill('Dorling Kindersley');
   await expect(dialog.getByRole('option',{name:'DK (Dorling Kindersley)'})).toHaveCount(0);

@@ -66,8 +66,9 @@ public sealed class CatalogWorkbookRow
         if (existing == null && !values.ContainsKey("kind") && publicationType == PublicationType.Comic) kind = BookKind.Comic;
         var arc = b.StoryArcId;
         if (values.TryGetValue("storyarcid", out var suppliedArc))
-            arc = StoryArcs.Reference.FirstOrDefault(a => a.Name.Equals(suppliedArc, StringComparison.OrdinalIgnoreCase)
-                || a.Id.Equals(suppliedArc, StringComparison.OrdinalIgnoreCase))?.Id ?? suppliedArc;
+            arc = SpreadsheetReader.Key(suppliedArc) is "none" or "auto" or "nostoryarc" ? "none"
+                : StoryArcs.Reference.FirstOrDefault(a => a.Name.Equals(suppliedArc, StringComparison.OrdinalIgnoreCase)
+                    || a.Id.Equals(suppliedArc, StringComparison.OrdinalIgnoreCase))?.Id ?? suppliedArc;
         return b with
         {
             Title = values.GetValueOrDefault("title", b.Title), Authors = values.GetValueOrDefault("authors", b.Authors),
@@ -78,7 +79,7 @@ public sealed class CatalogWorkbookRow
             Kind = kind, PublicationType = publicationType,
             Series = Choice<TrekSeries>("series", b.Series, s => s.DisplayName(), s => s.ShortName()),
             BookNumber = values.GetValueOrDefault("booknumber", b.BookNumber),
-            StoryArcId = arc, StoryArcPart = Integer("storyarcpart", "Story arc part", b.StoryArcPart),
+            StoryArcId = arc, StoryArcPart = Integer("storyarcpart", "Story arc part", arc == b.StoryArcId ? b.StoryArcPart : null),
             PageCount = Integer("pagecount", "Page count", b.PageCount) ?? 0,
             CoverAssetId = values.GetValueOrDefault("coverassetid") ?? b.CoverAssetId,
             OfficialSourceUrl = values.GetValueOrDefault("officialsourceurl") ?? b.OfficialSourceUrl,

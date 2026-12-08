@@ -47,7 +47,9 @@ enum CurationLabels {
         case "publicationType": return choice(types, json)
         case "series": return choice(series, json)
         case "storyArcPart" where !json.isNull && json.int == 0: return "Omnibus"
-        case "storyArcId": return json.text.replacingOccurrences(of: "-", with: " ").capitalized
+        case "storyArcId":
+            guard let id = StoryReference.assignedID(json.text) else { return "No story arc" }
+            return ShelfReference.shared.arcs.first { $0.id == id }?.name ?? "Unlisted story arc"
         default: return value(json)
         }
     }
