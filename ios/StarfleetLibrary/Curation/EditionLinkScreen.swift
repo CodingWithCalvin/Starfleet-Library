@@ -98,7 +98,11 @@ struct EditionLinkScreen: View {
                         if offset < total { Button("More results") { Task { await search(more: true) } } }
                         else if results.isEmpty { Text("No matching editions available to link.").foregroundStyle(.secondary) }
                     }
-                } header: { Text("Find the other edition") }
+                } header: {
+                    Text("Find the other edition")
+                } footer: {
+                    if selection.target == nil { Text(EditionLinkLabels.groupingDescription) }
+                }
                 if let target = selection.target {
                     Section(editions.second) { EditionLinkFacts(metadata: target["metadata"]) }
                     if !selection.coverChoices.isEmpty {
@@ -125,7 +129,7 @@ struct EditionLinkScreen: View {
                             }
                         }
                     }
-                    Section("Link these editions") {
+                    Section("Link These Editions") {
                         Text(editions.explanation(state: 0))
                         Button("Submit link for review") { Task { await submit() } }
                         CurationNotice(message: submitError)
@@ -133,7 +137,7 @@ struct EditionLinkScreen: View {
                 }
                 if busy { ProgressView() }
             }
-            .navigationTitle("Link editions")
+            .navigationTitle("Link Editions")
             .disabled(busy)
             .onChange(of: query) { _, _ in
                 results = []; offset = 0; total = nil; selection.target = nil

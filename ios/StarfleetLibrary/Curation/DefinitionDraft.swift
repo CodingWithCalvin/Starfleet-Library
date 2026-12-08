@@ -13,10 +13,12 @@ struct DefinitionDraft {
     let row: JSON?
     var locked: Bool { existing != nil || proposal != nil }
 
-    var publisherCoverQuery: [String: String] {
-        var query = ["source": "publisher"]
+    var coverSearchQuery: [String: String] {
+        var query = [String: String]()
         let title = self["title"].trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty { query["title"] = title }
+        let authors = CurationLabels.authorCredit(self["authors"])
+        if !authors.isEmpty { query["authors"] = authors }
         let raw = self["officialSourceUrl"].trimmingCharacters(in: .whitespacesAndNewlines)
         if var page = URLComponents(string: raw),
            page.scheme?.lowercased() == "https", let host = page.host?.lowercased(),

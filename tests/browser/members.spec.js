@@ -5,7 +5,7 @@ test('an owner can appoint an administrator and confirm deletion of an ordinary 
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url)));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.setViewportSize({width:390, height:844});
-  await page.goto('/?view=admin');
+  await page.goto('/?view=reports');
   await page.getByRole('button', {name:'Members', exact:true}).click();
   const directory = page.getByRole('table', {name:'Members'});
   await expect(directory.getByRole('row').nth(1)).toBeVisible();

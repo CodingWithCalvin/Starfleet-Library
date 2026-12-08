@@ -29,7 +29,7 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await initialMenu.press('Enter');
     const profileLink = page.getByRole('menuitem', {name:'Profile'});
     await expect(profileLink).toBeVisible();
-    await expect(page.getByRole('menuitem', {name:'Sign out'})).toBeVisible();
+    await expect(page.getByRole('menuitem', {name:'Sign Out', exact:true})).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(profileLink).toBeHidden();
     await expect(initialMenu).toBeFocused();
@@ -38,6 +38,9 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await expect(heading).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page).toHaveURL(/view=profile/);
+    const main = page.getByRole('main');
+    await expect(main.getByRole('button', {name:'Import Collection', exact:true})).toBeVisible();
+    await expect(main.getByRole('button', {name:'Friends', exact:true})).toBeVisible();
     await page.getByLabel('Display name', {exact:true}).fill('Voyager Reader');
     await location.fill('San Francisco');
     await bio.fill('I collect Voyager paperbacks.');
@@ -94,8 +97,8 @@ test('a member manages their profile, avatar, appearance and account', async ({p
 
   await test.step('sign out using the menu and return to the same profile', async () => {
     await memberMenu.click();
-    await page.getByRole('menuitem', {name:'Sign out'}).click();
-    await banner.getByRole('button', {name:'Sign in'}).click();
+    await page.getByRole('menuitem', {name:'Sign Out', exact:true}).click();
+    await banner.getByRole('button', {name:'Sign In', exact:true}).click();
     await dialog.getByLabel('Email address').fill(email);
     await dialog.getByLabel('Password', {exact:true}).fill(password);
     await dialog.getByRole('button', {name:'Sign in', exact:true}).click();
@@ -128,8 +131,8 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await credential.fill(password);
     await remove.click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByRole('heading', {level:1,name:'Book catalog'})).toBeVisible();
-    await expect(banner.getByRole('button', {name:'Sign in'})).toBeVisible();
+    await expect(page.getByRole('heading', {level:1,name:'Book Catalog'})).toBeVisible();
+    await expect(banner.getByRole('button', {name:'Sign In', exact:true})).toBeVisible();
     expect((await currentAccount()).member).toBeNull();
     expect((await page.request.get('/api/collection')).status()).toBe(401);
   });

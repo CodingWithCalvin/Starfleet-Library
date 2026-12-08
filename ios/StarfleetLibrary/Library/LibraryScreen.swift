@@ -18,6 +18,12 @@ struct LibraryScreen: View {
     @State private var error = ""
     @State private var loadID = UUID()
     @State private var catalogTotal: Int?
+    @State private var catalogStatus = CatalogStatus.approved
+    @State private var expandedWorks = Set<String>()
+    @State private var loadedAudience = ""
+
+    private var managesCatalog: Bool { kind == .catalog && session.isAdmin }
+    private var catalogAudience: String { managesCatalog ? "admin/" + session.member["id"].text : "public" }
 
     init(kind: LibraryKind, path: String? = nil) {
         self.kind = kind
@@ -26,8 +32,8 @@ struct LibraryScreen: View {
     }
 
     private var available: Bool { session.isSignedIn || kind == .catalog || (kind == .shared && !(path?.hasPrefix("/api/sharing/") ?? false)) }
-    private var title: String { kind == .shared && !snapshot.displayName.isEmpty ? "\(snapshot.displayName)’s collection" : kind.title }
-    private var refreshKey: String { "\(kind.rawValue)|\(path ?? "")|\(session.member["id"].text)|\(session.generation)" }
+    private var title: String { kind == .shared && !snapshot.displayName.isEmpty ? "\(snapshot.displayName)’s Collection" : kind.title }
+    private var refreshKey: String { "\(kind.rawValue)|\(path ?? "")|\(session.member["id"].text)|\(catalogAudience)|\(session.generation)" }
 
     var body: some View {
         Group {
@@ -46,10 +52,11 @@ struct LibraryScreen: View {
     @ViewBuilder private var libraryContent: some View {
         if !error.isEmpty && (!loaded || kind != .catalog) {
             ShelfLoadError(message: error) { Task { await load() } }
-        } else if !loaded {
+        } else if !loaded || (kind == .catalog && loadedAudience != catalogAudience) {
             ProgressView("Loading books…")
         } else {
-            let rows = filter.apply(snapshot.rows, query: query)
+            let scoped = managesCatalog ? snapshot.rows.filter { catalogStatus.includes($0.edition) } : snapshot.rows
+            let rows = filter.apply(scoped, query: query)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     if !snapshot.displayName.isEmpty {
@@ -61,6 +68,11 @@ struct LibraryScreen: View {
                             Button("Retry catalog loading") { Task { await load() } }
                         }
                     }
+                    if managesCatalog {
+                        Picker("Catalog status", selection: $catalogStatus) {
+                            ForEach(CatalogStatus.allCases, id: \.self) { status in Text(status.rawValue).tag(status) }
+                        }.pickerStyle(.menu)
+                    }
                     if let token = snapshot.friendToken { PublicFriendAction(token: token) }
                     let count = rows.reduce(0) { $0 + $1.count }
                     Text(kind == .catalog ? "\(count) editions" : "\(count) \(count == 1 ? "copy" : "copies")").font(.subheadline).foregroundStyle(.secondary)
@@ -69,13 +81,17 @@ struct LibraryScreen: View {
                             .font(.caption)
                     }
                     if rows.isEmpty {
-                        if !query.isEmpty || filter != ShelfFilter() {
-                            ContentUnavailableView.search(text: query)
-                            Button("Clear search and filters") { query = ""; filter = ShelfFilter() }
+                        if !query.isEmpty || filter != ShelfFilter() || (managesCatalog && catalogStatus != .approved) {
+                            if query.isEmpty {
+                                ContentUnavailableView("No editions match these filters", systemImage: "line.3.horizontal.decrease.circle")
+                            } else { ContentUnavailableView.search(text: query) }
+                            Button("Clear search and filters") {
+                                query = ""; filter = ShelfFilter(); catalogStatus = .approved
+                            }
                         } else {
                             ContentUnavailableView("No books yet", systemImage: "books.vertical")
                             if kind == .collection || kind == .wishlist {
-                                NavigationLink("Browse book catalog") { LibraryScreen(kind: .catalog) }
+                                NavigationLink("Browse Book Catalog") { LibraryScreen(kind: .catalog) }
                             }
                         }
                     } else if layout == "Covers" { coverGrid(rows) }
@@ -99,19 +115,22 @@ struct LibraryScreen: View {
                     ForEach(["Cards", "Covers", "Table"], id: \.self) { Text($0).tag($0) }
                 }
                 if kind != .shared {
-                    NavigationLink { ScanScreen() } label: { Label("Scan barcode", systemImage: "barcode.viewfinder") }
+                    NavigationLink { ScanScreen() } label: { Label("Scan Barcode", systemImage: "barcode.viewfinder") }
                     if session.isSignedIn {
-                        NavigationLink { DefinitionEditor() } label: { Label("Submit a book", systemImage: "plus") }
+                        NavigationLink { DefinitionEditor() } label: { Label("Submit A Book", systemImage: "plus") }
                     }
                 }
+                if managesCatalog {
+                    NavigationLink { CatalogWorkbookScreen() } label: { Label("Catalog Workbook", systemImage: "tablecells") }
+                }
                 if kind == .wishlist {
-                    Button { ShelfPrint.present(title: "Starfleet Library · Wishlist", text: printableWishlist) } label: { Label("Print wishlist", systemImage: "printer") }
-                    ShareLink(item: printableWishlist, subject: Text("Starfleet Library wishlist")) { Label("Share wishlist", systemImage: "square.and.arrow.up") }
+                    Button { ShelfPrint.present(title: "Starfleet Library · Wishlist", text: printableWishlist) } label: { Label("Print Wishlist", systemImage: "printer") }
+                    ShareLink(item: printableWishlist, subject: Text("Starfleet Library wishlist")) { Label("Share Wishlist", systemImage: "square.and.arrow.up") }
                 }
                 if kind == .collection {
-                    NavigationLink { FriendsScreen() } label: { Label("Share collection", systemImage: "person.2") }
+                    NavigationLink { FriendsScreen() } label: { Label("Share Collection", systemImage: "person.2") }
                 }
-            } label: { Label("Library options", systemImage: "ellipsis.circle") }
+            } label: { Label("Library Options", systemImage: "ellipsis.circle") }
         }
     }
 
@@ -127,26 +146,35 @@ struct LibraryScreen: View {
                 ShelfFilterFields(filter: $filter, includeReading: kind == .collection || kind == .wishlist)
                 Button("Reset filters") { filter = ShelfFilter() }
             }
-            .navigationTitle("Filter books").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Filter Books").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showFilters = false } } }
         }
         .presentationDetents([.medium, .large])
     }
 
-    private func destination(_ row: ShelfRow, group: [ShelfRow] = []) -> some View {
-        EditionScreen(edition: row.edition, group: group, shared: kind == .shared, catalog: kind == .catalog, knownWithdrawn: snapshot.withdrawn.contains(row.edition["id"].text), selectedCopy: row.copy)
+    @ViewBuilder private func destination(_ row: ShelfRow, group: [ShelfRow] = []) -> some View {
+        if kind == .catalog {
+            CatalogBookScreen(id: row.id, edition: row.edition, group: group)
+        } else {
+            EditionScreen(edition: row.edition, group: group, shared: kind == .shared, knownWithdrawn: snapshot.withdrawn.contains(row.edition["id"].text), selectedCopy: row.copy)
+        }
     }
 
     private func coverGrid(_ rows: [ShelfRow]) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 126), spacing: 10)], spacing: 12) {
-            ForEach(ShelfGroup.group(rows)) { group in
-                let row = group.representative
+            ForEach(ShelfGroup.group(rows, separateUnavailable: managesCatalog)) { group in
+                let row = managesCatalog ? group.managementRepresentative : group.representative
+                let status = managesCatalog ? CatalogStatus.label(for: row.edition) : nil
                 NavigationLink {
                     destination(row, group: group.rows)
                 } label: {
                     CoverImage(assetID: group.coverAssetID, title: row.title)
                         .overlay(alignment: .bottomLeading) {
                             VStack(alignment: .leading, spacing: 2) {
+                                if let status {
+                                    Text(status).font(.caption2.bold())
+                                        .padding(.horizontal, 6).padding(.vertical, 2).background(.black.opacity(0.8), in: Capsule()).foregroundStyle(.white)
+                                }
                                 ForEach(group.formatBadges, id: \.self) { badge in
                                     Text(badge).font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2)
                                         .background(.black.opacity(0.8), in: Capsule()).foregroundStyle(.white)
@@ -162,7 +190,7 @@ struct LibraryScreen: View {
                         }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(([row.title] + group.formatBadges + [kind == .catalog ? row.edition.linkedEditionLabel : nil].compactMap { $0 }).joined(separator: ", "))
+                .accessibilityLabel(([row.title] + group.formatBadges + [status, kind == .catalog ? row.edition.linkedEditionLabel : nil].compactMap { $0 }).joined(separator: ", "))
             }
         }
     }
@@ -177,6 +205,7 @@ struct LibraryScreen: View {
                             Text(row.typeLabel).font(.caption.bold()).foregroundStyle(.secondary)
                             Text(row.title).font(.headline)
                             if kind == .catalog, let label = row.edition.linkedEditionLabel { LinkedEditionBadge(text: label) }
+                            if managesCatalog { Text(CatalogStatus.label(for: row.edition)).font(.caption).foregroundStyle(.secondary) }
                             Text(row.authors).font(.subheadline)
                             let format = row.formatLabel + (row.count > 1 ? " ×\(row.count)" : "")
                             Text([format, row.condition?.label].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
@@ -193,25 +222,68 @@ struct LibraryScreen: View {
     private func table(_ rows: [ShelfRow]) -> some View {
         ScrollView(.horizontal) {
             LazyVStack(alignment: .leading, spacing: 0) {
-                tableRow(["Title", "Author", "Series / #", "Format", "ISBN", "Copies"] + (kind == .collection ? ["Condition"] : [])).font(.subheadline.bold())
-                ForEach(rows) { row in
-                    Divider()
-                    NavigationLink { destination(row) } label: {
-                        tableRow([row.title, row.authors, row.typeLabel, row.formatLabel, row.metadata["isbn"].text, String(row.count)] +
-                            (kind == .collection ? [row.condition?.label ?? ""] : []),
-                            linkedEditionLabel: kind == .catalog ? row.edition.linkedEditionLabel : nil)
-                    }.buttonStyle(.plain)
+                let headers = ["Title", "Author", "Series / #", "Format", "ISBN", kind == .catalog ? "Editions" : "Copies"]
+                tableRow(headers + (kind == .collection ? ["Condition"] : []) + (managesCatalog ? ["Status"] : [])).font(.subheadline.bold())
+                if kind == .catalog {
+                    ForEach(ShelfGroup.group(rows, separateUnavailable: true)) { group in
+                        Divider()
+                        if group.rows.count > 1 {
+                            catalogWorkRow(group)
+                        } else {
+                            editionTableRow(group.rows[0])
+                        }
+                    }
+                } else {
+                    ForEach(rows) { row in
+                        Divider()
+                        editionTableRow(row)
+                    }
                 }
             }
         }
     }
 
-    private func tableRow(_ values: [String], linkedEditionLabel: String? = nil) -> some View {
-        let widths: [CGFloat] = [184, 138, 95, 85, 125, 55, 90]
+    @ViewBuilder private func catalogWorkRow(_ group: ShelfGroup) -> some View {
+        let row = group.representative
+        let expanded = expandedWorks.contains(group.id)
+        let values = [row.title, row.authors, row.typeLabel, group.formatBadges.joined(separator: ", "), "", String(group.rows.count)]
+        Button {
+            if expanded { expandedWorks.remove(group.id) }
+            else { expandedWorks.insert(group.id) }
+        } label: {
+            tableRow(values + (managesCatalog ? [CatalogStatus.label(for: group.managementRepresentative.edition)] : []),
+                     linkedEditionLabel: "\(group.rows.count) matching editions", disclosure: expanded)
+        }.buttonStyle(.plain)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            .accessibilityHint("Shows or hides the matching editions")
+        if expanded {
+            ForEach(group.rows) { edition in
+                Divider()
+                editionTableRow(edition, nested: true)
+            }
+        }
+    }
+
+    private func editionTableRow(_ row: ShelfRow, nested: Bool = false) -> some View {
+        let values = [row.title, row.authors, row.typeLabel, row.formatLabel, row.metadata["isbn"].text, String(row.count)]
+        return NavigationLink { destination(row) } label: {
+            tableRow(values + (kind == .collection ? [row.condition?.label ?? ""] : []) + (managesCatalog ? [CatalogStatus.label(for: row.edition)] : []),
+                     linkedEditionLabel: kind == .catalog && !nested ? row.edition.linkedEditionLabel : nil, nested: nested)
+        }.buttonStyle(.plain)
+    }
+
+    private func tableRow(_ values: [String], linkedEditionLabel: String? = nil, disclosure: Bool? = nil, nested: Bool = false) -> some View {
+        let widths: [CGFloat] = [184, 138, 95, 85, 125, 55, managesCatalog ? 170 : 90]
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             ForEach(values.indices, id: \.self) { index in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(values[index]).font(index == 0 ? .subheadline.weight(.semibold) : .subheadline)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        if index == 0, let disclosure {
+                            Image(systemName: disclosure ? "chevron.down" : "chevron.right").font(.caption).accessibilityHidden(true)
+                        }
+                        Text(values[index]).font(index == 0 ? .subheadline.weight(.semibold) : .subheadline)
+                    }
+                    .padding(.leading, index == 0 && nested ? 18 : 0)
                     if index == 0, let linkedEditionLabel { LinkedEditionBadge(text: linkedEditionLabel) }
                 }
                 .frame(width: widths[index], alignment: .leading)
@@ -223,6 +295,13 @@ struct LibraryScreen: View {
         let request = UUID()
         loadID = request
         guard available else { snapshot = .empty; loaded = false; error = ""; return }
+        let audience = catalogAudience
+        let adminCatalog = managesCatalog
+        if kind == .catalog && loadedAudience != audience {
+            snapshot = .empty; loaded = false; catalogTotal = nil; catalogStatus = .approved
+            expandedWorks.removeAll()
+            loadedAudience = audience
+        }
         error = ""
         do {
             var rows: [ShelfRow]
@@ -252,10 +331,12 @@ struct LibraryScreen: View {
                 var seen = Set<String>()
                 while true {
                     try Task.checkCancellation()
-                    let page = try await session.get("/api/catalog", query: ["skip": String(offset)])
-                    let next = page["editions"].items
+                    var parameters = ["skip": String(offset)]
+                    if adminCatalog { parameters["includeMetadata"] = "true" }
+                    let page = try await session.get(adminCatalog ? "/api/admin/definitions" : "/api/catalog", query: parameters)
+                    let next = page[adminCatalog ? "items" : "editions"].items
                     let batch = await Task.detached(priority: .userInitiated) { next.map { ShelfRow(edition: $0) } }.value
-                    guard !Task.isCancelled && loadID == request else { return }
+                    guard !Task.isCancelled && loadID == request && catalogAudience == audience else { return }
                     rows.append(contentsOf: batch.filter { seen.insert($0.id).inserted })
                     offset += next.count
                     let total = page["total"].int
@@ -277,12 +358,12 @@ struct LibraryScreen: View {
                     name = profile["displayName"].text
                 }
             }
-            guard !Task.isCancelled && loadID == request else { return }
+            guard !Task.isCancelled && loadID == request && catalogAudience == audience else { return }
             snapshot = ShelfSnapshot(rows: rows, profile: profile, displayName: name, friendToken: token, withdrawn: withdrawn)
             catalogTotal = nil
             loaded = true
         } catch {
-            if !Task.isCancelled && loadID == request {
+            if !Task.isCancelled && loadID == request && catalogAudience == audience {
                 self.error = error.localizedDescription
                 if kind != .catalog { snapshot = .empty }
             }

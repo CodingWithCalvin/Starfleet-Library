@@ -14,6 +14,7 @@ final class LibraryJourneyTests: XCTestCase {
 
         let tabs = app.tabBars.firstMatch
         XCTAssertTrue(tabs.buttons["Scan"].waitForExistence(timeout: 30))
+        XCTAssertTrue(tabs.buttons["Book Catalog"].exists)
         tabs.buttons["Scan"].tap()
         let code = app.textFields["ISBN or retail barcode"]
         XCTAssertTrue(code.waitForExistence(timeout: 10))
@@ -58,7 +59,7 @@ final class LibraryJourneyTests: XCTestCase {
         let result = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Scanner print")).firstMatch
         XCTAssertTrue(result.waitForExistence(timeout: 15))
         result.tap()
-        XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Book Details"].waitForExistence(timeout: 10))
         let addOwned = app.buttons["Add owned copy"]
         for _ in 0..<6 where !addOwned.isHittable { app.swipeUp() }
         addOwned.tap()
@@ -75,16 +76,16 @@ final class LibraryJourneyTests: XCTestCase {
         let save = app.buttons["Save changes"]
         for _ in 0..<4 where !save.isHittable { app.swipeUp() }
         save.tap()
-        XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 12), "Saving should return to the same edition.")
+        XCTAssertTrue(app.navigationBars["Book Details"].waitForExistence(timeout: 12), "Saving should return to the same edition.")
         let graded = app.buttons[copyRowID]
         for _ in 0..<6 where !graded.isHittable { app.swipeUp() }
         XCTAssertTrue(graded.isHittable, "The edited copy should still be in this edition.")
         XCTAssertEqual(graded.label, "Unread · Near Mint")
-        app.navigationBars["Book details"].buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Scan a book"].waitForExistence(timeout: 10))
+        app.navigationBars["Book Details"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Scan A Book"].waitForExistence(timeout: 10))
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         result.tap()
-        XCTAssertTrue(app.navigationBars["Book details"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Book Details"].waitForExistence(timeout: 10))
         for _ in 0..<6 where !graded.isHittable { app.swipeUp() }
         XCTAssertTrue(graded.isHittable, "Reopening the edition should load the same copy from the library.")
         XCTAssertEqual(graded.label, "Unread · Near Mint")
@@ -94,10 +95,10 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertTrue(add.isHittable)
         add.tap()
         XCTAssertTrue(app.staticTexts["Added to your wishlist."].waitForExistence(timeout: 12))
-        let link = app.buttons["Link editions"]
+        let link = app.buttons["Link Editions"]
         for _ in 0..<8 where !link.isHittable { app.swipeUp() }
         link.tap()
-        XCTAssertTrue(app.navigationBars["Link editions"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Link Editions"].waitForExistence(timeout: 10))
         let query = app.textFields["Title or ISBN"]
         XCTAssertEqual(query.value as? String, "Scanner print")
         let findEditions = app.buttons["Find editions"]
@@ -105,17 +106,17 @@ final class LibraryJourneyTests: XCTestCase {
         findEditions.tap()
         XCTAssertTrue(app.staticTexts["No matching editions available to link."].waitForExistence(timeout: 12))
         XCTAssertFalse(app.buttons["Submit link for review"].exists)
-        app.navigationBars["Link editions"].buttons.element(boundBy: 0).tap()
-        let chooseCover = app.buttons["Choose featured cover"]
+        app.navigationBars["Link Editions"].buttons.element(boundBy: 0).tap()
+        let chooseCover = app.buttons["Choose Featured Cover"]
         for _ in 0..<8 where !chooseCover.isHittable { app.swipeUp() }
         chooseCover.tap()
-        XCTAssertTrue(app.navigationBars["Choose featured cover"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Choose Featured Cover"].waitForExistence(timeout: 10))
         let emptyCovers = app.descendants(matching: .any).matching(identifier: "featured-cover-empty").firstMatch
         XCTAssertTrue(emptyCovers.waitForExistence(timeout: 30),
                       "Expected the loaded, empty featured-cover list. Visible text: \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
         XCTAssertEqual(emptyCovers.label, "These editions have no cover artwork yet.")
         XCTAssertFalse(app.buttons["Propose featured cover"].exists)
-        app.navigationBars["Choose featured cover"].buttons.element(boundBy: 0).tap()
+        app.navigationBars["Choose Featured Cover"].buttons.element(boundBy: 0).tap()
         tabs.buttons["More"].tap()
         if !app.navigationBars["Wishlist"].exists {
             app.buttons["Wishlist"].tap()
@@ -123,8 +124,8 @@ final class LibraryJourneyTests: XCTestCase {
         let nextCount = baseline + 1
         let expected = app.staticTexts["\(nextCount) \(nextCount == 1 ? "copy" : "copies")"]
         XCTAssertTrue(expected.waitForExistence(timeout: 15), "The new copy should appear on the member's wishlist.")
-        tabs.buttons["Buying guide"].tap()
-        XCTAssertTrue(app.navigationBars["Buying guide"].waitForExistence(timeout: 10))
+        tabs.buttons["Buying Guide"].tap()
+        XCTAssertTrue(app.navigationBars["Buying Guide"].waitForExistence(timeout: 10))
         let ready = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "titles to look for")).firstMatch
         XCTAssertTrue(ready.waitForExistence(timeout: 15))
 
@@ -132,7 +133,7 @@ final class LibraryJourneyTests: XCTestCase {
         if app.navigationBars["Wishlist"].exists {
             app.navigationBars["Wishlist"].buttons.element(boundBy: 0).tap()
         }
-        let submitBook = app.buttons["Submit a book"]
+        let submitBook = app.buttons["Submit A Book"]
         for _ in 0..<5 where !submitBook.isHittable { app.swipeUp() }
         submitBook.tap()
         let isbn = app.textFields["definition-isbn"]
@@ -149,19 +150,62 @@ final class LibraryJourneyTests: XCTestCase {
         isbn.typeText("978")
         let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: issue)
         XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed, "Editing the ISBN should clear its error.")
-        isbn.typeText("0743499927")
-        let title = app.descendants(matching: .any).matching(identifier: "definition-title").firstMatch
-        for _ in 0..<5 where !title.isHittable { app.swipeUp() }
+        isbn.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        lookup.tap()
+        XCTAssertTrue(issue.waitForExistence(timeout: 10))
+        let findCovers = app.buttons["Find Covers"]
+        for _ in 0..<12 where !findCovers.isHittable { app.swipeUp() }
+        XCTAssertTrue(findCovers.isHittable)
+        findCovers.tap()
+        let missingCoverInput = app.descendants(matching: .any).matching(identifier: "definition-cover-error-title").firstMatch
+        XCTAssertTrue(missingCoverInput.waitForExistence(timeout: 10))
+        let title = app.textFields["definition-title"]
         XCTAssertTrue(title.isHittable)
         title.tap()
         title.typeText("A Time to Heal")
-        let publisherCover = app.buttons["Find publisher cover"]
-        for _ in 0..<12 where !publisherCover.isHittable { app.swipeUp() }
+        XCTAssertEqual(title.value as? String, "A Time to Heal", "Typing after cover validation must edit the book title.")
+        let missingCleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: missingCoverInput)
+        XCTAssertEqual(XCTWaiter.wait(for: [missingCleared], timeout: 5), .completed, "Entering a title must clear the inline Find Covers prompt.")
+        for _ in 0..<12 where !findCovers.isHittable { app.swipeUp() }
+        XCTAssertTrue(findCovers.isHittable)
+        findCovers.tap()
+        let chooser = app.navigationBars["Choose A Cover"]
+        XCTAssertTrue(chooser.waitForExistence(timeout: 30))
+        let titleCover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@", "cover-choice-", "Title match", "First published 2004")).firstMatch
+        XCTAssertTrue(titleCover.exists, "Title-only results should identify the possible edition.")
+        chooser.buttons["Cancel"].tap()
+        XCTAssertTrue(findCovers.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["definition-remove-cover"].exists)
+        // The ISBN field, its inline message and the lookup button are consecutive
+        // Form rows. Bring both controls on screen before inspecting the message.
+        for _ in 0..<12 where !isbn.isHittable || !lookup.isHittable { app.swipeDown() }
+        XCTAssertTrue(isbn.isHittable && lookup.isHittable)
+        let restoredIssue = app.descendants(matching: .any).matching(identifier: "definition-error-isbn").firstMatch
+        XCTAssertTrue(restoredIssue.waitForExistence(timeout: 5),
+                      "Expected the independent ISBN error between \(isbn.debugDescription) and \(lookup.debugDescription).")
+        XCTAssertEqual(restoredIssue.label, "Error. Enter an ISBN-10 or ISBN-13 to look up.")
+        isbn.tap()
+        isbn.typeText("9780743499927")
+        for _ in 0..<12 where !findCovers.isHittable { app.swipeUp() }
+        XCTAssertTrue(findCovers.isHittable)
+        findCovers.tap()
+        XCTAssertTrue(chooser.waitForExistence(timeout: 30))
+        let publisherCover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@", "cover-choice-", "Simon & Schuster", "ISBN match")).firstMatch
+        for _ in 0..<3 where !publisherCover.isHittable { app.swipeUp() }
         XCTAssertTrue(publisherCover.isHittable)
+        let assetID = String(publisherCover.identifier.dropFirst("cover-choice-".count))
+        XCTAssertFalse(assetID.isEmpty)
         publisherCover.tap()
-        XCTAssertTrue(app.buttons["Remove cover"].waitForExistence(timeout: 15))
-        let credit = app.staticTexts["Simon & Schuster · 600 × 900 px"]
-        for _ in 0..<3 where !credit.isHittable { app.swipeDown() }
-        XCTAssertTrue(credit.exists)
+        let chooserClosed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: chooser)
+        XCTAssertEqual(XCTWaiter.wait(for: [chooserClosed], timeout: 10), .completed, "Choosing an eligible cover should return to the editor.")
+
+        let preview = app.descendants(matching: .any).matching(identifier: "definition-cover-preview-" + assetID).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 10), "The draft should display the selected publisher artwork. \(app.debugDescription)")
+        let credit = app.staticTexts["definition-cover-credit"]
+        XCTAssertTrue(credit.waitForExistence(timeout: 5))
+        XCTAssertEqual(credit.label, "Simon & Schuster · 600 × 900 px")
+        let remove = app.buttons["definition-remove-cover"].firstMatch
+        for _ in 0..<5 where !remove.isHittable { app.swipeUp() }
+        XCTAssertTrue(remove.isHittable, "The selected cover should be removable from this draft.")
     }
 }

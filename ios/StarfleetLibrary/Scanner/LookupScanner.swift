@@ -78,7 +78,7 @@ struct LookupScanner: View {
                     }
                 } header: { Text("Barcode") }
             }
-            .navigationTitle("Scan barcode").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Scan Barcode").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .task {
                 guard DataScannerViewController.isSupported else {

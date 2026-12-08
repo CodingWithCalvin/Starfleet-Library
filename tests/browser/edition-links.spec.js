@@ -139,10 +139,22 @@ test('members compare existing editions and explicitly review a link before the 
     const voted = reader.waitForResponse(r => r.url().endsWith('/review') && r.request().method() === 'POST');
     await review.getByRole('button', {name:'Approve edition link'}).click();
     expect((await voted).ok()).toBe(true);
-    await page.goto('/?view=admin');
-    await page.getByLabel('Search all definitions').fill(source.metadata.isbn);
-    await page.locator('#admin-search').getByRole('button', {name:'Search',exact:true}).click();
-    const row = page.locator('#admin-definitions tbody tr').filter({hasText:source.metadata.isbn});
+    await page.goto('/?view=catalog');
+    const catalogSearch = page.getByRole('searchbox');
+    await catalogSearch.fill(title);
+    const approvedWork = page.locator(`[data-toggle-work="${source.workId}"]`);
+    await expect(approvedWork).toHaveAttribute('aria-expanded', 'false');
+    // The ebook and comic have the same title but belong to different works.
+    await expect(page.locator('#content tbody tr:visible')).toHaveCount(3);
+    await expect(page.locator(`#content [data-edition="${target.id}"]`)).toBeVisible();
+    await approvedWork.click();
+    const linkedRows = page.locator(`tr[data-work-edition="${source.workId}"]:visible`);
+    await expect(linkedRows).toHaveCount(2);
+    await expect(linkedRows.filter({hasText:source.metadata.isbn})).toContainText('Review edition link and featured cover');
+    await expect(linkedRows.filter({hasText:sibling.metadata.isbn})).not.toContainText('Review edition link and featured cover');
+    await catalogSearch.fill(source.metadata.isbn);
+    await expect(approvedWork).toHaveCount(0);
+    const row = page.locator('#content tbody tr').filter({hasText:source.metadata.isbn});
     // Only the approved paperback/hardcover link is visible until the ebook link passes review.
     await row.getByRole('button', {name:'2 linked editions',exact:true}).click();
     await expect(dialog.getByRole('heading', {name:'Linked editions',exact:true})).toBeVisible();

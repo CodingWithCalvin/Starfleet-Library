@@ -66,13 +66,20 @@ public static class ModerationEndpoints
             report.ClosedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(); report.Resolution = request.Reason.Trim();
             Audit(db, context, id, "report.resolved", request.Reason); await db.SaveChangesAsync(); return Results.NoContent();
         });
-        admin.MapGet("/definitions", async (LibraryDatabase db, string? q, int? skip, CancellationToken ct) =>
+        admin.MapGet("/definitions", async (LibraryDatabase db, string? q, int? skip, bool? includeMetadata, CancellationToken ct) =>
         {
             var query = db.Definitions.AsNoTracking(); var search = q?.Trim() ?? "";
             if (search.Length > 200) return Results.BadRequest();
             var (total, page) = await CatalogSearch.PageAsync(query, search, skip, ct);
-            var rows = await page
-                .Select(x => new { x.Id, x.WorkId, x.Title, x.Isbn13, x.Version, x.Withdrawn,
+            var catalogPage = page.Select(d => new { definition = d, snapshot = (string?)null, cover = (string?)null });
+            if (includeMetadata == true)
+                catalogPage = page.Select(d => new { definition = d, snapshot = d.ApprovedMetadata ?? db.Proposals
+                    .Where(p => p.EditionId == d.Id && p.BaseVersion == d.Version)
+                    .OrderByDescending(p => p.State == ReviewState.Pending).ThenByDescending(p => p.SubmittedAt).ThenBy(p => p.Id)
+                    .Select(p => p.Metadata).FirstOrDefault(), cover = d.CoverAssetId });
+            var rows = await (from item in catalogPage
+                let x = item.definition
+                select new { x.Id, x.WorkId, x.Title, x.Isbn13, x.Version, x.Withdrawn, item.snapshot, item.cover,
                     available = !x.Withdrawn && x.Version > 0 && x.ApprovedMetadata != null,
                     pendingProposalId = db.Proposals.Where(p => !x.Withdrawn && p.EditionId == x.Id && p.BaseVersion == x.Version && p.State == ReviewState.Pending)
                         .OrderByDescending(p => p.SubmittedAt).ThenBy(p => p.Id).Select(p => (Guid?)p.Id).FirstOrDefault() }).ToArrayAsync(ct);
@@ -81,9 +88,19 @@ public static class ModerationEndpoints
             var pending = await db.Proposals.AsNoTracking().Where(p => pendingIds.Contains(p.Id) && p.State == ReviewState.Pending)
                 .Select(p => new { p.Id, TargetEditionId = p.WorkLink == null ? (Guid?)null : p.WorkLink.TargetEditionId,
                     CoverEditionId = p.WorkCover == null ? (Guid?)null : p.WorkCover.CoverEditionId }).ToDictionaryAsync(p => p.Id, ct);
-            return Results.Ok(new { total, items = rows.Select(row => new { row.Id, row.WorkId, row.Title, row.Isbn13, row.Version, row.Withdrawn,
-                linkedEditionCount = row.available ? counts.GetValueOrDefault(row.WorkId) : 0,
-                row.pendingProposalId, pendingProposal = row.pendingProposalId is { } id ? pending.GetValueOrDefault(id) : null }) });
+            var covers = includeMetadata == true ? await WorkCovers.ResolveAsync(db, rows.Select(row => row.WorkId), ct) : null;
+            return Results.Ok(new { total, items = rows.Select(row =>
+            {
+                var linkedEditionCount = row.available ? counts.GetValueOrDefault(row.WorkId) : 0;
+                var pendingProposal = row.pendingProposalId is { } id ? pending.GetValueOrDefault(id) : null;
+                if (covers is null)
+                    return (object)new { row.Id, row.WorkId, row.Title, row.Isbn13, row.Version, row.Withdrawn,
+                        linkedEditionCount, row.pendingProposalId, pendingProposal };
+                object metadata = row.snapshot is { } json ? CatalogEndpoints.ApprovedMetadata(json) :
+                    new { row.Title, isbn = row.Isbn13 ?? "", coverAssetId = row.cover };
+                return new { row.Id, row.WorkId, row.Title, row.Isbn13, row.Version, row.Withdrawn, linkedEditionCount,
+                    row.pendingProposalId, pendingProposal, metadata, featuredCoverAssetId = covers.GetValueOrDefault(row.WorkId) };
+            }) });
         });
         admin.MapGet("/definitions/{id:guid}", async (Guid id, LibraryDatabase db, CancellationToken ct) =>
         {

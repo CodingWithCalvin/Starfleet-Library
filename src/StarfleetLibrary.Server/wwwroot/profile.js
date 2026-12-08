@@ -97,7 +97,7 @@ export function accountMenu(signIn) {
     document.getElementById('guest-preferences').hidden = !!member;
     if (!member) {
       for (const name of ['aria-expanded','aria-haspopup','aria-controls']) button.removeAttribute(name);
-      button.textContent = 'Sign in';
+      button.textContent = 'Sign In';
       return;
     }
     button.setAttribute('aria-haspopup','menu');
@@ -159,8 +159,8 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
         <button data-action="revoke">Sign out everywhere</button></div>
     </section>
     <section class="profile-card"><h2>Library and sharing</h2><div class="actions">
-      <button data-go="import">Import collection</button><button data-action="export">Export my library</button>
-      <button data-go="friends">Friends and collection sharing</button></div></section>
+      <button data-go="import">Import Collection</button><button data-action="export">Export my library</button>
+      <button data-go="friends">Friends</button></div></section>
     <section class="profile-card delete-account"><h2>Delete account</h2>
       <p>Permanently delete your account and personal library, including your wishlist and notes. This cannot be undone. Your contributed book definitions stay in the shared catalog, and other members keep their copies.</p>
       ${member.hasPassword ? '' : '<p id="delete-password-help">Set up email sign-in under Sign-in and security first. Your current password is required to confirm deletion.</p>'}

@@ -25,16 +25,16 @@ struct GuideScreen: View {
             if !session.isSignedIn { AccountScreen() }
             else {
                 guideContent
-                    .navigationTitle("Buying guide")
+                    .navigationTitle("Buying Guide")
                     .searchable(text: $query, prompt: "Title, ISBN or reason")
                     .toolbar {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             Button { showFilters = true } label: { Label("Filters", systemImage: "line.3.horizontal.decrease.circle") }
                             Menu {
-                                Button { ShelfPrint.buyingGuide(visible) } label: { Label("Print buying guide", systemImage: "printer") }
-                                ShareLink(item: printable, subject: Text("Starfleet Library buying guide")) { Label("Share list", systemImage: "square.and.arrow.up") }
-                                NavigationLink { ScanScreen() } label: { Label("Scan barcode", systemImage: "barcode.viewfinder") }
-                            } label: { Label("Guide options", systemImage: "ellipsis.circle") }
+                                Button { ShelfPrint.buyingGuide(visible) } label: { Label("Print Buying Guide", systemImage: "printer") }
+                                ShareLink(item: printable, subject: Text("Starfleet Library Buying Guide")) { Label("Share List", systemImage: "square.and.arrow.up") }
+                                NavigationLink { ScanScreen() } label: { Label("Scan Barcode", systemImage: "barcode.viewfinder") }
+                            } label: { Label("Guide Options", systemImage: "ellipsis.circle") }
                         }
                     }
                     .sheet(isPresented: $showFilters) { filters }
@@ -115,7 +115,7 @@ struct GuideScreen: View {
                 }
                 Button("Reset filters") { filter = GuideFilter() }
             }
-            .navigationTitle("Filter buying guide").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Filter Buying Guide").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showFilters = false } } }
         }
         .onChange(of: filter.shelf.series) { _, series in

@@ -82,8 +82,8 @@ test('the owner chooses the profile details that accompany their collection', as
     await expect(publicHeading).not.toContainText(location);
     await expectPicture(publicHeading);
     expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await visitor.getByRole('button', {name:'Book catalog', exact:true}).click();
-    await expect(publicHeading.getByRole('heading', {name:'Book catalog'})).toBeVisible();
+    await visitor.getByRole('button', {name:'Book Catalog', exact:true}).click();
+    await expect(publicHeading.getByRole('heading', {name:'Book Catalog'})).toBeVisible();
     await expect(publicHeading).not.toContainText(bio);
     await expect(publicHeading.locator('img')).toHaveCount(0);
 

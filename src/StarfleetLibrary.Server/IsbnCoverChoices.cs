@@ -7,53 +7,101 @@ namespace StarfleetLibrary.Server;
 
 internal static partial class IsbnCoverLookup
 {
-    internal sealed record Choice(UploadedImage Image, string Source);
+    internal sealed record Choice(UploadedImage Image, string Source, string MatchType, string? Title, string? Authors, int? Year);
+    private sealed record LibraryCover(long Id, string MatchType, string? Title = null, string? Authors = null, int? Year = null);
     internal sealed record Choices(List<Choice> Covers, bool Incomplete);
 
-    internal static async Task<Choices> FindChoicesAsync(HttpClient client, string isbn, CancellationToken ct)
+    internal static async Task<Choices> FindChoicesAsync(HttpClient client, string? isbn, string? title, string? publisherPage, CancellationToken ct,
+        bool searchByTitle = false, string? authors = null)
     {
-        var covers = new List<Choice>();
-        var incomplete = false;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(18));
 
-        async Task<T?> Attempt<T>(Func<CancellationToken, Task<T?>> read) where T : class
+        async Task<(T? Value, bool Incomplete)> Attempt<T>(Func<CancellationToken, Task<T?>> read, int seconds = 5, bool enabled = true) where T : class
         {
-            ct.ThrowIfCancellationRequested();
-            using var provider = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
-            provider.CancelAfter(TimeSpan.FromSeconds(5));
+            if (!enabled) return (null, false);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
             try
             {
-                provider.Token.ThrowIfCancellationRequested();
-                return await read(provider.Token);
+                deadline.Token.ThrowIfCancellationRequested();
+                return (await read(deadline.Token), false);
             }
             catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or TimeoutException or JsonException or CatalogException)
             {
                 ct.ThrowIfCancellationRequested();
-                incomplete = true;
-                return null;
+                return (null, true);
             }
         }
 
-        async Task AddImage(Uri url, string attribution)
+        async Task<(UploadedImage? Value, bool Incomplete)> PenguinRandomHouse()
         {
-            var image = await Attempt(token => FetchAsync(client, url, token));
-            if (image != null && !covers.Any(c => c.Image.Jpeg.AsSpan().SequenceEqual(image.Jpeg)))
-                covers.Add(new(image, attribution));
+            if (isbn is null) return (null, false);
+            var large = await Attempt(token => FetchAsync(client, new Uri($"https://images.penguinrandomhouse.com/cover/m/{isbn}?alt=none"),
+                token, CoverStorage.PublisherMaximumEdge));
+            if (large.Value != null) return large;
+            var standard = await Attempt(token => FetchAsync(client, new Uri($"https://images.penguinrandomhouse.com/cover/{isbn}?alt=none"), token));
+            return (standard.Value, large.Incomplete || standard.Incomplete);
         }
 
-        await AddImage(new Uri($"https://covers.openlibrary.org/b/isbn/{isbn}-L.jpg?default=false"), "Open Library");
-        await AddImage(new Uri($"https://images.penguinrandomhouse.com/cover/{isbn}?alt=none"), "Penguin Random House");
-        var ids = await Attempt<long[]>(token => EditionCoverIdsAsync(client, isbn, token));
-        foreach (var id in ids ?? [])
+        var hasIsbn = isbn != null;
+        var hasTitle = searchByTitle && !string.IsNullOrWhiteSpace(title);
+        var simon = Attempt(token => SimonSchusterCoverLookup.FindAsync(client, isbn!, title, publisherPage, token), seconds: 10, enabled: hasIsbn);
+        var penguin = PenguinRandomHouse();
+        var fetched = new HashSet<long>();
+        var library = Attempt(token => FetchAsync(client, new Uri($"https://covers.openlibrary.org/b/isbn/{isbn}-L.jpg?default=false"), token, fetchedLibraryIds: fetched), enabled: hasIsbn);
+        var editionIds = Attempt<long[]>(token => EditionCoverIdsAsync(client, isbn!, token), seconds: 8, enabled: hasIsbn);
+        var byAuthor = Attempt<LibraryCover[]>(token => WorkCoversAsync(client, title!, authors, token), seconds: 10, enabled: hasTitle && !string.IsNullOrWhiteSpace(authors));
+        var byTitle = Attempt<LibraryCover[]>(token => WorkCoversAsync(client, title!, null, token), seconds: 10, enabled: hasTitle);
+        await Task.WhenAll(simon, penguin, library, editionIds, byAuthor, byTitle);
+
+        var covers = new List<Choice>();
+        var ids = await editionIds;
+        var authorMatches = await byAuthor;
+        var titleMatches = await byTitle;
+        var incomplete = ids.Incomplete || authorMatches.Incomplete || titleMatches.Incomplete;
+        static int Rank(string type) => type == "isbn" ? 0 : type == "titleAuthor" ? 1 : 2;
+        void Add((UploadedImage? Value, bool Incomplete) result, string source, LibraryCover? match = null)
         {
-            if (covers.Count == 6) break;
-            await AddImage(new Uri($"https://covers.openlibrary.org/b/id/{id}-L.jpg?default=false"), "Open Library");
+            incomplete |= result.Incomplete;
+            if (result.Value is not { } image) return;
+            var candidate = new Choice(image, source, match?.MatchType ?? "isbn", match?.Title, match?.Authors, match?.Year);
+            var duplicate = covers.FindIndex(c => c.Image.Jpeg.AsSpan().SequenceEqual(image.Jpeg));
+            if (duplicate < 0) covers.Add(candidate);
+            else if (Rank(candidate.MatchType) < Rank(covers[duplicate].MatchType)) covers[duplicate] = candidate;
         }
+
+        Add(await simon, "Simon & Schuster");
+        Add(await penguin, "Penguin Random House");
+        Add(await library, "Open Library");
+
+        var exact = (ids.Value ?? []).Select(id => new LibraryCover(id, "isbn")).ToArray();
+        var known = exact.Select(c => c.Id).ToHashSet();
+        var authored = (authorMatches.Value ?? []).Where(c => known.Add(c.Id)).ToArray();
+        var titleOnly = (titleMatches.Value ?? []).Where(c => known.Add(c.Id)).ToArray();
+        var alternatives = authored.Take(1).Concat(titleOnly.Take(1)).Concat(authored.Skip(1)).Concat(titleOnly.Skip(1)).ToArray();
+
+        async Task Fill(IEnumerable<LibraryCover> matches, int limit)
+        {
+            foreach (var match in matches)
+            {
+                if (covers.Count >= limit) break;
+                if (fetched.Contains(match.Id)) continue;
+                var url = new Uri($"https://covers.openlibrary.org/b/id/{match.Id}-L.jpg?default=false");
+                Add(await Attempt(token => FetchAsync(client, url, token, fetchedLibraryIds: fetched)), "Open Library", match);
+            }
+        }
+
+        const int maximum = 6;
+        // Keep room for two distinct work-cover alternatives even when the exact edition lists many images.
+        await Fill(exact, alternatives.Length > 0 ? maximum - 2 : maximum);
+        await Fill(alternatives, Math.Min(maximum, covers.Count + 2));
+        await Fill(exact, maximum);
+        await Fill(alternatives, maximum);
         ct.ThrowIfCancellationRequested();
-        if (covers.Count != 0) return new(covers, incomplete);
+        if (covers.Count != 0) return new(covers.OrderBy(c => Rank(c.MatchType)).ToList(), incomplete);
         if (incomplete) throw new CatalogException("A cover provider could not complete the search. Try again or upload a cover.", 503);
-        throw new CatalogException("No cover was found for this ISBN. You can upload one.", 404);
+        throw new CatalogException(hasTitle ? "No matching covers were found. You can upload one." : "No cover was found for this ISBN. You can upload one.", 404);
     }
 
     private static async Task<long[]?> EditionCoverIdsAsync(HttpClient client, string isbn, CancellationToken ct)
@@ -63,7 +111,7 @@ internal static partial class IsbnCoverLookup
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Accept.ParseAdd("application/json");
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await OpenLibraryMetadata.SendAsync(client, request, ct);
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone) return [];
             if (response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
                 or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)

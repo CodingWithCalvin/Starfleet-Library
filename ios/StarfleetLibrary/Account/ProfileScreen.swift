@@ -118,8 +118,8 @@ struct ProfileScreen: View {
             }
             EmailLinkEntry()
             Section("Library and sharing") {
-                NavigationLink("Friends and sharing") { FriendsScreen() }
-                NavigationLink("Import collection") { ImportsScreen() }
+                NavigationLink("Friends And Sharing") { FriendsScreen() }
+                NavigationLink("Import Collection") { ImportsScreen() }
                 Button("Export my library") {
                     feedback.run("export") {
                         let library = try await session.get("/api/collection")
@@ -269,7 +269,7 @@ private struct DeleteAccountScreen: View {
                 feedback.feedback("delete")
             }
         }
-        .navigationTitle("Delete account")
+        .navigationTitle("Delete Account")
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         .disabled(feedback.active != nil)
     }

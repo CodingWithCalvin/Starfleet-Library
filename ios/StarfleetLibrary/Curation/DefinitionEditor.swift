@@ -23,19 +23,21 @@ struct DefinitionEditor: View {
     @State private var searchResults: [JSON] = []
     @State private var works: [JSON]
     private static let arcs = ShelfReference.shared.arcs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    @State private var errorField = ""
-    @State private var errorText = ""
+    @State private var fieldErrors: [String: (value: String, message: String)] = [:]
     @State private var status = ""
     @State private var titleStatus = ""
     @State private var workStatus = ""
+    @State private var coverError: (field: String, message: String, context: CoverSearchContext)?
     @State private var coverCaption = ""
     @State private var coverActivity = ""
     @State private var coverSearch: Task<Void, Never>?
     @State private var coverChoices: ISBNCoverChoices?
+    @State private var showSelectedCover = false
     @State private var busy = false
     @State private var loading = ""
     @State private var lookupRevision = 0
     @State private var scrollRequest = 0
+    @State private var scrollField = ""
     @State private var knownEditions: [JSON] = []
     @State private var matchedRetailCode: ScanCode?
     @State private var scannedOnEntry = false
@@ -73,27 +75,35 @@ struct DefinitionEditor: View {
                 if previous == "authors" { draft.finishAuthorEntry() }
             }
             .onChange(of: scrollRequest) { _, _ in
-                withAnimation { proxy.scrollTo(errorField, anchor: .center) }
+                withAnimation { proxy.scrollTo(scrollField, anchor: .center) }
             }
         }
-        .navigationTitle(draft.locked ? "Revise definition" : "Submit a book")
+        .navigationTitle(draft.locked ? "Revise Definition" : "Submit A Book")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadPublishers() }
         .sheet(isPresented: $choosingPublisher) {
             PublisherSelectionSheet(value: binding("publisher"), directory: draft.publishers,
                                     loadError: publisherLoadError, retry: loadPublishers)
         }
-        .onChange(of: draft["isbn"]) { _, _ in endCoverLookup() }
-        .onChange(of: draft["coverAssetId"]) { _, _ in endCoverLookup() }
+        .onChange(of: coverSearchContext) { _, _ in
+            endCoverLookup()
+            clearChangedCoverError()
+        }
         .onDisappear {
             if coverSearch != nil { endCoverLookup() }
         }
-        .sheet(item: $coverChoices) { choices in
-            ISBNCoverChooser(choices: choices, title: draft["title"]) { id in
-                if coverChoices?.id == choices.id,
-                   let asset = choices.choice(id, forISBN: draft["isbn"], currentCoverID: draft["coverAssetId"]) {
-                    selectCover(asset)
-                }
+        .sheet(item: $coverChoices, onDismiss: {
+            if showSelectedCover {
+                showSelectedCover = false
+                scrollField = "selected-cover"
+                scrollRequest += 1
+            }
+        }) { choices in
+            ISBNCoverChooser(choices: choices, title: draft["title"], cancel: { coverChoices = nil }) { id in
+                guard let asset = choices.choice(id, for: coverSearchContext) else { return }
+                selectCover(asset)
+                showSelectedCover = true
+                coverChoices = nil
             }
         }
         .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images)
@@ -107,18 +117,18 @@ struct DefinitionEditor: View {
             NavigationStack {
                 Group {
                     if knownEditions.count == 1, let edition = knownEditions.first {
-                        EditionScreen(edition: edition)
+                        CatalogBookScreen(id: edition["id"].text, edition: edition)
                     } else {
                         List(knownEditions, id: \.recordID) { edition in
                             NavigationLink {
-                                EditionScreen(edition: edition)
+                                CatalogBookScreen(id: edition["id"].text, edition: edition)
                             } label: {
                                 VStack(alignment: .leading) {
                                     Text(edition["metadata"]["title"].text)
                                     Text(edition["metadata"]["publisherIdentifier"].text).font(.caption)
                                 }
                             }
-                        }.navigationTitle("Matching editions")
+                        }.navigationTitle("Matching Editions")
                     }
                 }
                 .toolbar {
@@ -179,10 +189,10 @@ struct DefinitionEditor: View {
             if !draft.locked && !draft.readOnly("isbn") {
                 DisclosureGroup("Search by title") {
                     TextField("Book title to search", text: $titleQuery)
-                        .onChange(of: titleQuery) { _, _ in resetLookup() }.id("title-query")
+                        .onChange(of: titleQuery) { _, _ in resetLookup(for: "title-query") }.id("title-query")
                     errorLine("title-query")
                     TextField("Author (optional)", text: $authorQuery)
-                        .onChange(of: authorQuery) { _, _ in resetLookup() }.id("author-query")
+                        .onChange(of: authorQuery) { _, _ in resetLookup(for: "author-query") }.id("author-query")
                     errorLine("author-query")
                     Button("Find editions") { Task { await lookupTitle() } }.disabled(busy)
                     if loading == "title-query" { ProgressView("Searching editions") }
@@ -284,8 +294,17 @@ struct DefinitionEditor: View {
     private var coverSection: some View {
         Section("Cover artwork") {
             if !draft["coverAssetId"].isEmpty {
-                CoverImage(assetID: draft["coverAssetId"], title: draft["title"]).frame(width: 100, height: 150)
-                if !coverCaption.isEmpty { Text(coverCaption).font(.caption).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 4) {
+                    CoverImage(assetID: draft["coverAssetId"], title: draft["title"])
+                        .frame(width: 100, height: 150)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Selected cover for " + draft["title"])
+                        .accessibilityIdentifier("definition-cover-preview-" + draft["coverAssetId"])
+                    if !coverCaption.isEmpty {
+                        Text(coverCaption).font(.caption).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("definition-cover-credit")
+                    }
+                }.id("selected-cover")
             }
             VStack(alignment: .leading, spacing: 6) {
                 Button {
@@ -316,16 +335,14 @@ struct DefinitionEditor: View {
     }
 
     @ViewBuilder private var coverActions: some View {
-        Button("ISBN covers") { findCover(publisherOnly: false) }
-            .accessibilityLabel("Find cover by ISBN")
-        Button("Publisher cover") { findCover(publisherOnly: true) }
-            .accessibilityLabel("Find publisher cover")
+        Button("Find Covers") { findCovers() }
+            .disabled(coverSearch != nil)
         if !draft["coverAssetId"].isEmpty {
             Button("Remove", role: .destructive) {
                 endCoverLookup()
                 draft.edit("coverAssetId", "")
                 coverCaption = ""
-            }.accessibilityLabel("Remove cover")
+            }.accessibilityLabel("Remove cover").accessibilityIdentifier("definition-remove-cover")
         }
     }
 
@@ -363,38 +380,57 @@ struct DefinitionEditor: View {
 
     private func binding(_ key: String) -> Binding<String> {
         Binding(get: { draft[key] }, set: { value in
-            if key == "isbn" { resetLookup() }
-            if errorField == key { errorText = "" }
+            guard value != draft[key] else { return }
+            if key == "isbn" { resetLookup(for: key) }
+            fieldErrors.removeValue(forKey: key)
             draft.edit(key, value)
+            clearChangedCoverError()
         })
     }
 
-    @ViewBuilder private func errorLine(_ key: String) -> some View {
-        if errorField == key && !errorText.isEmpty {
-            CurationNotice(message: errorText)
-                .accessibilityIdentifier("definition-error-" + key)
+    private func clearChangedCoverError() {
+        if let issue = coverError, coverSearchContext.changedInput(for: issue.field, since: issue.context) {
+            coverError = nil
         }
     }
 
-    private func setError(_ key: String, _ error: String) {
-        errorField = key
-        errorText = error
+    @ViewBuilder private func errorLine(_ key: String) -> some View {
+        if let issue = fieldErrors[key], issue.value == draft[key] {
+            CurationNotice(message: issue.message)
+                .accessibilityIdentifier("definition-error-" + key)
+        }
+        if let issue = coverError, issue.field == key, !coverSearchContext.changedInput(for: key, since: issue.context) {
+            CurationNotice(message: issue.message)
+                .accessibilityIdentifier("definition-cover-error-" + key)
+        }
+    }
+
+    private func setError(_ key: String, _ error: String, forCoverSearch: Bool = false) {
+        if forCoverSearch {
+            coverError = (field: key, message: error, context: coverSearchContext)
+            if ["title", "isbn", "authors"].contains(key) && !draft.readOnly(key) {
+                focusedField = key
+            }
+        } else {
+            fieldErrors[key] = (value: draft[key], message: error)
+        }
+        scrollField = key
         scrollRequest += 1
     }
 
-    private func resetLookup() {
+    private func resetLookup(for field: String) {
         lookupRevision += 1
         searchResults = []
         status = ""
         titleStatus = ""
-        if ["isbn", "title-query", "author-query"].contains(errorField) { errorText = "" }
+        fieldErrors.removeValue(forKey: field)
     }
 
     private func run(_ field: String, operation: () async throws -> Void) async {
         guard !busy else { return }
         busy = true
         loading = field
-        errorText = ""
+        fieldErrors.removeValue(forKey: field)
         let revision = lookupRevision
         defer { busy = false; loading = "" }
         do { try await operation() }
@@ -413,37 +449,33 @@ struct DefinitionEditor: View {
         return normalized
     }
 
-    private func findCover(publisherOnly: Bool) {
-        guard !busy else { return }
-        endCoverLookup()
-        let isbn = draft["isbn"]
-        let currentCoverID = draft["coverAssetId"]
-        guard !isbn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { setError("isbn", "Enter an ISBN to find a cover."); return }
-        guard let path = isbnPath(isbn) else { setError("isbn", "Enter a valid ISBN."); return }
-        let query = publisherOnly ? draft.publisherCoverQuery : [:]
-        errorText = ""
-        coverActivity = publisherOnly ? "Finding publisher cover…" : "Finding covers…"
+    private var coverSearchContext: CoverSearchContext {
+        CoverSearchContext(isbn: draft["isbn"], query: draft.coverSearchQuery, currentCoverID: draft["coverAssetId"])
+    }
+
+    private func findCovers() {
+        guard !busy && coverSearch == nil else { return }
+        let context = coverSearchContext
+        coverError = nil
+        coverActivity = "Finding covers…"
         coverSearch = Task {
             defer { if !Task.isCancelled { coverActivity = ""; coverSearch = nil } }
             do {
-                let endpoint = "/api/covers/isbn/" + path + (publisherOnly ? "" : "/choices")
-                let response = try await session.post(endpoint, query: query)
-                guard !Task.isCancelled, isbn == draft["isbn"], currentCoverID == draft["coverAssetId"] else { return }
-                if publisherOnly {
-                    selectCover(response)
+                let body = try context.requestBody()
+                focusedField = nil
+                let response = try await session.post("/api/covers/choices", body)
+                guard !Task.isCancelled, context == coverSearchContext else { return }
+                let choices = try ISBNCoverChoices(response: response, context: context)
+                if choices.covers.isEmpty {
+                    setError("coverAssetId", choices.incomplete
+                        ? "No covers were returned. Some sources could not be reached. Try again."
+                        : "No covers found for these book details.", forCoverSearch: true)
                 } else {
-                    let choices = try ISBNCoverChoices(response: response, isbn: isbn, currentCoverID: currentCoverID)
-                    if choices.covers.isEmpty {
-                        setError("coverAssetId", choices.incomplete
-                            ? "No covers were returned. Some sources could not be reached. Try again."
-                            : "No covers found for this ISBN.")
-                    } else {
-                        coverChoices = choices
-                    }
+                    coverChoices = choices
                 }
             } catch {
-                if !Task.isCancelled, isbn == draft["isbn"], currentCoverID == draft["coverAssetId"] {
-                    setError("coverAssetId", error.localizedDescription)
+                if !Task.isCancelled, context == coverSearchContext {
+                    setError((error as? APIError)?.field ?? "coverAssetId", error.localizedDescription, forCoverSearch: true)
                 }
             }
         }
@@ -547,6 +579,7 @@ struct DefinitionEditor: View {
     private func submit() async {
         draft.finishAuthorEntry()
         if let (key, problem) = draft.issue { setError(key, problem); return }
+        endCoverLookup()
         await run("submit") {
             let path = draft.row.map { "/api/spreadsheet-imports/validation/" + $0["id"].text + "/submit" } ?? "/api/proposals"
             _ = try await session.post(path, draft.submission)

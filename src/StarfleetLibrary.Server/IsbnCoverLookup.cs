@@ -33,15 +33,22 @@ internal static partial class IsbnCoverLookup
             }
         }
         if (unavailable) throw new CatalogException("A cover provider could not complete the search. Try again or upload a cover.", 503);
-        throw new CatalogException(publisherOnly ? "No publisher cover was found for this ISBN. Try Find cover by ISBN or upload one."
+        throw new CatalogException(publisherOnly ? "No publisher cover was found for this ISBN. Try Find Covers to search other sources, or upload a cover."
             : "No cover was found for this ISBN. You can upload one.", 404);
     }
 
-    private static async Task<UploadedImage?> FetchAsync(HttpClient client, Uri source, CancellationToken ct, int maximumEdge = CoverStorage.MaximumEdge)
+    private static async Task<UploadedImage?> FetchAsync(HttpClient client, Uri source, CancellationToken ct, int maximumEdge = CoverStorage.MaximumEdge, ISet<long>? fetchedLibraryIds = null)
     {
         var url = source;
+        long? previousId = null;
         for (var redirects = 0; redirects <= 4; redirects++)
         {
+            if (fetchedLibraryIds != null && url.Host == "covers.openlibrary.org" && LibraryImageId().Match(url.AbsolutePath) is { Success: true } match &&
+                long.TryParse(match.Groups[1].Value, out var id))
+            {
+                if (id != previousId && !fetchedLibraryIds.Add(id)) return null;
+                previousId = id;
+            }
             using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
             if (response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Found or HttpStatusCode.SeeOther
                 or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
@@ -75,6 +82,9 @@ internal static partial class IsbnCoverLookup
         if (url.Host == "archive.org") return ArchiveCoverPath().IsMatch(url.AbsolutePath);
         return ArchiveMirror().IsMatch(url.Host) && url.AbsolutePath == "/view_archive.php";
     }
+
+    [GeneratedRegex(@"^/b/id/([0-9]+)-L\.jpg$", RegexOptions.CultureInvariant)]
+    private static partial Regex LibraryImageId();
 
     [GeneratedRegex(@"^/download/(?:olcovers[0-9]+|[sml]_covers_[0-9]+)/", RegexOptions.CultureInvariant)]
     private static partial Regex ArchiveCoverPath();

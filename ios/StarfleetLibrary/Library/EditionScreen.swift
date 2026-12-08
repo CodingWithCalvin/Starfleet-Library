@@ -4,6 +4,42 @@ private extension JSON {
     var copyID: String { self["id"].text }
 }
 
+struct CatalogBookScreen: View {
+    @EnvironmentObject private var session: LibrarySession
+    let id: String
+    var edition: JSON = .null
+    var group: [ShelfRow] = []
+
+    var body: some View {
+        if session.isAdmin {
+            CurationContent(path: "/api/admin/definitions/" + id) { response in
+                let book = Self.managedEdition(response)
+                EditionScreen(edition: book, group: group, catalog: true, knownWithdrawn: book["withdrawn"].flag, management: response)
+            }
+        } else if !edition.isNull && edition["withdrawn"].isNull {
+            EditionScreen(edition: edition, group: group, catalog: true)
+        } else {
+            CurationContent(path: "/api/catalog/" + id) { published in
+                EditionScreen(edition: published, catalog: true)
+            }
+        }
+    }
+
+    static func managedEdition(_ response: JSON) -> JSON {
+        let definition = response["definition"]
+        let proposals = response["proposals"].items
+        let pending = proposals.first { $0["state"] == .number(0) && $0["baseVersion"] == definition["version"] }
+        var metadata = CurationLabels.unpack(definition["approvedMetadata"])
+        if metadata.isNull {
+            metadata = CurationLabels.unpack((pending ?? proposals.first)?["metadata"] ?? .null)
+        }
+        if metadata.isNull { metadata = .object(["title": definition["title"], "isbn": definition["isbn13"]]) }
+        return .object(["id": definition["id"], "workId": definition["workId"], "version": definition["version"],
+                        "withdrawn": definition["withdrawn"], "metadata": metadata, "linkedEditionCount": response["linkedEditionCount"],
+                        "pendingProposalId": pending?["id"] ?? .null])
+    }
+}
+
 struct EditionScreen: View {
     let edition: JSON
     var group: [ShelfRow] = []
@@ -11,6 +47,7 @@ struct EditionScreen: View {
     var catalog = false
     var knownWithdrawn = false
     var selectedCopy: JSON = .null
+    let management: JSON
 
     @EnvironmentObject private var session: LibrarySession
     @State private var copies = [JSON]()
@@ -20,17 +57,19 @@ struct EditionScreen: View {
     @State private var message = ""
     @State private var busy = false
     @State private var addIDs = [Int: String]()
-    init(edition: JSON, group: [ShelfRow] = [], shared: Bool = false, catalog: Bool = false, knownWithdrawn: Bool = false, selectedCopy: JSON = .null) {
+    init(edition: JSON, group: [ShelfRow] = [], shared: Bool = false, catalog: Bool = false, knownWithdrawn: Bool = false, selectedCopy: JSON = .null, management: JSON = .null) {
         self.edition = edition
         self.group = group
         self.shared = shared
         self.catalog = catalog
         self.knownWithdrawn = knownWithdrawn
         self.selectedCopy = selectedCopy
+        self.management = management
     }
 
     private var id: String { edition["id"].text }
     private var m: JSON { edition["metadata"] }
+    private var unpublished: Bool { !management.isNull && edition["version"].int == 0 }
     private var signed: Bool { session.isSignedIn && !shared }
     private var unique: [JSON] {
         var seen = Set<String>()
@@ -45,13 +84,13 @@ struct EditionScreen: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(m["title"].text).font(.title2.bold())
                         if !m["authors"].text.isEmpty { Text(m["authors"].text).foregroundStyle(.secondary) }
-                        Text(ShelfText.label(CurationLabels.formats, m["format"].int)).font(.caption.bold())
+                        Text(CurationLabels.choice(CurationLabels.formats, m["format"])).font(.caption.bold())
                     }
                     Spacer(minLength: 0)
                 }
                 if catalog, let label = edition.linkedEditionLabel {
                     NavigationLink {
-                        LinkedEditionsScreen(editionID: id) { linked in EditionScreen(edition: linked, catalog: true) }
+                        LinkedEditionsScreen(editionID: id) { linked in CatalogBookScreen(id: linked["id"].text, edition: linked) }
                     } label: { Label(label, systemImage: "link") }
                 }
                 let row = ShelfRow(edition: edition)
@@ -68,7 +107,10 @@ struct EditionScreen: View {
                 if m["pageCount"].int > 0 { fact("Pages", String(m["pageCount"].int)) }
                 if let url = URL(string: m["officialSourceUrl"].text), url.scheme == "https" { Link("Publisher or license-holder page", destination: url) }
                 fact("Source note", m["eligibilityNotes"].text)
-                if !edition["version"].isNull { fact("Approved revision", String(edition["version"].int)) }
+                if edition["version"].int > 0 { fact("Approved revision", String(edition["version"].int)) }
+            }
+            if session.isAdmin && !management.isNull {
+                CatalogManagementSections(response: management, edition: edition)
             }
             if knownWithdrawn || withdrawn {
                 Section { Label("This definition has been withdrawn. Existing copies are still in your library.", systemImage: "info.circle") }
@@ -83,11 +125,14 @@ struct EditionScreen: View {
                         }
                     }
                 }
-            } else {
+            } else if !unpublished {
                 if unique.count > 1 && (!catalog || edition.linkedEditionLabel == nil) {
                     Section("Other editions") {
                         ForEach(unique.filter { $0["id"].text != id }, id: \.self) { e in
-                            NavigationLink { EditionScreen(edition: e) } label: {
+                            NavigationLink {
+                                if catalog { CatalogBookScreen(id: e["id"].text, edition: e) }
+                                else { EditionScreen(edition: e) }
+                            } label: {
                                 Text([ShelfText.label(CurationLabels.formats, e["metadata"]["format"].int), e["metadata"]["isbn"].text].filter { !$0.isEmpty }.joined(separator: " · "))
                             }
                         }
@@ -95,12 +140,12 @@ struct EditionScreen: View {
                 }
                 if signed { memberActions }
                 else {
-                    NavigationLink("Sign in to add this book") { AccountScreen() }
-                    NavigationLink("Definition history") { HistoryScreen(editionID: id) }
+                    NavigationLink("Sign In To Add This Book") { AccountScreen() }
+                    NavigationLink("Definition History") { HistoryScreen(editionID: id) }
                 }
             }
         }
-        .navigationTitle("Book details").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Book Details").navigationBarTitleDisplayMode(.inline)
         .task(id: "\(id)|\(session.member["id"].text)|\(session.generation)") { await loadCopies() }
     }
 
@@ -139,13 +184,13 @@ struct EditionScreen: View {
         }
         Section("Community catalog") {
             if !knownWithdrawn && !withdrawn {
-                NavigationLink("Propose a correction") { DefinitionEditor(edition: edition) }
-                NavigationLink("Submit another format") { DefinitionEditor(related: edition) }
-                NavigationLink("Link editions") { EditionLinkScreen(edition: edition) }
-                NavigationLink("Choose featured cover") { FeaturedCoverScreen(edition: edition) }
+                NavigationLink("Propose A Correction") { DefinitionEditor(edition: edition) }
+                NavigationLink("Submit Another Format") { DefinitionEditor(related: edition) }
+                NavigationLink("Link Editions") { EditionLinkScreen(edition: edition) }
+                NavigationLink("Choose Featured Cover") { FeaturedCoverScreen(edition: edition) }
             }
-            NavigationLink("Definition history") { HistoryScreen(editionID: id) }
-            NavigationLink("Report a problem") { ReportScreen(subjectID: id, isProposal: false) }
+            NavigationLink("Definition History") { HistoryScreen(editionID: id) }
+            NavigationLink("Report A Problem") { ReportScreen(subjectID: id, isProposal: false) }
         }
     }
 
@@ -177,7 +222,7 @@ struct EditionScreen: View {
     }
 
     @MainActor private func loadCopies() async {
-        guard signed else { copies = []; return }
+        guard signed && !unpublished else { copies = []; return }
         do {
             let data = try await session.get("/api/collection")
             try Task.checkCancellation()
@@ -257,7 +302,7 @@ struct ShelfCopyEditor: View {
             }
         }
         .disabled(busy)
-        .navigationTitle("Edit copy")
+        .navigationTitle("Edit Copy")
         .onChange(of: ownership) { _, _ in
             if !canGrade { condition = nil }
             if errorField == "condition" { error = "" }

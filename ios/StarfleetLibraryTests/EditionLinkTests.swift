@@ -26,11 +26,11 @@ final class EditionLinkTests: XCTestCase {
             "state": .number(0), "metadata": ebook, "workLink": .object(["targetEdition": .object(["metadata": paperback])])
         ]
         let pending = ProposalWorkReview(.object(proposal))
-        XCTAssertEqual(pending.heading, "Link these editions")
+        XCTAssertEqual(pending.heading, "Link These Editions")
         XCTAssertEqual(pending.editionLabels.first, "E-book")
         XCTAssertEqual(pending.editionLabels.second, "Paperback")
         let summary = try XCTUnwrap(pending.summary)
-        XCTAssertEqual(summary, "Approval will link the e-book and paperback editions of “A Fury Scorned” as one book in Cover view. Each edition keeps its ISBN, and members keep their individual copies.")
+        XCTAssertEqual(summary, "Approval will link the e-book and paperback editions of “A Fury Scorned” as one book. Cover view groups linked editions under one cover. In the catalog table, expand their shared row to see each edition’s format and ISBN. Members keep their individual copies.")
         XCTAssertNil(pending.existingLinksNote)
         proposal["relatedEditions"] = .array([.object(["id": .string("another-edition")])])
         let group = try XCTUnwrap(ProposalWorkReview(.object(proposal)).existingLinksNote)
@@ -39,10 +39,10 @@ final class EditionLinkTests: XCTestCase {
 
         proposal["state"] = .number(1)
         let approved = ProposalWorkReview(.object(proposal))
-        XCTAssertEqual(approved.heading, "Editions linked")
+        XCTAssertEqual(approved.heading, "Editions Linked")
         XCTAssertNil(approved.existingLinksNote)
         XCTAssertTrue(try XCTUnwrap(approved.summary).contains("Approval linked"))
-        for (state, heading) in [(2, "Edition link rejected"), (3, "Edition link superseded")] {
+        for (state, heading) in [(2, "Edition Link Rejected"), (3, "Edition Link Superseded")] {
             proposal["state"] = .number(Double(state))
             let closed = ProposalWorkReview(.object(proposal))
             XCTAssertEqual(closed.heading, heading)
@@ -89,7 +89,7 @@ final class EditionLinkTests: XCTestCase {
 
     private func edition(id: String, work: String, version: Int, isbn: String, kind: Int = 0, cover: String = "") -> JSON {
         .object(["id": .string(id), "workId": .string(work), "version": .number(Double(version)),
-                 "metadata": .object(["title": .string("A Fury Scorned"), "kind": .number(Double(kind)),
+                 "metadata": .object(["title": .string("A Fury Scorned"), "kind": .number(Double(kind)), "format": .number(0),
                                       "isbn": .string(isbn), "coverAssetId": .string(cover)])])
     }
 

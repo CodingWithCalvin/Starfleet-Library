@@ -116,7 +116,7 @@ struct PublisherSelectionSheet: View {
                 }
             }
             .searchable(text: $query, prompt: "Find or propose a publisher")
-            .navigationTitle("Choose publisher").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Choose Publisher").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }

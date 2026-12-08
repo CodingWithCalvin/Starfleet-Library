@@ -35,7 +35,7 @@ test('email sign-in returns to the requested buying guide and survives a reload'
   await expect(dialog).not.toBeVisible();
   await expect(page.getByRole('searchbox')).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', {name:'Buying guide', exact:true})).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Buying Guide', exact:true})).toBeVisible();
   await expect(page.getByRole('searchbox')).toBeVisible();
 });
 

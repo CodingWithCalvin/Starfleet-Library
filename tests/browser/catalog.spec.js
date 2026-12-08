@@ -1,10 +1,23 @@
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
+test('library navigation and page headings use the same title-cased labels', async ({page, context, baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await page.goto('/?view=collection');
+  const nav = page.getByRole('navigation', {name:'Library', exact:true});
+  for (const name of ['Buying Guide', 'Import Collection', 'Book Catalog', 'Incomplete Metadata', 'Review Submissions', 'My Submissions']) {
+    const destination = nav.getByRole('button', {name, exact:true});
+    await destination.click();
+    await expect(destination).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', {name, level:1, exact:true})).toBeVisible();
+  }
+});
+
 test('public catalog exposes approved definitions and preserves filters after details',async({page})=>{
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto('/?view=catalog');
-  await expect(page.getByRole('heading',{name:'Book catalog',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Book Catalog',exact:true})).toBeVisible();
   await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('covers');
   await page.getByRole('searchbox').fill('Genesis');
   await expect(page.locator('.cover-tile').first()).toBeVisible();
@@ -17,7 +30,27 @@ test('public catalog exposes approved definitions and preserves filters after de
   await page.getByRole('button',{name:'Close and return to the list'}).click();
   await expect(page.getByRole('searchbox')).toHaveValue('Genesis');
   await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('table');
-  await expect(page.locator('tbody tr')).toHaveCount(2);
+  const table=page.getByRole('table');
+  const toggle=table.locator('[data-toggle-work]');
+  const editions=table.locator('tbody [data-edition]:visible');
+  await expect(table.locator('tbody tr:visible')).toHaveCount(1);
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await expect(editions).toHaveCount(0);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await expect(editions).toHaveCount(2);
+  await expect(table.getByRole('cell',{name:'Paperback',exact:true})).toBeVisible();
+  await expect(table.getByRole('cell',{name:'E-book',exact:true})).toBeVisible();
+  await editions.first().click();
+  await expect(page.getByRole('dialog').getByRole('heading',{name:'Definition details'})).toBeVisible();
+  await page.getByRole('button',{name:'Close and return to the list'}).click();
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await toggle.click();
+  await expect(editions).toHaveCount(0);
+  await page.getByRole('combobox',{name:'Format',exact:true}).selectOption({label:'Paperback'});
+  await expect(toggle).toHaveCount(0);
+  await expect(editions).toHaveCount(1);
+  await expect(table.getByRole('cell',{name:'Paperback',exact:true})).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -49,7 +82,7 @@ test('collection, wishlist and catalog remember independent layouts on later vis
   await page.getByRole('button', {name:'Wishlist', exact:true}).click();
   await expect(layout).toHaveValue('covers');
   await layout.selectOption('cards');
-  await page.getByRole('button', {name:'Book catalog', exact:true}).click();
+  await page.getByRole('button', {name:'Book Catalog', exact:true}).click();
   await expect(layout).toHaveValue('table');
   await layout.selectOption('covers');
   const search = page.getByRole('searchbox');
@@ -127,10 +160,15 @@ test('alternate title separators find the same book on both shelves, in the cata
   for (const view of ['collection', 'wishlist', 'catalog', 'guide']) {
     await page.goto('/?view=' + view);
     const search = page.getByRole('searchbox');
-    const books = view === 'guide' ? page.locator('.guide-item h3') : page.locator('tbody [data-edition]');
+    const books = view === 'guide' ? page.locator('.guide-item h3') : page.locator('tbody [data-edition]:visible');
     if (view !== 'guide') await page.getByRole('combobox', {name:'Layout', exact:true}).selectOption('table');
     for (const query of ['genesis wave book one', 'Genesis Wave — Book One']) {
       await search.fill(query);
+      if (view === 'catalog') {
+        const group = page.locator('[data-toggle-work]');
+        await expect(group).toBeVisible();
+        if (await group.getAttribute('aria-expanded') === 'false') await group.click();
+      }
       await expect(books).toHaveCount(view === 'catalog' ? 2 : 1);
       await expect(books.first()).toContainText('The Genesis Wave');
     }
@@ -142,15 +180,34 @@ test('alternate title separators find the same book on both shelves, in the cata
 test('owner reviews underlying catalog data and adds approved copies without exposing administration publicly',async({page,context})=>{
   const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
   await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
-  await page.goto('/?view=admin');
-  await expect(page.getByRole('heading',{name:'Administration',exact:true})).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Book definitions',exact:true})).toBeVisible();
-  await expect(page.locator(`[data-admin-definition="${fixture.editionId}"]`)).toBeVisible();
-  await page.locator('#admin-definitions button').first().click();
-  await expect(page.getByRole('heading',{name:'Audit history'})).toBeVisible();
+  await page.goto('/?view=admin&definition=' + fixture.editionId);
+  await expect(page).toHaveURL(url=>url.searchParams.get('view')==='catalog'&&url.searchParams.get('definition')===fixture.editionId);
+  await expect(page.getByRole('dialog').getByRole('heading',{name:'Audit history'})).toBeVisible();
   await page.getByRole('button',{name:'Close and return to the list'}).click();
-  await page.getByRole('button',{name:'Book catalog',exact:true}).click();
-  await page.locator('tbody [data-edition]').first().click();
+  await expect(page.getByRole('heading',{name:'Book Catalog',exact:true})).toBeVisible();
+  const status=page.getByRole('combobox',{name:'Catalog status'});
+  await expect(status.locator('option:checked')).toHaveText('All statuses');
+  await page.goto('/?view=catalog');
+  await expect(status.locator('option:checked')).toHaveText('Approved');
+  const content=page.locator('#content');
+  const layout=page.getByRole('combobox',{name:'Layout'});
+  const dialog=page.getByRole('dialog');
+  const search=page.getByRole('searchbox');
+  const selector=`[data-edition="${fixture.editionId}"]`;
+  const edition=content.locator(selector);
+  const approved=await page.request.get('/api/catalog/'+fixture.editionId);
+  expect(approved.ok()).toBe(true);
+  const {metadata}=await approved.json();
+  await search.fill(metadata.isbn);
+  for(const view of ['cards','covers','table']){
+    await layout.selectOption(view);
+    await edition.click();
+    await expect(dialog.getByRole('heading',{name:'Catalog management'})).toBeVisible();
+    await expect(dialog.getByRole('heading',{name:'Audit history'})).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'Withdraw definition'})).toBeVisible();
+    await expect(dialog.getByRole('button',{name:'Add owned copy'})).toBeVisible();
+    if(view!=='table')await dialog.getByRole('button',{name:'Close and return to the list'}).click();
+  }
   await page.getByRole('button',{name:'Add owned copy',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Your copies',exact:true})).toBeVisible();
   await page.locator('[data-edit-copy]').click();
@@ -159,7 +216,7 @@ test('owner reviews underlying catalog data and adds approved copies without exp
   await expect(page.getByRole('dialog')).not.toBeVisible();
   await page.getByRole('button',{name:'Collection',exact:true}).click();
   await expect(page.locator('.cover-tile')).toHaveCount(1);
-  await page.getByRole('button',{name:'Review submissions',exact:true}).click();
+  await page.getByRole('button',{name:'Review Submissions',exact:true}).click();
   await page.locator(`[data-proposal="${fixture.proposalId}"]`).click();
   await expect(page.getByRole('dialog').getByText('Catalog title standard', {exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Approve this revision'})).toBeVisible();
@@ -167,28 +224,63 @@ test('owner reviews underlying catalog data and adds approved copies without exp
   await expect(page.getByRole('alert')).toContainText('Verify the official Star Trek');
 });
 
-test('administrators can propose a correction from a filtered definition list or its details',async({page,context})=>{
+test('moderators see unpublished and withdrawn editions separately from the approved work',async({page,context,baseURL})=>{
+  const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
+  await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,url:baseURL,httpOnly:true,sameSite:'Lax'}]);
+  const items=[
+    {id:'first',version:1,format:0},
+    {id:'second',version:2,format:2},
+    {id:'draft',version:0,format:1,pendingProposalId:'pending'},
+    {id:'retired',version:1,format:0,withdrawn:true}
+  ].map(({format,...edition})=>({...edition,workId:'test-work',linkedEditionCount:2,
+    metadata:{title:'An edition of the same story',authors:'A. Writer',kind:0,series:1,format}}));
+  await page.route('**/api/admin/definitions?*',route=>route.fulfill({json:{total:items.length,items}}));
+  await page.goto('/?view=catalog');
+  const status=page.getByRole('combobox',{name:'Catalog status'});
+  const table=page.getByRole('table');
+  const toggle=table.locator('[data-toggle-work]');
+  const draft=table.locator('[data-edition="draft"]');
+  const withdrawn=table.locator('[data-edition="retired"]');
+  await expect(table.locator('tbody tr:visible')).toHaveCount(1);
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await status.selectOption({label:'All statuses'});
+  await expect(table.locator('tbody tr:visible')).toHaveCount(3);
+  await expect(draft).toBeVisible();
+  await expect(withdrawn).toBeVisible();
+  await toggle.click();
+  await expect(table.locator('tr[data-work-edition="test-work"]:visible')).toHaveCount(2);
+  await status.selectOption({label:'Unpublished'});
+  await expect(draft).toBeVisible();
+  await expect(withdrawn).toHaveCount(0);
+  await expect(toggle).toHaveCount(0);
+  await status.selectOption({label:'Withdrawn'});
+  await expect(withdrawn).toBeVisible();
+  await expect(draft).toHaveCount(0);
+  await expect(toggle).toHaveCount(0);
+});
+
+test('administrators can propose a correction from a filtered catalog or its edition details',async({page,context})=>{
   const fixture=JSON.parse(readFileSync(new URL('../../work/browser-fixture.json',import.meta.url),'utf8'));
   await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
-  await page.goto('/?view=admin');
-  const list=page.locator('#admin-definitions');
-  const pending=list.getByRole('row').filter({has:page.getByRole('cell',{name:'Pending',exact:true})}).first();
-  await expect(pending).toBeVisible();
-  await expect(pending.getByRole('button',{name:'Propose correction'})).toHaveCount(0);
-  const selector=`[data-admin-definition="${fixture.editionId}"]`;
+  await page.goto('/?view=catalog');
+  const list=page.locator('#content');
+  const selector=`[data-edition="${fixture.editionId}"]`;
   const details=list.locator(selector);
   const row=list.getByRole('row').filter({has:page.locator(selector)});
-  const title=await details.innerText();
-  const isbn=await row.getByRole('cell').nth(1).innerText();
-  const search=page.getByRole('searchbox',{name:'Search all definitions'});
+  const approved=await page.request.get('/api/catalog/'+fixture.editionId);
+  expect(approved.ok()).toBe(true);
+  const {metadata:{title,isbn}}=await approved.json();
+  const search=page.getByRole('searchbox');
   await search.fill('Genesis Wave — Book Twenty');
-  await page.locator('#admin-search').getByRole('button',{name:'Search'}).click();
   await expect(details).toHaveCount(0);
   await search.fill('Genesis Wave — Book One');
-  await page.locator('#admin-search').getByRole('button',{name:'Search'}).click();
-  await expect(details).toBeVisible();
+  const group=list.locator('[data-toggle-work]');
+  await expect(group).toHaveAttribute('aria-expanded','false');
+  await group.click();
+  await expect(row.getByRole('button',{name:'Propose correction'})).toBeVisible();
+  await expect(row.locator('[data-proposal]')).toBeVisible();
   await search.fill(isbn);
-  await page.locator('#admin-search').getByRole('button',{name:'Search'}).click();
+  await expect(group).toHaveCount(0);
   await expect(list.getByRole('row')).toHaveCount(2);
   await row.getByRole('button',{name:'Propose correction'}).click();
   const dialog=page.getByRole('dialog');
@@ -274,7 +366,7 @@ test('the wishlist and buying guide print their book lists without navigation or
   await expect(layout).toBeHidden();
   await expect(print).toBeHidden();
   await page.emulateMedia({media:'screen'});
-  await page.getByRole('button', {name:'Buying guide', exact:true}).click();
+  await page.getByRole('button', {name:'Buying Guide', exact:true}).click();
   const entry = page.getByRole('article').filter({hasText:'The Genesis Wave'});
   await expect(entry).toBeVisible();
   await print.click();
@@ -299,7 +391,7 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await page.locator('#import-file').setInputFiles(file);
   await page.getByRole('button',{name:'Import workbook'}).click();
   await expect(page.locator('#notice')).toContainText('0 added · 0 queued · 3 already imported');
-  await page.getByRole('button',{name:'Review submissions',exact:true}).click();
+  await page.getByRole('button',{name:'Review Submissions',exact:true}).click();
   await page.getByRole('button',{name:/Browser spreadsheet candidate/}).click();
   await page.getByLabel('Search by title or ISBN').fill('Genesis Wave — Book One');
   await page.locator('#approved-match-search').getByRole('button',{name:'Search'}).click();
@@ -327,15 +419,15 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await expect(dialog.getByText(sourceNote, {exact:true})).toBeVisible();
   await expect(dialog.getByRole('link', {name:/publisher|license/i})).toHaveCount(0);
   await dialog.getByRole('button', {name:'Close and return to the list'}).click();
-  await page.getByRole('button',{name:'Import collection',exact:true}).click();
+  await page.getByRole('button',{name:'Import Collection',exact:true}).click();
   await expect(imported).toContainText('Awaiting approval');
-  await page.getByRole('button',{name:'Review submissions',exact:true}).click();
+  await page.getByRole('button',{name:'Review Submissions',exact:true}).click();
   await page.getByRole('button',{name:/Browser off-topic candidate/}).click();
   await page.getByRole('button',{name:'Decline entry'}).click();
   await dialog.getByLabel('Reason').fill('The publisher identifies this as an unrelated series.');
   await dialog.getByRole('button',{name:'Save decision'}).click();
   await expect(dialog).not.toBeVisible();
-  await page.getByRole('button',{name:'Import collection',exact:true}).click();
+  await page.getByRole('button',{name:'Import Collection',exact:true}).click();
   const declined=page.getByRole('row').filter({hasText:'Browser off-topic candidate'});
   await expect(declined).toContainText('Declined');
   await expect(declined).toContainText('unrelated series');
@@ -368,7 +460,7 @@ test('ISBN lookup leaves a publisher title editable alongside the catalog naming
   await expect(dialog.getByLabel('ISBN', {exact:true})).toHaveValue(isbn);
 });
 
-test('ISBN cover choices preserve artwork until selection and discard stale results', async ({page, context, baseURL}) => {
+test('Find Covers keeps the current artwork through searches, incomplete results and dismissed choices', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
@@ -378,9 +470,12 @@ test('ISBN cover choices preserve artwork until selection and discard stale resu
   const dialog = page.getByRole('dialog');
   const isbn = dialog.getByLabel('ISBN', {exact:true});
   const artwork = dialog.getByRole('group', {name:'Cover artwork'});
-  const lookup = artwork.getByRole('button', {name:'Find cover by ISBN'});
+  const lookup = artwork.getByRole('button', {name:'Find Covers', exact:true});
+  await expect(artwork.locator('.cover-tools button')).toHaveCount(2);
+  await lookup.click();
+  await expect(isbn).toHaveAccessibleDescription('Enter an ISBN or a title to find covers.');
   let captureRequest;
-  await page.route('**/api/covers/isbn/*/choices', route => captureRequest(route));
+  await page.route('**/api/covers/choices', route => captureRequest(route));
   const search = async () => {
     const request = new Promise(resolve => { captureRequest = resolve; });
     await lookup.click();
@@ -390,19 +485,21 @@ test('ISBN cover choices preserve artwork until selection and discard stale resu
   await isbn.fill('9780671002381');
   const first = await search();
   expect(first.request().method()).toBe('POST');
-  expect(first.request().url()).toContain('/api/covers/isbn/9780671002381');
+  expect(first.request().postDataJSON().isbn).toBe('9780671002381');
   await first.fulfill({status:503, json:{error:'Cover providers are temporarily unavailable.'}});
   await expect(lookup).toHaveAccessibleDescription(/temporarily unavailable/);
   await expect(artwork.getByRole('status')).toBeHidden();
 
   const retry = await search();
-  const candidate = {id:assetId, source:'Open Library', width:300, height:480};
+  const candidate = {id:assetId, source:'Open Library', matchType:'isbn', width:300, height:480};
   const preview = artwork.locator('#cover-preview img');
-  const choices = artwork.getByRole('region', {name:'ISBN cover choices'});
+  const choices = artwork.getByRole('region', {name:'Cover choices', exact:true});
   await retry.fulfill({json:{covers:[candidate], incomplete:false}});
   await expect(choices.getByText('1 cover found. Choose a cover to use.')).toBeVisible();
   await expect(preview).toHaveCount(0);
-  await choices.getByRole('button', {name:'Use cover 1 from Open Library, 300 × 480 px'}).click();
+  const exact = choices.getByRole('button', {name:/Open Library.*300 × 480 px/});
+  await expect(exact.getByText('ISBN match', {exact:true})).toBeVisible();
+  await exact.click();
   await expect(preview).toHaveAttribute('src', coverUrl);
   await expect.poll(() => preview.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await expect(artwork.getByRole('alert')).toHaveCount(0);
@@ -413,11 +510,12 @@ test('ISBN cover choices preserve artwork until selection and discard stale resu
   await (await search()).fulfill({json:multiple});
   await expect(choices.getByText(/2 covers found.*Some sources could not be reached/)).toBeVisible();
   await expect(choices.getByRole('img')).toHaveCount(2);
+  await expect(preview).toHaveAttribute('src', coverUrl);
   await choices.getByRole('button', {name:'Dismiss choices'}).click();
   await expect(preview).toHaveAttribute('src', coverUrl);
   await expect(lookup).toBeFocused();
   await (await search()).fulfill({json:multiple});
-  await choices.getByRole('button', {name:'Use cover 2 from Penguin Random House, 600 × 960 px'}).click();
+  await choices.getByRole('button', {name:/Penguin Random House.*600 × 960 px/}).click();
   const alternateUrl = '/api/covers/' + alternate.id;
   await expect(preview).toHaveAttribute('src', alternateUrl);
   await (await search()).fulfill({status:404, json:{error:'No cover was found for this ISBN.'}});
@@ -432,6 +530,24 @@ test('ISBN cover choices preserve artwork until selection and discard stale resu
   await expect(artwork.getByRole('alert')).toHaveCount(0);
   await expect(preview).toHaveAttribute('src', alternateUrl);
 
+  const retitled = await search();
+  await dialog.getByLabel('Title', {exact:true}).fill('Updated publisher search title');
+  await retitled.fulfill({json:multiple});
+  await expect(lookup).toBeEnabled();
+  await expect(choices).toBeHidden();
+  await (await search()).fulfill({json:multiple});
+  await expect(choices).toBeVisible();
+  await dialog.getByLabel('Publisher or license-holder page').fill('https://example.org/source');
+  await expect(choices).toBeHidden();
+  await expect(preview).toHaveAttribute('src', alternateUrl);
+
+  const changedAuthors = await search();
+  await dialog.getByLabel('Authors', {exact:true}).fill('Updated Author');
+  await changedAuthors.fulfill({json:multiple});
+  await expect(lookup).toBeEnabled();
+  await expect(choices).toBeHidden();
+  await expect(preview).toHaveAttribute('src', alternateUrl);
+
   const closed = await search();
   await dialog.getByRole('button', {name:'Close and return to the list'}).click();
   await page.getByRole('button', {name:'Submit a book', exact:true}).click();
@@ -441,7 +557,62 @@ test('ISBN cover choices preserve artwork until selection and discard stale resu
   await expect(artwork.getByRole('status')).toBeHidden();
 });
 
-test('publisher cover lookup previews the official image, its source and pixel dimensions', async ({page, context, baseURL}) => {
+test('Find Covers searches by title without an ISBN and identifies broader candidates before selection', async ({page,context,baseURL}) => {
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await page.goto('/?view=catalog');
+  await page.getByRole('button', {name:'Submit a book',exact:true}).click();
+  const dialog = page.getByRole('dialog');
+  const title = 'The Missing Cover';
+  const authors = 'A. Reader, B. Writer';
+  const artwork = dialog.getByRole('group', {name:'Cover artwork'});
+  const choices = artwork.getByRole('region', {name:'Cover choices',exact:true});
+  const search = artwork.getByRole('button', {name:'Find Covers',exact:true});
+  const tile = {id:fixture.coverId,source:'Open Library',width:300,height:480};
+  const titleOnly = {...tile,matchType:'title',title:'The Missing Cover',authors:'Another Writer',year:2019};
+  const both = {...tile,id:'author-match-cover',matchType:'titleAuthor',title:'The Missing Cover: A Story',authors,year:1991};
+  const requests = [];
+  await page.route('**/api/covers/choices', async route => {
+    const request = route.request();
+    const body = request.postDataJSON();
+    requests.push({method:request.method(),...body});
+    await route.fulfill({json:{covers:body.authors ? [both,titleOnly] : [titleOnly],incomplete:false}});
+  });
+  await page.route('**/api/covers/author-match-cover', route => route.fulfill({contentType:'image/png',
+    body:readFileSync(new URL('../../src/StarfleetLibrary.Server/wwwroot/email/starfleet-library.png', import.meta.url))}));
+  const isbnField = dialog.getByLabel('ISBN', {exact:true});
+  await search.click();
+  await expect(isbnField).toHaveAccessibleDescription('Enter an ISBN or a title to find covers.');
+  await dialog.getByLabel('Title', {exact:true}).fill(title);
+  await expect(isbnField).not.toHaveAttribute('aria-invalid','true');
+  await search.click();
+  const titleMatch = choices.getByRole('button').filter({has:page.getByText('Title match', {exact:true})});
+  await expect(titleMatch).toContainText(titleOnly.authors);
+  await expect(titleMatch).toContainText('First published '+titleOnly.year);
+  await expect(titleMatch).toContainText(titleOnly.title);
+  await expect(titleMatch).toHaveAccessibleName(/Open Library.*300 × 480 px/);
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({method:'POST',title});
+  expect(requests[0].isbn||'').toBe('');
+  expect(requests[0].authors||'').toBe('');
+  await expect(artwork.locator('#cover-preview img')).toHaveCount(0);
+  await dialog.getByLabel('Authors', {exact:true}).fill(authors);
+  await expect(choices).toBeHidden();
+  await search.click();
+  const authorMatch = choices.getByRole('button').filter({has:page.getByText('Title and author match', {exact:true})});
+  await expect(authorMatch).toContainText(both.title);
+  await expect(authorMatch).toContainText(authors);
+  await expect(authorMatch).toContainText('First published '+both.year);
+  await expect(authorMatch).toHaveAccessibleName(/Open Library.*300 × 480 px/);
+  await expect(titleMatch).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toMatchObject({method:'POST',title,authors});
+  expect(requests[1].isbn||'').toBe('');
+  await authorMatch.click();
+  await expect(artwork.locator('#cover-preview img')).toHaveAttribute('src','/api/covers/author-match-cover');
+});
+
+test('Find Covers includes the official publisher image with its source and dimensions', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
@@ -454,19 +625,23 @@ test('publisher cover lookup previews the official image, its source and pixel d
   const product = 'https://www.simonandschuster.com/books/A-Star-Trek-The-Next-Generation-Time-8-A-Time-to-Heal/David-Mack/Star-Trek-The-Next-Generation/' + isbn;
   const sourceField = dialog.getByLabel('Publisher or license-holder page');
   await sourceField.fill(product + '?campaign=private#details');
+  await dialog.getByLabel('Authors', {exact:true}).fill('David Mack');
   const artwork = dialog.getByRole('group', {name:'Cover artwork'});
   const search = () => Promise.all([
-    page.waitForRequest(req => req.method() === 'POST' && req.url().includes('/api/covers/isbn/')),
-    artwork.getByRole('button', {name:'Find publisher cover'}).click()
+    page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/covers/choices'),
+    artwork.getByRole('button', {name:'Find Covers', exact:true}).click()
   ]);
   const [request] = await search();
-  const url = new URL(request.url());
-  expect(url.pathname).toBe('/api/covers/isbn/' + isbn);
-  expect(url.searchParams.get('source')).toBe('publisher');
-  expect(url.searchParams.get('title')).toBe(title);
-  expect(url.searchParams.get('page')).toBe(product);
+  expect(request.postDataJSON()).toMatchObject({isbn,title,authors:'David Mack',page:product});
+  const choices = artwork.getByRole('region', {name:'Cover choices',exact:true});
+  const publisher = choices.getByRole('button', {name:/Simon & Schuster.*600 × 900 px/});
+  // Open Library returns the same image for this title and author as the official ISBN lookup.
+  await expect(choices.getByRole('button', {name:/^Use cover /})).toHaveCount(1);
+  await expect(publisher.getByText('ISBN match', {exact:true})).toBeVisible();
+  const preview = artwork.locator('#cover-preview').getByRole('img', {name:'Cover of ' + title});
+  await expect(preview).toHaveCount(0);
+  await publisher.click();
   await expect(artwork.getByText('Simon & Schuster · 600 × 900 px', {exact:true})).toBeVisible();
-  const preview = artwork.getByRole('img', {name:'Cover of ' + title});
   await expect.poll(() => preview.evaluate(image => [image.naturalWidth, image.naturalHeight])).toEqual([600, 900]);
   await artwork.getByRole('button', {name:'Remove cover'}).click();
   await expect(preview).toHaveCount(0);
@@ -474,7 +649,7 @@ test('publisher cover lookup previews the official image, its source and pixel d
 
   await sourceField.fill('https://example.org/private-reading-notes');
   const [unrelated] = await search();
-  expect(new URL(unrelated.url()).searchParams.has('page')).toBe(false);
+  expect(unrelated.postDataJSON().page||'').toBe('');
 });
 
 test('publisher fallback fills a new edition and preserves manual edits across ISBN lookups', async ({page, context, baseURL}) => {

@@ -15,8 +15,8 @@ test('community metadata review filters editions and opens the existing correcti
     return route.fulfill({json:{total:more ? 26 : 1,items}});
   });
   await page.goto('/?view=catalog');
-  await page.getByRole('button',{name:'Incomplete metadata'}).click();
-  await expect(page.getByRole('heading',{name:'Incomplete metadata'})).toBeVisible();
+  await page.getByRole('button',{name:'Incomplete Metadata'}).click();
+  await expect(page.getByRole('heading',{name:'Incomplete Metadata'})).toBeVisible();
   await expect(page.getByText('1–25 of 26 editions')).toBeVisible();
   await page.getByRole('button',{name:'Next',exact:true}).click();
   await expect(page.getByText('26–26 of 26 editions')).toBeVisible();

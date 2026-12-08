@@ -32,13 +32,15 @@ struct EditionLinkLabels {
 
     static func heading(for state: Int) -> String {
         switch state {
-        case 0: "Link these editions"
-        case 1: "Editions linked"
-        case 2: "Edition link rejected"
-        case 3: "Edition link superseded"
-        default: "Proposed edition link"
+        case 0: "Link These Editions"
+        case 1: "Editions Linked"
+        case 2: "Edition Link Rejected"
+        case 3: "Edition Link Superseded"
+        default: "Proposed Edition Link"
         }
     }
+
+    static let groupingDescription = "Cover view groups linked editions under one cover. In the catalog table, expand their shared row to see each edition’s format and ISBN."
 
     func explanation(state: Int) -> String {
         let action = switch state {
@@ -46,7 +48,7 @@ struct EditionLinkLabels {
         case 1: "Approval linked"
         default: "This proposal requested a link between"
         }
-        return "\(action) \(editions) as one \(publication) in Cover view. Each edition keeps its ISBN, and members keep their individual copies."
+        return "\(action) \(editions) as one \(publication). \(Self.groupingDescription) Members keep their individual copies."
     }
 
     var existingLinksNote: String {

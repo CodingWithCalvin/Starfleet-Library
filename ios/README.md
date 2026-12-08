@@ -12,7 +12,7 @@ For verification and password recovery, the email link opens the website. You ca
 
 ## Browse and contribute
 
-Use **Collection**, **Catalog**, **Scan** and **Buying guide** in the tab bar. **More** contains the wishlist, imports, friends and sharing, profile, submissions and reviews. Administration appears for accounts with the corresponding permissions. The collection and catalog each remember their layout. To scan, tap the barcode in the camera view, check the digits and choose **Use barcode**. The optional comic add-on distinguishes issues that share a retail code.
+Use **Collection**, **Book Catalog**, **Scan** and **Buying Guide** in the tab bar. **More** contains the wishlist, imports, friends and sharing, profile, submissions and reviews. Administration appears for accounts with the corresponding permissions. The collection and catalog each remember their layout. To scan, tap the barcode in the camera view, check the digits and choose **Use barcode**. The optional comic add-on distinguishes issues that share a retail code.
 
 ## Build and test
 

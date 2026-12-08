@@ -16,8 +16,6 @@ public sealed record EditionSearchResult(CoverCandidate[] Covers, TitleLookupEdi
 /// <summary>Finds Open Library editions and artwork by title or ISBN.</summary>
 public sealed class CoverSearch(HttpClient client)
 {
-    private static readonly SemaphoreSlim Requests = new(1, 1);
-    private static DateTimeOffset nextRequest;
     private const int Limit = 18;
 
     public async Task<CoverSearchResult> SearchAsync(string title, string authors, string? isbn = null, CancellationToken ct = default)
@@ -141,33 +139,26 @@ public sealed class CoverSearch(HttpClient client)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(25));
-        await Requests.WaitAsync(deadline.Token);
-        try
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.UserAgent.ParseAdd("StarfleetLibrary/1.0 (+https://github.com/CodingWithCalvin/Starfleet-Library)");
+        using var response = await OpenLibraryMetadata.SendAsync(client, request, deadline.Token);
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Open Library is unavailable (HTTP {(int)response.StatusCode}). Try again shortly or use web search.");
+        const int maxBytes = 2 * 1024 * 1024;
+        if (response.Content.Headers.ContentLength > maxBytes) throw new InvalidDataException("The cover search response was too large. Narrow your search.");
+        await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16384];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, deadline.Token)) > 0)
         {
-            var delay = nextRequest - DateTimeOffset.UtcNow;
-            if (delay > TimeSpan.Zero) await Task.Delay(delay, deadline.Token);
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Accept.ParseAdd("application/json");
-            request.Headers.UserAgent.ParseAdd("StarfleetLibrary/1.0 (+https://github.com/CodingWithCalvin/Starfleet-Library)");
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-            if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Open Library is unavailable (HTTP {(int)response.StatusCode}). Try again shortly or use web search.");
-            const int maxBytes = 2 * 1024 * 1024;
-            if (response.Content.Headers.ContentLength > maxBytes) throw new InvalidDataException("The cover search response was too large. Narrow your search.");
-            await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
-            using var buffer = new MemoryStream();
-            var chunk = new byte[16384];
-            int read;
-            while ((read = await stream.ReadAsync(chunk, deadline.Token)) > 0)
-            {
-                if (buffer.Length + read > maxBytes) throw new InvalidDataException("The cover search response was too large. Narrow your search.");
-                buffer.Write(chunk, 0, read);
-            }
-            var json = JsonDocument.Parse(buffer.ToArray());
-            if (json.RootElement.ValueKind == JsonValueKind.Object) return json;
-            json.Dispose();
-            throw new InvalidDataException("Open Library returned an unreadable response. Try again.");
+            if (buffer.Length + read > maxBytes) throw new InvalidDataException("The cover search response was too large. Narrow your search.");
+            buffer.Write(chunk, 0, read);
         }
-        finally { nextRequest = DateTimeOffset.UtcNow.AddSeconds(1); Requests.Release(); }
+        var json = JsonDocument.Parse(buffer.ToArray());
+        if (json.RootElement.ValueKind == JsonValueKind.Object) return json;
+        json.Dispose();
+        throw new InvalidDataException("Open Library returned an unreadable response. Try again.");
     }
 
     private static string Text(JsonElement item, string key) => item.TryGetProperty(key, out var value) && value.ValueKind is JsonValueKind.String or JsonValueKind.Number ? value.ToString() : "";
