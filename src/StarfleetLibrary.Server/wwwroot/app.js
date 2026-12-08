@@ -637,7 +637,7 @@ function standardAuthors(value) {
   return value.split(';').map(name => name.trim()).filter(Boolean).join(', ');
 }
 
-function connectBookLookup(form, scannedCode, publishers) {
+function connectBookLookup(form, scannedCode, publishers, isRevision) {
   const fields = form.elements;
   const lookup = form.querySelector('#lookup');
   const isbnStatus = form.querySelector('#lookup-status');
@@ -645,7 +645,10 @@ function connectBookLookup(form, scannedCode, publishers) {
   const titleQuery = form.querySelector('#title-query');
   const authorQuery = form.querySelector('#author-query');
   const results = form.querySelector('#title-results');
+  const preview = form.querySelector('#lookup-suggestions');
+  const previewRows = preview.querySelector('tbody');
   const edited = new Set();
+  const suggestedValues = new Map();
   const beforeLookup = new Map();
   let request;
 
@@ -656,6 +659,42 @@ function connectBookLookup(form, scannedCode, publishers) {
     beforeLookup.clear();
     publishers.refresh();
   }
+  const fieldLabels = {
+    title:'Title', authors:'Authors', publisher:'Publisher', publicationYear:'Publication year', pageCount:'Pages',
+    series:'Series', bookNumber:'Series number', format:'Format', officialSourceUrl:'Publisher or license-holder page'
+  };
+  function showSuggestions() {
+    const rows = [];
+    for (const [name, value] of suggestedValues) {
+      const field = fields[name];
+      const current = field.value;
+      if (current === value || (name === 'publisher' && publishers.value(current) === publishers.value(value))) continue;
+      const display = text => {
+        if (!text || (name === 'pageCount' && text === '0')) return 'Not set';
+        return field.tagName === 'SELECT' ? Array.from(field.options).find(option => option.value === text)?.textContent : text;
+      };
+      rows.push(`<tr><th scope="row">${fieldLabels[name]}</th><td>${escape(display(current))}</td><td>${escape(display(value))}
+        <button type="button" class="lookup-apply" data-lookup-field="${name}" aria-label="Use suggestion for ${fieldLabels[name]}">Use suggestion</button></td></tr>`);
+    }
+    previewRows.innerHTML = rows.join('');
+    preview.hidden = !rows.length;
+  }
+  preview.onclick = event => {
+    if (event.target.closest('.dismiss-lookup')) {
+      suggestedValues.clear();
+      showSuggestions();
+      lookup.focus();
+      return;
+    }
+    const name = event.target.closest('[data-lookup-field]')?.dataset.lookupField;
+    if (!suggestedValues.has(name)) return;
+    const field = fields[name];
+    field.value = suggestedValues.get(name);
+    if (name === 'publisher') publishers.refresh();
+    clearFormError(field);
+    field.dispatchEvent(new Event('input', {bubbles:true}));
+    (previewRows.querySelector('button') || lookup).focus();
+  };
   function fillEdition(result, status = isbnStatus) {
     restoreDraft();
     const suggestions = {
@@ -666,20 +705,31 @@ function connectBookLookup(form, scannedCode, publishers) {
     };
     for (const [name, value] of Object.entries(suggestions)) {
       const field = fields[name];
-      if (value == null || value === '' || edited.has(name) || field.disabled || field.readOnly) continue;
-      if ((name === 'format' || name === 'officialSourceUrl') && field.value) continue;
+      if (value == null || value === '' || field.disabled || field.readOnly) continue;
+      const suggestion = String(value);
+      if (field.tagName === 'SELECT' && !Array.from(field.options).some(option => option.value === suggestion)) continue;
+      const defaultValue = (name === 'series' && field.value === '7') || (name === 'pageCount' && field.value === '0');
+      if (isRevision || edited.has(name) || (field.value && !defaultValue)) {
+        suggestedValues.set(name, suggestion);
+        continue;
+      }
       beforeLookup.set(name, field.value);
       field.value = value;
       clearFormError(field);
     }
     publishers.refresh();
+    preview.querySelector('h3').textContent = status === isbnStatus ? 'ISBN lookup suggestions' : 'Edition lookup suggestions';
+    showSuggestions();
     if (!fields.isbn.readOnly) fields.isbn.value = result.isbn || '';
     status.hidden = false;
-    status.textContent = result.metadataSource ? 'Edition metadata from ' + result.metadataSource + '.' : '';
+    status.textContent = [result.metadataSource && 'Edition metadata from ' + result.metadataSource + '.',
+      isRevision && preview.hidden && 'No differences found.'].filter(Boolean).join(' ');
   }
   function resetSearch() {
     request?.abort();
     results?.replaceChildren();
+    suggestedValues.clear();
+    showSuggestions();
     for (const status of [isbnStatus, titleStatus]) {
       if (status) { status.hidden = true; status.textContent = ''; }
     }
@@ -716,6 +766,7 @@ function connectBookLookup(form, scannedCode, publishers) {
       resetSearch();
     } else if (target.name) {
       edited.add(target.name);
+      if (suggestedValues.has(target.name)) showSuggestions();
     }
   });
   const findEditions = form.querySelector('#find-editions');
@@ -812,7 +863,10 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     <div class="lookup-row"><label>Book title to search<input id="title-query" value="${escape(m.title)}" maxlength="200"></label>
       <label>Author (optional)<input id="author-query" value="${escape(m.authors)}" maxlength="200"></label>
       <button type="button" id="find-editions">Find editions</button></div><p class="muted" id="title-status" role="status" hidden></p><div id="title-results"></div></details>`;
-  modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>FIND AN EDITION</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button>${scanButton}</div><p class="muted" id="lookup-status" role="status" hidden></p>${titleSearch}<p class="muted">Check the format against your copy.</p></fieldset><div class="form-grid">
+  modal(locked?'Propose a definition revision':'Submit a book definition',`<form id="definition-form"><fieldset class="form-section"><legend>FIND AN EDITION</legend><div class="lookup-row"><label>ISBN<input name="isbn" inputmode="text" maxlength="30" placeholder="ISBN-10 or ISBN-13" ${locked?'readonly':''}></label><button type="button" id="lookup">Look up ISBN</button>${scanButton}</div><p class="muted" id="lookup-status" role="status" hidden></p>${titleSearch}<section id="lookup-suggestions" aria-labelledby="lookup-suggestions-title" hidden>
+      <h3 id="lookup-suggestions-title">ISBN lookup suggestions</h3><div class="table-wrap"><table class="edition-comparison"><thead><tr><th scope="col">Field</th><th scope="col">Current value</th><th scope="col">Lookup suggestion</th></tr></thead><tbody></tbody></table></div>
+      <button type="button" class="dismiss-lookup">Dismiss suggestions</button>
+    </section><p class="muted">Check the format against your copy.</p></fieldset><div class="form-grid">
     <div class="full catalog-title-field">
       <label>Title<input name="title" aria-describedby="catalog-title-hint" required maxlength="500"></label>
       <small id="catalog-title-hint">${titleHint}</small>
@@ -895,7 +949,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   let coverRequest;
   coverPreview.innerHTML = m.coverAssetId ? cover(m,'upload-preview') : '';
   const publishers = publisherPicker(form, api);
-  connectBookLookup(form, scannedCode, publishers);
+  connectBookLookup(form, scannedCode, publishers, locked);
   function setCover(asset) {
     const id = asset?.id ?? null;
     m.coverAssetId = id;

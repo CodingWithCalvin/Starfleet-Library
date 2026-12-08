@@ -5,7 +5,7 @@ export const publicationTypes = ['Novel','Comic','Reference book','Technical man
 const labels = {
   title:'Title', authors:'Authors', isbn:'ISBN', publisherIdentifier:'Publisher / issue identifier',
   format:'Format', publicationType:'Publication type', series:'Series', bookNumber:'Series number',
-  storyArcId:'Story arc', storyArcPart:'Story arc part', publisher:'Publisher',
+  storyArcId:'Story arc', storyArcPart:'Part number', publisher:'Publisher',
   publicationYear:'Publication year', edition:'Edition description', pageCount:'Page count',
   coverAssetId:'Cover artwork', officialSourceUrl:'Publisher or license-holder page', eligibilityNotes:'Source note'
 };
@@ -45,7 +45,7 @@ export function reviewMetadata(proposal, current, arcs = []) {
     const oldValue = before?.[key] ?? '', newValue = after[key] ?? '';
     if (first ? newValue === '' || (key === 'pageCount' && newValue <= 0) : oldValue === newValue) continue;
     const priorText = valueFor(key, oldValue, arcs, 'Previous');
-    const newText = valueFor(key, newValue, arcs, 'Submitted');
+    const newText = !first && key === 'bookNumber' && newValue === '' ? 'Removed' : valueFor(key, newValue, arcs, 'Submitted');
     if (!first && key !== 'coverAssetId' && priorText === newText) continue;
     rows.push(first ? `<div><dt>${label}</dt><dd>${newText}</dd></div>` :
       `<tr><th scope="row">${label}</th><td>${priorText}</td><td>${newText}</td></tr>`);

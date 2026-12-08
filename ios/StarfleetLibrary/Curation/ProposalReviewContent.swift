@@ -151,7 +151,8 @@ struct ProposalMetadataReview {
         return json
     }
 
-    static func display(_ key: String, _ value: JSON) -> String {
+    static func display(_ key: String, _ value: JSON, replacing previous: JSON? = nil) -> String {
+        if key == "bookNumber", value.isNull, let previous, !previous.isNull { return "Removed" }
         if key == "storyArcId" {
             if value.isNull { return "Infer from references" }
             if value.text == "none" { return "No story arc" }
@@ -182,19 +183,19 @@ struct ProposalMetadataRows: View {
                     fieldValue(field.id, before)
                     Text("After").font(.caption).foregroundStyle(.secondary)
                 }
-                fieldValue(field.id, field.after)
+                fieldValue(field.id, field.after, replacing: field.before)
             }
         }
     }
 
-    @ViewBuilder private func fieldValue(_ key: String, _ value: JSON) -> some View {
+    @ViewBuilder private func fieldValue(_ key: String, _ value: JSON, replacing previous: JSON? = nil) -> some View {
         if key == "coverAssetId" && !value.text.isEmpty {
             CoverImage(assetID: value.text, title: title).frame(height: 130)
         } else if key == "officialSourceUrl", let url = URL(string: value.text),
                   url.scheme?.lowercased() == "https", let host = url.host, url.user == nil, url.password == nil {
             Link(host + url.path, destination: url)
         } else {
-            Text(ProposalMetadataReview.display(key, value))
+            Text(ProposalMetadataReview.display(key, value, replacing: previous))
         }
     }
 }

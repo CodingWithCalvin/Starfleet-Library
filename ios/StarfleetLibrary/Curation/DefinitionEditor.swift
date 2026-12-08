@@ -56,6 +56,7 @@ struct DefinitionEditor: View {
         ScrollViewReader { proxy in
             Form {
                 findSection
+                if draft.lookupCandidate != nil { lookupSuggestionsSection }
                 metadataSection
                 if !draft.locked { relatedSection }
                 coverSection
@@ -208,6 +209,29 @@ struct DefinitionEditor: View {
                     }
                 }
             }
+        }
+    }
+
+    private var lookupSuggestionsSection: some View {
+        Section("ISBN lookup suggestions") {
+            let suggestions = draft.lookupSuggestions
+            if suggestions.isEmpty {
+                Text("No differences from the current form.").foregroundStyle(.secondary)
+            }
+            ForEach(suggestions) { suggestion in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(suggestion.label).font(.headline)
+                    LabeledContent("Current", value: suggestion.current)
+                    LabeledContent("Lookup", value: suggestion.suggested)
+                    Button("Use suggestion") {
+                        draft.useSuggestion(suggestion)
+                        fieldErrors.removeValue(forKey: suggestion.id)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Use suggestion for " + suggestion.label)
+                }
+            }
+            Button("Dismiss suggestions") { draft.lookupCandidate = nil }
         }
     }
 
@@ -496,6 +520,7 @@ struct DefinitionEditor: View {
     private func lookupISBN() async {
         guard let isbn = isbnPath(draft["isbn"]) else { setError("isbn", "Enter an ISBN-10 or ISBN-13 to look up."); return }
         await run("isbn") {
+            draft.lookupCandidate = nil
             let revision = lookupRevision
             let result = try await session.get("/api/lookup/" + isbn)
             guard revision == lookupRevision else { return }

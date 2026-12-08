@@ -4,6 +4,15 @@ struct DefinitionDraft {
     static let textKeys = ["title", "authors", "isbn", "publisherIdentifier", "publisher", "publicationYear", "edition", "bookNumber", "storyArcId", "officialSourceUrl", "eligibilityNotes"]
     static let numericKeys = ["format", "publicationType", "series", "pageCount", "storyArcPart"]
     var values: [String: String] = [:]
+    struct LookupSuggestion: Identifiable, Equatable {
+        let id: String
+        let label: String
+        let current: String
+        let suggested: String
+        let value: String
+    }
+
+    var lookupCandidate: JSON?
     private var manual = Set<String>()
     private var originalSuggestions: [String: String] = [:]
     var workID = ""
@@ -73,6 +82,7 @@ struct DefinitionDraft {
     }
 
     mutating func clearSuggestions() {
+        lookupCandidate = nil
         for (key, value) in originalSuggestions where !manual.contains(key) { values[key] = value }
         originalSuggestions.removeAll()
     }
@@ -87,18 +97,64 @@ struct DefinitionDraft {
         values["authors"] = CurationLabels.authorCredit(self["authors"])
     }
 
-    mutating func applyLookup(_ candidate: JSON) {
-        clearSuggestions()
-        for key in ["title", "authors", "publisher", "publicationYear", "pageCount", "series", "bookNumber", "format", "officialSourceUrl"] {
-            guard !manual.contains(key), !readOnly(key) else { continue }
-            if (key == "format" || key == "officialSourceUrl") && !self[key].isEmpty { continue }
+    private func lookupValues(_ candidate: JSON) -> [(key: String, value: String)] {
+        ["title", "authors", "publisher", "publicationYear", "pageCount", "series", "bookNumber", "format", "officialSourceUrl"].compactMap { key in
+            guard !readOnly(key) else { return nil }
             let suggested = candidate[key == "format" ? "suggestedFormat" : key]
             let value = key == "authors" ? CurationLabels.display(key, suggested) : CurationLabels.value(suggested)
-            guard !value.isEmpty, key != "pageCount" || value != "0" else { continue }
+            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  key != "pageCount" || value != "0" else { return nil }
+            return (key, value)
+        }
+    }
+
+    private func lookupLabel(_ key: String, _ value: String) -> String {
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty || (key == "pageCount" && text == "0") { return "Not set" }
+        if key == "format", let index = Int(text), CurationLabels.formats.indices.contains(index) {
+            return CurationLabels.formats[index]
+        }
+        if key == "series", let index = Int(text), CurationLabels.series.indices.contains(index) {
+            return CurationLabels.series[index]
+        }
+        if key == "publisher" { return publishers?.displayName(for: text) ?? CatalogPublishers.clean(text) }
+        if key == "authors" { return CurationLabels.authorCredit(text) }
+        return text
+    }
+
+    var lookupSuggestions: [LookupSuggestion] {
+        guard let lookupCandidate else { return [] }
+        return lookupValues(lookupCandidate).compactMap { key, value in
+            guard locked || manual.contains(key) else { return nil }
+            let current = lookupLabel(key, self[key])
+            let suggested = lookupLabel(key, value)
+            guard current != suggested, let label = CurationLabels.labels[key] else { return nil }
+            return LookupSuggestion(id: key, label: label, current: current, suggested: suggested, value: value)
+        }
+    }
+
+    mutating func useSuggestion(_ suggestion: LookupSuggestion) {
+        guard lookupSuggestions.contains(suggestion) else { return }
+        edit(suggestion.id, suggestion.value)
+    }
+
+    mutating func applyLookup(_ candidate: JSON) {
+        if locked {
+            lookupCandidate = candidate
+            return
+        }
+        clearSuggestions()
+        for (key, value) in lookupValues(candidate) {
+            guard !manual.contains(key) else { continue }
+            if (key == "format" || key == "officialSourceUrl") && !self[key].isEmpty { continue }
             originalSuggestions[key] = self[key]
             values[key] = value
         }
         if !readOnly("isbn") { values["isbn"] = candidate["isbn"].text }
+        if !manual.isEmpty {
+            lookupCandidate = candidate
+            if lookupSuggestions.isEmpty { lookupCandidate = nil }
+        }
     }
 
     var issue: (String, String)? {

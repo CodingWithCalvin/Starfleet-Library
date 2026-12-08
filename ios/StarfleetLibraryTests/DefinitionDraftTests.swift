@@ -121,6 +121,111 @@ final class DefinitionDraftTests: XCTestCase {
         XCTAssertEqual(draft["format"], "2")
     }
 
+    func testLookupPreservesSavedNumberingOnCorrectionsAndReplacementSubmissions() {
+        let candidate: JSON = .object(["series": .number(2), "bookNumber": .string("42")])
+        for savedNumber in ["", "3"] {
+            let saved: JSON = .object(["metadata": .object(["series": .number(1), "bookNumber": .string(savedNumber)])])
+            for var draft in [DefinitionDraft(edition: saved, proposal: nil, related: nil, row: nil),
+                              DefinitionDraft(edition: nil, proposal: saved, related: nil, row: nil)] {
+                draft.applyLookup(candidate)
+                XCTAssertEqual(draft["series"], "1")
+                XCTAssertEqual(draft["bookNumber"], savedNumber)
+                draft.edit("series", "3")
+                draft.edit("bookNumber", "")
+                draft.edit("storyArcPart", "3")
+                draft.applyLookup(candidate)
+                let metadata = draft.submission["metadata"]
+                XCTAssertEqual(metadata["series"], .number(3))
+                XCTAssertEqual(metadata["bookNumber"], .string(""))
+                XCTAssertEqual(metadata["storyArcPart"], .number(3))
+            }
+        }
+
+        var newEdition = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        newEdition.applyLookup(candidate)
+        XCTAssertEqual(newEdition["series"], "2")
+        XCTAssertEqual(newEdition["bookNumber"], "42")
+    }
+
+    func testNewEditionAutofillsUntouchedFieldsAndOffersManualConflictsIndividually() throws {
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        draft.edit("title", "My title")
+        draft.edit("bookNumber", "")
+        draft.edit("format", "2")
+        draft.applyLookup(.object(["title": .string("Lookup title"), "bookNumber": .string("7"),
+                                  "suggestedFormat": .number(0), "publisher": .string("Pocket Books")]))
+        XCTAssertEqual(draft["publisher"], "Pocket Books")
+        XCTAssertEqual(draft["title"], "My title")
+        XCTAssertEqual(draft["bookNumber"], "")
+        XCTAssertEqual(draft["format"], "2")
+        XCTAssertEqual(draft.lookupSuggestions.map(\.id), ["title", "bookNumber", "format"])
+        let format = try XCTUnwrap(draft.lookupSuggestions.last)
+        XCTAssertEqual(format.current, "E-book")
+        XCTAssertEqual(format.suggested, "Paperback")
+        draft.useSuggestion(format)
+        XCTAssertEqual(draft["format"], "0")
+        XCTAssertEqual(draft["title"], "My title")
+        XCTAssertEqual(draft["bookNumber"], "")
+        draft.edit("isbn", "different edition")
+        XCTAssertNil(draft.lookupCandidate)
+        XCTAssertTrue(draft.lookupSuggestions.isEmpty)
+        XCTAssertEqual(draft["format"], "0")
+    }
+
+    func testRevisionLookupPreviewsDifferencesAndOnlyAppliesTheChosenField() throws {
+        let saved: JSON = .object(["metadata": paperback])
+        var draft = DefinitionDraft(edition: saved, proposal: nil, related: nil, row: nil)
+        draft.publishers = try publisherDirectory()
+        draft.edit("title", "My edited title")
+        let before = draft.submission
+        draft.applyLookup(.object([
+            "title": .string("Publisher title"), "suggestedFormat": .number(1), "isbn": .string("other isbn"),
+            "series": .number(2), "bookNumber": .string("5"), "publisher": .string("Legacy Pocket"),
+            "authors": .string("First Author; Second Author"), "pageCount": .number(0)
+        ]))
+        XCTAssertEqual(draft.submission, before)
+        XCTAssertEqual(draft.lookupSuggestions.map(\.id), ["title", "authors", "series", "bookNumber"])
+        let title = try XCTUnwrap(draft.lookupSuggestions.first)
+        XCTAssertEqual(title.current, "My edited title")
+        XCTAssertEqual(title.suggested, "Publisher title")
+        let numbers = try XCTUnwrap(draft.lookupSuggestions.last)
+        XCTAssertEqual(numbers.label, "Series number")
+        XCTAssertEqual(numbers.current, "Not set")
+        let series = try XCTUnwrap(draft.lookupSuggestions.first { $0.id == "series" })
+        XCTAssertEqual(series.current, "The Next Generation")
+        XCTAssertEqual(series.suggested, "Deep Space Nine")
+        draft.useSuggestion(series)
+        XCTAssertEqual(draft["series"], "2")
+        XCTAssertEqual(draft["title"], "My edited title")
+        XCTAssertEqual(draft["bookNumber"], "")
+        XCTAssertFalse(draft.lookupSuggestions.contains { $0.id == "series" })
+
+        draft.edit("title", "Edited again while previewing")
+        draft.useSuggestion(title)
+        XCTAssertEqual(draft["title"], "Edited again while previewing")
+        draft.useSuggestion(try XCTUnwrap(draft.lookupSuggestions.first { $0.id == "title" }))
+        XCTAssertEqual(draft["title"], "Publisher title")
+        let authors = try XCTUnwrap(draft.lookupSuggestions.first { $0.id == "authors" })
+        XCTAssertEqual(authors.suggested, "First Author, Second Author")
+        draft.lookupCandidate = nil
+        draft.useSuggestion(authors)
+        XCTAssertEqual(draft["authors"], "")
+        XCTAssertTrue(draft.lookupSuggestions.isEmpty)
+    }
+
+    func testReviewShowsRemovedSeriesNumberAndAddedPart() throws {
+        let review = ProposalMetadataReview(metadata: .object(["bookNumber": .string(""), "storyArcPart": .number(3)]),
+                                            baseVersion: 1, baseline: .object(["bookNumber": .string("3")]))
+        XCTAssertEqual(review.fields.map(\.label), ["Series number", "Part number"])
+        let series = try XCTUnwrap(review.fields.first)
+        XCTAssertEqual(series.before, .string("3"))
+        XCTAssertEqual(ProposalMetadataReview.display(series.id, series.after, replacing: series.before), "Removed")
+        let part = try XCTUnwrap(review.fields.last)
+        XCTAssertEqual(ProposalMetadataReview.display(part.id, try XCTUnwrap(part.before)), "Not set")
+        XCTAssertEqual(ProposalMetadataReview.display(part.id, part.after, replacing: part.before), "Part 3")
+        XCTAssertEqual(ProposalMetadataReview.display("bookNumber", .null), "Not set")
+    }
+
     func testRevisionCarriesBaseAndLocksIdentifierAndFormat() {
         let edition: JSON = .object(["id": .string("edition"), "version": .number(3), "metadata": paperback])
         var draft = DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil)
