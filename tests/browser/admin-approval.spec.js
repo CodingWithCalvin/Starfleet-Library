@@ -239,3 +239,70 @@ test('a slow refresh cannot restore a pending action after a second approval', a
   await expect(completed).toHaveCount(2);
   await expect(page.locator('[data-admin-approval]')).toHaveCount(0);
 });
+
+for (const [view, width] of [['submissions',1280], ['reviews',320]]) {
+  test(`the approval action stays inside its submission card at ${width}px`, async ({page, context, baseURL}) => {
+    await page.setViewportSize({width,height:850});
+    const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+    await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,url:baseURL}]);
+    const title = 'A Fury Scorned';
+    const proposal = {id:'card-layout',targetEditionId:'second-edition',coverEditionId:'print-edition',
+      metadata:{title,format:0,isbn:'9780671527037'},approvals:0,requiredApprovals:3,state:0};
+    let published = false, finishRefresh;
+    const refreshGate = new Promise(resolve => { finishRefresh = resolve; });
+    await page.route('**/api/proposals?mine='+(view==='submissions'), async route => {
+      if (published) await refreshGate;
+      const rows = published && view==='reviews' ? [] : [proposal];
+      await route.fulfill({json:rows});
+    });
+    await page.route('**/api/admin/proposals/card-layout/approve', async route => {
+      published = true;
+      Object.assign(proposal, {state:1,approvalSource:'administrator'});
+      await route.fulfill({status:204});
+    });
+    await page.goto('/?view='+view);
+    const card = page.getByRole('group', {name:title,exact:true});
+    const details = card.locator('button[data-proposal]');
+    const approve = card.getByRole('button', {name:'Approve edition link and featured cover as administrator'});
+    await expect(approve).toBeVisible();
+
+    const frame = await card.boundingBox();
+    const content = await card.evaluate(element => {
+      const css = getComputedStyle(element);
+      return {
+        bordered:parseFloat(css.borderLeftWidth)>0 && css.borderLeftStyle!=='none',
+        width:element.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)
+      };
+    });
+    const before = await details.boundingBox();
+    const action = await approve.boundingBox();
+    expect(content.bordered, 'The container around both controls should have the card border').toBe(true);
+    expect(Math.abs(before.width-content.width), 'Details should use the full card content width').toBeLessThanOrEqual(1);
+    expect(action.y).toBeGreaterThanOrEqual(before.y+before.height-1);
+    expect(action.x).toBeGreaterThan(frame.x);
+    expect(action.x+action.width).toBeLessThan(frame.x+frame.width);
+    expect(action.y+action.height).toBeLessThan(frame.y+frame.height);
+    expect(frame.x+frame.width).toBeLessThanOrEqual(width);
+
+    try {
+      await approve.click();
+      await expect(card.getByRole('status')).toHaveText('Approved by administrator.');
+      await expect(page.getByRole('dialog')).toBeHidden();
+      const during = await details.boundingBox();
+      const updatedFrame = await card.boundingBox();
+      expect(Math.abs(updatedFrame.height-frame.height), 'The confirmation should keep the action’s space').toBeLessThanOrEqual(1);
+      expect(Math.abs(during.x-before.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(during.width-before.width)).toBeLessThanOrEqual(1);
+    } finally {
+      finishRefresh();
+    }
+    if (view==='reviews') {
+      await expect(card).toHaveCount(0);
+    } else {
+      const approvedDetails = page.locator('.review-item[data-proposal="card-layout"]');
+      await expect(approvedDetails.locator('.review-votes')).toHaveText('Approved by administrator');
+      const completedWidth = await approvedDetails.evaluate(button => (button.closest('.admin-review-row') || button).getBoundingClientRect().width);
+      expect(Math.abs(completedWidth-frame.width)).toBeLessThanOrEqual(1);
+    }
+  });
+}
