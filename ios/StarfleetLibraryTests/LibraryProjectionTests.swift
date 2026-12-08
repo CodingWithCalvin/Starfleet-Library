@@ -127,6 +127,20 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertFalse(item.referenceISBN)
     }
 
+    func testAvatarGuideRecognizesBothVolumesByTitleOrISBN() {
+        let first = row("Avatar, Book One", series: 2)
+        let second = row("Avatar", series: 2, isbn: "0743400518")
+        XCTAssertEqual(first.membership.parts, [PartID(arc: "avatar", number: 1)])
+        XCTAssertEqual(second.membership.parts, [PartID(arc: "avatar", number: 2)])
+
+        var filter = GuideFilter()
+        filter.shelf.series = 2
+        filter.shelf.arc = "avatar"
+        let missing = GuideProjection(rows: [first]).report(filter).items
+        XCTAssertEqual(missing.map(\.title), ["Avatar, Book Two"])
+        XCTAssertTrue(GuideProjection(rows: [first, second]).report(filter).items.isEmpty)
+    }
+
     func testOwningACrossoverPartStartsTheArcForOtherSeriesInTheSameFormat() {
         let projection = GuideProjection(rows: [row("Behind Enemy Lines", isbn: "067102499X")])
         var filter = GuideFilter()

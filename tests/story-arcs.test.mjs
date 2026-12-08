@@ -6,9 +6,9 @@ const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Server/w
 const helix = arcs.find(arc => arc.id === 'double-helix');
 const entry = (title, extra = {}) => ({book: {title, isbn:'', series:1, kind:0, format:0, ownership:0, bookNumber:'', ...extra}});
 test('story reference has complete, sourced sets with valid ISBNs', () => {
-  assert.equal(arcs.length,15);
+  assert.equal(arcs.length,16);
   assert.equal(new Set(arcs.map(a => a.id)).size, arcs.length);
-  assert.equal(arcs.reduce((sum, arc) => sum + arc.parts.length,0),73);
+  assert.equal(arcs.reduce((sum, arc) => sum + arc.parts.length,0),75);
   const editions = new Set();
   for (const arc of arcs) {
     assert.deepEqual(arc.parts.map(part => part.number), Array.from({length:arc.parts.length},(_,i)=>i+1));
@@ -21,6 +21,24 @@ test('story reference has complete, sourced sets with valid ISBNs', () => {
     }
   }
 });
+test('Avatar matches each DS9 volume independently by its title, print ISBN or ebook ISBN', () => {
+  const arc = arcs.find(a => a.id === 'avatar');
+  assert.deepEqual(arc.series, [2]);
+  assert.deepEqual(arc.parts.map(p => p.title), ['Avatar, Book One', 'Avatar, Book Two']);
+  const matches = (title, isbn = '') => arc.parts.filter(part =>
+    arcMatches(arcs, arc, part, entry(title, {series:2, isbn}).book)).map(part => part.number);
+  for (const [number, title, ...isbns] of [
+    [1, 'Avatar, Book One', '074340050X', '9780743423304', '9781471106941'],
+    [2, 'Avatar, Book Two', '0743400518', '9780743423311', '9781471106958']
+  ]) {
+    assert.deepEqual(matches(title), [number]);
+    for (const isbn of isbns) assert.deepEqual(matches('Avatar', isbn), [number]);
+  }
+  assert.deepEqual(matches('Avatar'), []);
+  assert.deepEqual(matches('Twist of Faith'), [1, 2]);
+  for (const isbn of ['9781416534150', '9781416560746']) assert.deepEqual(matches('Collected novels', isbn), [1, 2]);
+});
+
 test('Double Helix identifies the missing print part while recognizing ebook omnibus coverage', () => {
   const entries = helix.parts.slice(0,5).map(part=>entry(`Double Helix, Book ${part.number}: ${part.title}`,{isbn:part.isbns[0]}));
   entries.push(structuredClone(entries[0]),entry('Double Helix Omnibus',{format:2}));

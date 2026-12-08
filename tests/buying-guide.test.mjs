@@ -7,6 +7,14 @@ const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Server/w
 const novels = parseNumberedReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/numbered-novels.tsv', import.meta.url), 'utf8'));
 const entry = (title, extra = {}) => ({book:{title, series:1, kind:0, format:0, ownership:0, isbn:'', bookNumber:'', ...extra}});
 const guide = (entries, first, last, format = null, physical = true, series = 1) => buyingGuide(entries, novels, arcs, series, format, first, last, physical);
+test('owning the first DS9 Avatar paperback puts only Book Two on its buying guide', () => {
+  const first = entry('Avatar, Book One', {series:2, isbn:'074340050X'});
+  const second = entry('Avatar, Book Two', {series:2});
+  const missing = entries => buyingGuide(entries, novels, arcs, 2, 0, 1, 1, true, true, 'avatar').items.map(i => i.title);
+  assert.deepEqual(missing([first]), ['Avatar, Book Two']);
+  assert.deepEqual(missing([first, second]), []);
+});
+
 test('a crossover started in one franchise reveals only the selected franchise and format gaps', () => {
   const tng = entry('Behind Enemy Lines', {isbn:'067102499X'});
   const missing = books => guide(books,1,1,0,false,2).items

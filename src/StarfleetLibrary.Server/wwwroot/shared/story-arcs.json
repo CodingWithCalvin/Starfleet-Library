@@ -1,5 +1,65 @@
 [
   {
+    "id": "avatar",
+    "name": "Avatar",
+    "series": [
+      2
+    ],
+    "parts": [
+      {
+        "number": 1,
+        "title": "Avatar, Book One",
+        "label": "Book 1 of 2",
+        "isbns": [
+          "9780743400503",
+          "9780743423304",
+          "9781471106941"
+        ],
+        "aliases": [
+          "Avatar, Book 1",
+          "Avatar, Book One of Two",
+          "Avatar, Book 1 of 2",
+          "Avatar 1",
+          "Avatar I"
+        ]
+      },
+      {
+        "number": 2,
+        "title": "Avatar, Book Two",
+        "label": "Book 2 of 2",
+        "isbns": [
+          "9780743400510",
+          "9780743423311",
+          "9781471106958"
+        ],
+        "aliases": [
+          "Avatar, Book 2",
+          "Avatar, Book Two of Two",
+          "Avatar, Book 2 of 2",
+          "Avatar 2",
+          "Avatar II"
+        ]
+      }
+    ],
+    "omnibusTitles": [
+      "Twist of Faith"
+    ],
+    "omnibusIsbns": [
+      "9781416534150",
+      "9781416560746"
+    ],
+    "sources": [
+      "https://books.google.com/books/about/Avatar_Book_One.html?id=J8vWzAEACAAJ",
+      "https://search.worldcat.org/title/47053673",
+      "https://www.simonandschuster.com/books/Avatar-Book-One/S-D-Perry/Star-Trek-Deep-Space-Nine/9780743423304",
+      "https://www.simonandschuster.com/books/Avatar-Book-Two/S-D-Perry/Star-Trek-Deep-Space-Nine/9780743423311",
+      "https://www.simonandschuster.co.uk/books/Avatar-Book-One/S-D-Perry/Star-Trek-Deep-Space-Nine/9781471106941",
+      "https://www.simonandschuster.co.uk/books/Avatar-Book-Two/S-D-Perry/Star-Trek-Deep-Space-Nine/9781471106958",
+      "https://www.simonandschuster.com/books/Twist-of-Faith/S-D-Perry/Star-Trek-Deep-Space-Nine/9781416534150",
+      "https://www.simonandschuster.com/books/Twist-of-Faith/S-D-Perry/Star-Trek-Deep-Space-Nine/9781416560746"
+    ]
+  },
+  {
     "id": "day-of-honor",
     "name": "Day of Honor",
     "series": [

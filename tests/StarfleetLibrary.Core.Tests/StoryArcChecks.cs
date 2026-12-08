@@ -4,8 +4,8 @@ internal static class StoryArcChecks
 {
     public static void Coverage()
     {
-        Check.Equal(15, StoryArcs.Reference.Count);
-        Check.Equal(73, StoryArcs.Reference.Sum(arc => arc.Parts.Length));
+        Check.Equal(16, StoryArcs.Reference.Count);
+        Check.Equal(75, StoryArcs.Reference.Sum(arc => arc.Parts.Length));
         foreach (var arc in StoryArcs.Reference)
         {
             Check.Equal(Enumerable.Range(1, arc.Parts.Length).ToArray(), arc.Parts.Select(part => part.Number).ToArray(), true);
