@@ -151,8 +151,7 @@ struct ProposalMetadataReview {
         return json
     }
 
-    static func display(_ key: String, _ value: JSON, replacing previous: JSON? = nil) -> String {
-        if key == "bookNumber", value.isNull, let previous, !previous.isNull { return "Removed" }
+    static func display(_ key: String, _ value: JSON) -> String {
         if key == "storyArcId" {
             if value.isNull { return "Infer from references" }
             if value.text == "none" { return "No story arc" }
@@ -161,6 +160,11 @@ struct ProposalMetadataReview {
         if value.isNull { return key == "coverAssetId" ? "No cover" : "Not set" }
         if key == "storyArcPart" { return value.int == 0 ? "Omnibus" : "Part \(value.int)" }
         return CurationLabels.display(key, value)
+    }
+
+    static func display(_ key: String, _ value: JSON, replacing previous: JSON?) -> String {
+        if key == "bookNumber", value.isNull, let previous, !previous.isNull { return "Removed" }
+        return display(key, value)
     }
 }
 

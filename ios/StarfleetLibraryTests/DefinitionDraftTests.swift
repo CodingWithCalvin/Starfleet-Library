@@ -124,7 +124,9 @@ final class DefinitionDraftTests: XCTestCase {
     func testLookupPreservesSavedNumberingOnCorrectionsAndReplacementSubmissions() {
         let candidate: JSON = .object(["series": .number(2), "bookNumber": .string("42")])
         for savedNumber in ["", "3"] {
-            let saved: JSON = .object(["metadata": .object(["series": .number(1), "bookNumber": .string(savedNumber)])])
+            let saved: JSON = .object(["metadata": .object([
+                "series": .number(1), "bookNumber": .string(savedNumber), "storyArcId": .string("day-of-honor")
+            ])])
             for var draft in [DefinitionDraft(edition: saved, proposal: nil, related: nil, row: nil),
                               DefinitionDraft(edition: nil, proposal: saved, related: nil, row: nil)] {
                 draft.applyLookup(candidate)
