@@ -75,8 +75,8 @@ struct ISBNCoverChoices: Identifiable {
 struct ISBNCoverChooser: View {
     let choices: ISBNCoverChoices
     let title: String
+    let cancel: () -> Void
     let choose: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -90,7 +90,6 @@ struct ISBNCoverChooser: View {
                     ForEach(choices.covers, id: \.recordID) { asset in
                         Button {
                             choose(asset["id"].text)
-                            dismiss()
                         } label: {
                             HStack(spacing: 14) {
                                 CoverImage(assetID: asset["id"].text, title: title).frame(width: 80).accessibilityHidden(true)
@@ -121,7 +120,7 @@ struct ISBNCoverChooser: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(choices.context.currentCoverID.isEmpty ? "Cancel" : "Keep current cover") { dismiss() }
+                    Button(choices.context.currentCoverID.isEmpty ? "Cancel" : "Keep current cover", action: cancel)
                 }
             }
         }

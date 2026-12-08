@@ -175,7 +175,7 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertTrue(titleCover.exists, "Title-only results should identify the possible edition.")
         chooser.buttons["Cancel"].tap()
         XCTAssertTrue(findCovers.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["Remove cover"].exists)
+        XCTAssertFalse(app.buttons["definition-remove-cover"].exists)
         // The ISBN field, its inline message and the lookup button are consecutive
         // Form rows. Bring both controls on screen before inspecting the message.
         for _ in 0..<12 where !isbn.isHittable || !lookup.isHittable { app.swipeDown() }
@@ -193,10 +193,19 @@ final class LibraryJourneyTests: XCTestCase {
         let publisherCover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@ AND label CONTAINS %@", "cover-choice-", "Simon & Schuster", "ISBN match")).firstMatch
         for _ in 0..<3 where !publisherCover.isHittable { app.swipeUp() }
         XCTAssertTrue(publisherCover.isHittable)
+        let assetID = String(publisherCover.identifier.dropFirst("cover-choice-".count))
+        XCTAssertFalse(assetID.isEmpty)
         publisherCover.tap()
-        XCTAssertTrue(app.buttons["Remove cover"].waitForExistence(timeout: 15))
-        let credit = app.staticTexts["Simon & Schuster · 600 × 900 px"]
-        for _ in 0..<3 where !credit.isHittable { app.swipeDown() }
-        XCTAssertTrue(credit.exists)
+        let chooserClosed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: chooser)
+        XCTAssertEqual(XCTWaiter.wait(for: [chooserClosed], timeout: 10), .completed, "Choosing an eligible cover should return to the editor.")
+
+        let preview = app.descendants(matching: .any).matching(identifier: "definition-cover-preview-" + assetID).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 10), "The draft should display the selected publisher artwork. \(app.debugDescription)")
+        let credit = app.staticTexts["definition-cover-credit"]
+        XCTAssertTrue(credit.waitForExistence(timeout: 5))
+        XCTAssertEqual(credit.label, "Simon & Schuster · 600 × 900 px")
+        let remove = app.buttons["definition-remove-cover"].firstMatch
+        for _ in 0..<5 where !remove.isHittable { app.swipeUp() }
+        XCTAssertTrue(remove.isHittable, "The selected cover should be removable from this draft.")
     }
 }

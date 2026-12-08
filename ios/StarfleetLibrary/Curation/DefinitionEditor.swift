@@ -32,6 +32,7 @@ struct DefinitionEditor: View {
     @State private var coverActivity = ""
     @State private var coverSearch: Task<Void, Never>?
     @State private var coverChoices: ISBNCoverChoices?
+    @State private var showSelectedCover = false
     @State private var busy = false
     @State private var loading = ""
     @State private var lookupRevision = 0
@@ -91,12 +92,18 @@ struct DefinitionEditor: View {
         .onDisappear {
             if coverSearch != nil { endCoverLookup() }
         }
-        .sheet(item: $coverChoices) { choices in
-            ISBNCoverChooser(choices: choices, title: draft["title"]) { id in
-                if coverChoices?.id == choices.id,
-                   let asset = choices.choice(id, for: coverSearchContext) {
-                    selectCover(asset)
-                }
+        .sheet(item: $coverChoices, onDismiss: {
+            if showSelectedCover {
+                showSelectedCover = false
+                scrollField = "selected-cover"
+                scrollRequest += 1
+            }
+        }) { choices in
+            ISBNCoverChooser(choices: choices, title: draft["title"], cancel: { coverChoices = nil }) { id in
+                guard let asset = choices.choice(id, for: coverSearchContext) else { return }
+                selectCover(asset)
+                showSelectedCover = true
+                coverChoices = nil
             }
         }
         .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images)
@@ -287,8 +294,17 @@ struct DefinitionEditor: View {
     private var coverSection: some View {
         Section("Cover artwork") {
             if !draft["coverAssetId"].isEmpty {
-                CoverImage(assetID: draft["coverAssetId"], title: draft["title"]).frame(width: 100, height: 150)
-                if !coverCaption.isEmpty { Text(coverCaption).font(.caption).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 4) {
+                    CoverImage(assetID: draft["coverAssetId"], title: draft["title"])
+                        .frame(width: 100, height: 150)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Selected cover for " + draft["title"])
+                        .accessibilityIdentifier("definition-cover-preview-" + draft["coverAssetId"])
+                    if !coverCaption.isEmpty {
+                        Text(coverCaption).font(.caption).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("definition-cover-credit")
+                    }
+                }.id("selected-cover")
             }
             VStack(alignment: .leading, spacing: 6) {
                 Button {
@@ -326,7 +342,7 @@ struct DefinitionEditor: View {
                 endCoverLookup()
                 draft.edit("coverAssetId", "")
                 coverCaption = ""
-            }.accessibilityLabel("Remove cover")
+            }.accessibilityLabel("Remove cover").accessibilityIdentifier("definition-remove-cover")
         }
     }
 
@@ -446,6 +462,7 @@ struct DefinitionEditor: View {
             defer { if !Task.isCancelled { coverActivity = ""; coverSearch = nil } }
             do {
                 let body = try context.requestBody()
+                focusedField = nil
                 let response = try await session.post("/api/covers/choices", body)
                 guard !Task.isCancelled, context == coverSearchContext else { return }
                 let choices = try ISBNCoverChoices(response: response, context: context)
