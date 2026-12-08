@@ -249,6 +249,9 @@ body[data-view=profile] .result-bar{display:none}
 .edition-comparison{table-layout:fixed}
 .edition-comparison :is(th,td){white-space:normal;overflow-wrap:anywhere;vertical-align:top}
 .edition-comparison th:first-child{width:22%}
+.dismiss-lookup{margin-top:8px}
+#lookup-suggestions h3{margin:14px 0 8px}
+.lookup-apply{display:block;margin-top:6px;padding:4px 8px;min-height:32px;max-width:100%;white-space:normal}
 .metadata-comparison .upload-preview{max-width:min(100%,130px);height:auto}
 #link-proposal select{max-width:100%}
 @media(max-width:500px){.edition-comparison :is(th,td){padding:8px 5px}}

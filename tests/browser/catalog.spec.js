@@ -293,7 +293,7 @@ test('administrators can propose a correction from a filtered catalog or its edi
   await expect(dialog.getByRole('combobox',{name:'Format',exact:true})).toBeDisabled();
   const format=dialog.getByRole('combobox',{name:'Format',exact:true});
   const storedFormat=await format.inputValue();
-  const source=dialog.getByLabel('Publisher or license-holder page');
+  const source=dialog.getByRole('textbox', {name:'Publisher or license-holder page (optional)', exact:true});
   const storedSource=await source.inputValue();
   await page.route('**/api/lookup/*',route=>route.fulfill({json:{
     isbn,title,suggestedFormat:storedFormat==='1'?2:1, metadataSource:'Penguin Random House',
@@ -676,7 +676,7 @@ test('publisher fallback fills a new edition and preserves manual edits across I
   const lookup = form.getByRole('button', {name:'Look up ISBN'});
   const input = form.getByLabel('ISBN', {exact:true});
   const format = form.getByRole('combobox', {name:'Format', exact:true});
-  const source = form.getByLabel('Publisher or license-holder page');
+  const source = form.getByRole('textbox', {name:'Publisher or license-holder page (optional)', exact:true});
   const edit = form.getByLabel('Edition description');
   await input.fill(isbn);
   await edit.fill('First printing');
@@ -706,6 +706,12 @@ test('publisher fallback fills a new edition and preserves manual edits across I
   await lookup.click();
   await expect(form.getByRole('status')).toContainText('Penguin Random House');
   await expect(format.locator('option:checked')).toHaveText('E-book');
+  await expect(source).toHaveValue(manualSource);
+  const suggestions = form.getByRole('region', {name:'ISBN lookup suggestions'});
+  await expect(suggestions.getByRole('row', {name:/Format E-book Hardcover/})).toBeVisible();
+  await suggestions.getByRole('button', {name:'Dismiss suggestions'}).click();
+  await expect(suggestions).toBeHidden();
+  await expect(format).toHaveValue('2');
   await expect(source).toHaveValue(manualSource);
 });
 
