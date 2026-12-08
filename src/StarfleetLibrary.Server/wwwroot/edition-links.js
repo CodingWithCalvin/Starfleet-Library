@@ -1,4 +1,5 @@
 import {compareLabels, formats, seriesNames} from './shared/catalog.js';
+import {watchPopupForm} from './popup-edits.js';
 import {escape} from './member-avatar.js';
 import {coverChoices} from './featured-covers.js';
 
@@ -70,6 +71,7 @@ export function linkEditions(source, {modal, api, busy, submitted}) {
   const query = search.elements.query;
   const status = document.querySelector('#link-results');
   const proposal = document.querySelector('#link-proposal');
+  watchPopupForm(proposal);
   const select = proposal.elements.targetEditionId;
   const compare = proposal.querySelector('#link-comparison');
   const submit = proposal.querySelector('button');

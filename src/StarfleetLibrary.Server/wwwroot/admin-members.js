@@ -1,4 +1,5 @@
 import {memberIdentity} from './member-avatar.js';
+import {watchPopupForm} from './popup-edits.js';
 
 export function adminSections(view, reportCount) {
   const section = (name, label) => view === name
@@ -68,6 +69,7 @@ export async function showMembers({api, member, sections, busy, escape, modal, c
       <button type="submit" class="primary">Save access</button>
       </form>${m.isAdmin ? '' : '<div class="member-delete"><button id="ask-delete" type="button" class="danger">Delete member…</button></div>'}`, m);
     const form = document.querySelector('#member-access');
+    watchPopupForm(form);
     form.onsubmit = event => {
       event.preventDefault();
       busy(event.submitter, async () => {
@@ -93,6 +95,7 @@ export async function showMembers({api, member, sections, busy, escape, modal, c
       <div class="actions"><button type="button" id="keep-member">Cancel</button><button type="submit" class="danger" disabled>Delete member permanently</button></div>
       </form>`, m);
     const form = document.querySelector('#member-delete');
+    watchPopupForm(form);
     const submit = form.querySelector('[type=submit]');
     const cancel = form.querySelector('#keep-member');
     let submitting = false;

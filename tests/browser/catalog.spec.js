@@ -552,6 +552,7 @@ test('Find Covers keeps the current artwork through searches, incomplete results
   await expect(preview).toHaveAttribute('src', alternateUrl);
 
   const closed = await search();
+  page.once('dialog', prompt => prompt.accept());
   await dialog.getByRole('button', {name:'Close and return to the list'}).click();
   await page.getByRole('button', {name:'Submit a book', exact:true}).click();
   await closed.fulfill({json:multiple});

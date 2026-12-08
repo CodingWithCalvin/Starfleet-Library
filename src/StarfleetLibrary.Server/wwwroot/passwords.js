@@ -11,7 +11,7 @@ export function readPasswordLink() {
   if (action !== 'verify' && action !== 'reset') return null;
   const token = new URLSearchParams(url.hash.slice(1)).get('token');
   url.searchParams.delete('auth');
-  history.replaceState(null, '', url.pathname + url.search);
+  history.replaceState(history.state, '', url.pathname + url.search);
   return {action, token};
 }
 
