@@ -99,7 +99,7 @@ final class LibraryJourneyTests: XCTestCase {
         for _ in 0..<8 where !link.isHittable { app.swipeUp() }
         link.tap()
         XCTAssertTrue(app.navigationBars["Link Editions"].waitForExistence(timeout: 10))
-        let query = app.textFields["Title or ISBN"]
+        let query = app.textFields["edition-link-search"]
         XCTAssertEqual(query.value as? String, "Scanner print")
         let findEditions = app.buttons["Find editions"]
         for _ in 0..<4 where !findEditions.isHittable { app.swipeUp() }

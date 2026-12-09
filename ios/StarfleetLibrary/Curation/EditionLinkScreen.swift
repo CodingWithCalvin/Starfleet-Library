@@ -70,7 +70,9 @@ struct EditionLinkScreen: View {
                 let editions = EditionLinkLabels(selection.source["metadata"], selection.target?["metadata"] ?? .null)
                 Section(editions.first) { EditionLinkFacts(metadata: selection.source["metadata"]) }
                 Section {
-                    TextField("Title, author or ISBN", text: $query).submitLabel(.search)
+                    TextField("Title, author or ISBN", text: $query)
+                        .accessibilityIdentifier("edition-link-search")
+                        .submitLabel(.search)
                         .onSubmit { Task { await search() } }
                     Button("Find editions") { Task { await search() } }
                         .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
