@@ -25,6 +25,7 @@ public static class StoryArcs
     });
     public static IReadOnlyList<StoryArc> Reference => reference.Value;
     public static string PartLabel(StoryArcPart part) => part.Label ?? $"Part {part.Number}";
+    public static bool IncludesSeries(StoryArc arc, TrekSeries? series) => series is null || arc.Series.Contains(series.Value);
     public static bool IncludesSeries(StoryArc arc, StoryArcPart part, TrekSeries? series) => series is null || (part.Series ?? arc.Series).Contains(series.Value);
     public static string CanonicalId(string? id) => id is null or "" or "auto" ? "none" : id;
 

@@ -77,6 +77,22 @@ test('a Day of Honor paperback starts the crossover when shopping for DS9 books'
   await expect(page.getByRole('article')).toHaveCount(2);
   await expect(page.getByRole('heading', {name:'Day of Honor: Honor Bound',exact:true})).toBeVisible();
   await expect(page.getByRole('heading', {name:'Her Klingon Soul',exact:true})).toHaveCount(0);
+  await expect(arc.locator('option[value="double-helix"]')).toHaveCount(0);
+  const series = page.getByRole('combobox', {name:'Series', exact:true});
+  await series.selectOption({label:'The Next Generation'});
+  await expect(arc).toHaveValue('day-of-honor');
+  await expect(arc.locator('option[value="double-helix"]')).toHaveCount(1);
+  await page.getByRole('button', {name:'Book Catalog', exact:true}).click();
+  await expect(arc).toHaveValue('');
+  await expect(arc.locator('option[value="avatar"]')).toHaveCount(1);
+  await page.getByRole('button', {name:'Buying Guide', exact:true}).click();
+  await expect(series).toHaveValue('1');
+  await expect(arc).toHaveValue('day-of-honor');
+  await series.selectOption({label:'Picard'});
+  await expect(arc).toHaveValue('');
+  await expect(arc.locator('option[value="day-of-honor"]')).toHaveCount(0);
+  await series.selectOption({label:'All series'});
+  await expect(arc.locator('option[value="day-of-honor"]')).toHaveCount(1);
 });
 
 test('shopping list explains overlapping reasons, preserves print gaps and reconciles digital filters', async ({page}) => {

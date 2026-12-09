@@ -132,6 +132,11 @@ struct ShelfReference {
         numberedTitle = Dictionary(grouping: novels) { "\($0.series):\(ShelfText.workTitle($0.title))" }
     }
 
+    func arcs(for series: Int) -> [StoryReference] {
+        arcs.filter { series == -1 || $0.series.contains(series) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     func memberships(_ metadata: JSON) -> ArcMembership {
         var membership = ArcMembership()
         guard let id = StoryReference.assignedID(metadata["storyArcId"].text) else { return membership }

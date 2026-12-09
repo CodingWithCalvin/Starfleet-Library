@@ -102,6 +102,9 @@ try
         HttpStatusCode.BadRequest, "officialSourceUrl");
     await FieldError(await clients[0].GetAsync("/api/lookup/1234"), HttpStatusCode.BadRequest, "isbn");
     Assert((metadata with { EligibilityNotes = new string('a', 4001) }).ValidationError is not null, "Oversized source notes were accepted");
+    foreach (var arc in new[] { "avatar", "unknown-arc" })
+        await FieldError(await clients[0].PostAsJsonAsync("/api/proposals",
+            new CatalogEndpoints.Submission(metadata with { StoryArcId = arc }, null, 0, null, null)), HttpStatusCode.BadRequest, "storyArcId");
     var proposal = await Submit(clients[0], metadata);
     await FieldError(await clients[0].PostAsJsonAsync("/api/proposals", new CatalogEndpoints.Submission(metadata, null, 0, null, null)),
         HttpStatusCode.Conflict, "isbn");
@@ -292,6 +295,25 @@ try
     Pass("barcode lookups distinguish exact copies, linked formats and comic issues while isolating member shelves");
     if (!browserTests)
     {
+        // An unpublished proposal from before the membership check has no approved pair to preserve.
+        await using (var arcScope = factory.Services.CreateAsyncScope())
+        {
+            var db = arcScope.ServiceProvider.GetRequiredService<LibraryDatabase>();
+            var legacy = new EditionMetadata { Title = "Legacy pending arc", PublisherIdentifier = "ARC-PENDING",
+                Publisher = "Pocket Books", Series = TrekSeries.Voyager, StoryArcId = "avatar" };
+            var work = new Work { Title = legacy.Title };
+            var definition = new Definition { WorkId = work.Id, Title = legacy.Title };
+            var draft = new Proposal { EditionId = definition.Id, SubmitterId = members[3].Id, Metadata = JsonSerializer.Serialize(legacy, CatalogService.Json) };
+            db.AddRange(work, definition, draft);
+            await db.SaveChangesAsync();
+
+            await FieldError(await clients[3].PostAsJsonAsync("/api/proposals", new CatalogEndpoints.Submission(
+                legacy with { PageCount = 240 }, definition.Id, 0, null, draft.Id)), HttpStatusCode.BadRequest, "storyArcId");
+            await FieldError(await clients[5].PostAsJsonAsync($"/api/admin/proposals/{draft.Id}/approve", new AdminApproval()),
+                HttpStatusCode.BadRequest, "storyArcId");
+            await Status(await anonymous.GetAsync($"/api/catalog/{definition.Id}"), HttpStatusCode.NotFound);
+        }
+        Pass("unpublished legacy arc assignments must match the series before replacement or approval");
         await using (var snapshotScope = factory.Services.CreateAsyncScope())
             await ProposalBaseChecks.Run(snapshotScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), clients[3], anonymous, members[3].Id, members[5].Id);
         Pass("signed revision details preserve exact base metadata across publications and unknown legacy history");

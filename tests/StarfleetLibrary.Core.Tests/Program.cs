@@ -14,6 +14,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("Numbered reference ISBNs and series ranges are consistent", () => Run(NumberingChecks.Reference)),
     ("Series gaps respect ownership, formats, duplicates and incomplete numbering", () => Run(NumberingChecks.Gaps)),
     ("Only unambiguous explicit series numbers are accepted", () => Run(NumberingChecks.Metadata)),
+    ("Story arcs declare membership in one or more specific series", () => Run(StoryArcChecks.SeriesMembership)),
     ("Story arcs identify missing print volumes without counting ebook omnibuses", () => Run(StoryArcChecks.Coverage)),
     ("Buying guide merges wishlist, arc and numbered gaps without changing books", () => Run(BuyingGuideChecks.Combined)),
     ("Buying guide respects physical formats and specific edition wishes", () => Run(BuyingGuideChecks.Formats)),

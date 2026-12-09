@@ -48,6 +48,21 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertNil(ShelfText.isbn("12345678900"))
     }
 
+    func testShelfAndGuideUseCompatibleArcFiltersWhenSwitchingSeries() {
+        var filter = GuideFilter()
+        let reference = ShelfReference.shared
+        XCTAssertEqual(reference.arcs(for: filter.shelf.series).count, reference.arcs.count)
+        filter.shelf.arc = "day-of-honor"
+        for series in [1, 2, 3, -1] {
+            filter.shelf.series = series
+            XCTAssertEqual(filter.shelf.arc, "day-of-honor")
+            XCTAssertTrue(reference.arcs(for: series).contains { $0.id == filter.shelf.arc })
+        }
+        filter.shelf.series = 15
+        XCTAssertEqual(filter.shelf.arc, "")
+        XCTAssertFalse(reference.arcs(for: 15).contains { $0.id == "day-of-honor" })
+    }
+
     func testSearchIgnoresPunctuationAndGroupedCoversCountEachFormat() throws {
         let books = [row("Q-Space", count: 2), row("Q Space", format: 2), row("Elsewhere", work: "other")]
         let result = ShelfFilter().apply(books, query: "Q Space")

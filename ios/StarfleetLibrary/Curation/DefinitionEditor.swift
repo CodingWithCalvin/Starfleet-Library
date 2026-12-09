@@ -22,7 +22,6 @@ struct DefinitionEditor: View {
     @State private var workQuery: String
     @State private var searchResults: [JSON] = []
     @State private var works: [JSON]
-    private static let arcs = ShelfReference.shared.arcs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     @State private var fieldErrors: [String: (value: String, message: String)] = [:]
     @State private var status = ""
     @State private var titleStatus = ""
@@ -251,13 +250,19 @@ struct DefinitionEditor: View {
                 Picker("Story / arc collection", selection: Binding(get: { draft.selectedStoryArc }, set: { binding("storyArcId").wrappedValue = $0 })) {
                     if draft.selectedStoryArc.isEmpty { Text("Choose a story arc").tag("") }
                     Text("No story arc").tag("none")
-                    if let id = StoryReference.assignedID(draft.selectedStoryArc), !Self.arcs.contains(where: { $0.id == id }) {
-                        Text("Unlisted story arc").tag(id)
+                    if let name = draft.unavailableStoryArcName {
+                        Text("\(name) (outside selected series)").tag(draft.selectedStoryArc).disabled(true)
                     }
-                    ForEach(Self.arcs, id: \.id) { arc in Text(arc.name).tag(arc.id) }
+                    ForEach(draft.storyArcChoices, id: \.id) { arc in Text(arc.name).tag(arc.id) }
                 }.accessibilityIdentifier("definition-story-arc")
-                errorLine("storyArcId")
-            }.id("storyArcId")
+                if let message = draft.arcSeriesIssue {
+                    CurationNotice(message: message)
+                } else {
+                    errorLine("storyArcId")
+                }
+            }
+            .onChange(of: draft["series"]) { fieldErrors.removeValue(forKey: "storyArcId") }
+            .id("storyArcId")
             field("storyArcPart", label: "Part number (0 for omnibus)", keyboard: .numberPad)
             VStack(alignment: .leading, spacing: 5) {
                 Button { choosingPublisher = true } label: {

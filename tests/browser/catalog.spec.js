@@ -774,3 +774,34 @@ test('new edition drafts can link formats to an approved work',async({page,conte
   expect(await works.inputValue()).not.toEqual('');
   await expect(page.locator('#work-status')).toContainText('another format or ISBN');
 });
+
+test('an existing arc outside its series is visible and survives an unrelated correction', async ({page, context, baseURL}) => {
+  const metadata = {title:'Legacy Arc Fixture', authors:'Fixture Author', publisher:'Pocket Books', format:0, kind:0, publicationType:0,
+    series:3, storyArcId:'avatar', storyArcPart:1, isbn:'9780000000217'};
+  const edition = {id:'legacy-arc', workId:'legacy-work', version:1, metadata};
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
+  await page.route('**/api/catalog?skip=*', route => route.fulfill({json:{editions:[edition], total:1}}));
+  await page.route('**/api/catalog/publishers', route => route.fulfill({json:{publishers:['Pocket Books']}}));
+  await page.route('**/api/catalog/legacy-arc', route => route.fulfill({json:edition}));
+  await page.route('**/api/proposals', route => route.fulfill({json:{id:'correction'}}));
+  await page.goto('/?view=catalog&definition=legacy-arc');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', {name:'Propose correction', exact:true}).click();
+  const arc = dialog.getByLabel('Story / arc collection');
+  const series = dialog.getByRole('combobox', {name:'Series', exact:true});
+  await expect(arc).toHaveValue('avatar');
+  await expect(arc).toHaveAccessibleDescription(/saved arc outside its series/);
+  await series.selectOption({label:'The Next Generation'});
+  await expect(arc.locator('option[value="avatar"]')).toHaveCount(0);
+  await expect(arc).toHaveValue('');
+  await series.selectOption({label:'Voyager'});
+  await expect(arc).toHaveValue('avatar');
+  await expect(dialog.getByLabel('Part number')).toHaveValue('1');
+  await dialog.getByLabel('Authors', {exact:true}).fill('Revised Author');
+  const [request] = await Promise.all([
+    page.waitForRequest(request => request.url().endsWith('/api/proposals') && request.method() === 'POST'),
+    dialog.getByRole('button', {name:'Submit for review'}).click()
+  ]);
+  expect(request.postDataJSON().metadata).toMatchObject({authors:'Revised Author', series:3, storyArcId:'avatar', storyArcPart:1});
+});

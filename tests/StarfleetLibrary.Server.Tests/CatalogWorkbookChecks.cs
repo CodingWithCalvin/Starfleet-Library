@@ -34,8 +34,9 @@ internal static class CatalogWorkbookChecks
             Check(response.StatusCode == HttpStatusCode.Forbidden, "Administrator import accepted an invalid CSRF token.");
         }
 
+        // This older approved edition has a DS9 arc filed under Voyager.
         var original = new EditionMetadata { Title = "Workbook fixture", Authors = "Fixture Writer, Jr.;  Second Author", Publisher = "Pocket Books/Star Trek",
-            PublisherIdentifier = "Workbook-Original", Format = BookFormat.Hardcover, PageCount = 210, Series = TrekSeries.Voyager };
+            PublisherIdentifier = "Workbook-Original", Format = BookFormat.Hardcover, PageCount = 210, Series = TrekSeries.Voyager, StoryArcId = "avatar" };
         var work = new Work { Title = original.Title };
         var edition = new Definition { WorkId = work.Id, Title = original.Title, Version = 2,
             ApprovedMetadata = JsonSerializer.Serialize(original, CatalogService.Json) };
@@ -87,6 +88,13 @@ internal static class CatalogWorkbookChecks
             directory.GetProperty("aliases").GetProperty("Dorling Kindersley").GetString() == "DK",
             "The publisher picker returned an obsolete label, a withdrawn publisher, or an incorrect display name.");
 
+        var wrongSeries = SpreadsheetChecks.Workbook(["Edition ID", "Series", "Story arc"],
+            [edition.Id.ToString(), "Discovery", "Avatar"], [edition.Id.ToString(), "Voyager", "Double Helix"]);
+        var rejectedArcs = await Import(owner, wrongSeries);
+        Counts(rejectedArcs, 0, 0, 0, 2);
+        Check(rejectedArcs.GetProperty("issues").EnumerateArray().All(i => i.GetProperty("message").GetString()!.Contains("series", StringComparison.OrdinalIgnoreCase)),
+            "A workbook revision introduced an incompatible series or arc without an actionable row error.");
+
         const string newTitle = "New workbook fixture";
         const string newPublisher = "New Fixture Press";
         const string changedTitle = "Corrected workbook fixture";
@@ -135,6 +143,11 @@ internal static class CatalogWorkbookChecks
         using var approval = await owner.PostAsJsonAsync($"/api/admin/proposals/{newProposal.Id}/approve",
             new AdminApproval());
         Check(approval.IsSuccessStatusCode && await PublisherIsListed(), "The approved publisher was missing from the picker.");
+        using var revisionApproval = await owner.PostAsJsonAsync($"/api/admin/proposals/{revision.Id}/approve", new AdminApproval());
+        var published = await db.Definitions.AsNoTracking().SingleAsync(d => d.Id == edition.Id);
+        var publishedMetadata = JsonSerializer.Deserialize<EditionMetadata>(published.ApprovedMetadata!, CatalogService.Json)!;
+        Check(revisionApproval.IsSuccessStatusCode && published.Title == changedTitle && publishedMetadata.Series == original.Series
+            && publishedMetadata.StoryArcId == original.StoryArcId, "An unrelated approved correction lost the original series and arc.");
         var proposalIds = pending.Select(p => p.Id).ToArray();
         await db.Audit.Where(e => proposalIds.Contains(e.SubjectId)).ExecuteDeleteAsync();
         await db.Proposals.Where(p => proposalIds.Contains(p.Id)).ExecuteDeleteAsync();

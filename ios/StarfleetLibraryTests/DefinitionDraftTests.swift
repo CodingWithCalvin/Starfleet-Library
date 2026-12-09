@@ -121,6 +121,30 @@ final class DefinitionDraftTests: XCTestCase {
         XCTAssertEqual(draft["format"], "2")
     }
 
+    func testLookupSuggestsConflictingSeriesWithoutLosingTheChosenArcOrPart() throws {
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        draft.applyLookup(.object(["series": .number(2)]))
+        draft.edit("storyArcId", "avatar")
+        draft.edit("storyArcPart", "1")
+
+        // Removing the first lookup would previously restore Other / Crossover.
+        draft.edit("isbn", "another-edition")
+        XCTAssertEqual(draft["series"], "2")
+        draft.applyLookup(.object(["series": .number(3)]))
+        XCTAssertEqual(draft["series"], "2")
+        XCTAssertNil(draft.arcSeriesIssue)
+        let suggestion = try XCTUnwrap(draft.lookupSuggestions.first { $0.id == "series" })
+        XCTAssertEqual(suggestion.suggested, "Voyager")
+
+        draft.useSuggestion(suggestion)
+        XCTAssertEqual(draft["series"], "3")
+        XCTAssertEqual(draft.selectedStoryArc, "avatar")
+        XCTAssertEqual(draft["storyArcPart"], "1")
+        XCTAssertNotNil(draft.arcSeriesIssue)
+        draft.edit("storyArcId", "none")
+        XCTAssertNil(draft.arcSeriesIssue)
+    }
+
     func testLookupPreservesSavedNumberingOnCorrectionsAndReplacementSubmissions() {
         let candidate: JSON = .object(["series": .number(2), "bookNumber": .string("42")])
         for savedNumber in ["", "3"] {
@@ -254,6 +278,51 @@ final class DefinitionDraftTests: XCTestCase {
         XCTAssertTrue(draft.readOnly("storyArcPart"))
         draft.edit("storyArcId", "none")
         XCTAssertNil(draft.issue)
+    }
+
+    func testChangingSeriesRequiresAnExplicitCompatibleArcAndKeepsThePartUntilChosen() {
+        let edition: JSON = .object(["metadata": paperback])
+        var draft = DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil)
+        XCTAssertNil(draft.issue)
+        XCTAssertFalse(draft.storyArcChoices.contains { $0.id == "avatar" })
+        draft.edit("series", "2")
+        XCTAssertTrue(draft.storyArcChoices.contains { $0.id == "avatar" })
+        XCTAssertFalse(draft.storyArcChoices.contains { $0.id == "a-time-to" })
+        XCTAssertEqual(draft.issue?.0, "storyArcId")
+        XCTAssertEqual(draft.selectedStoryArc, "a-time-to")
+        XCTAssertEqual(draft["storyArcPart"], "2")
+        draft.edit("series", "1")
+        XCTAssertNil(draft.issue)
+        XCTAssertEqual(draft["storyArcPart"], "2")
+
+        draft.edit("storyArcId", "day-of-honor")
+        draft.edit("storyArcPart", "3")
+        draft.edit("series", "3")
+        XCTAssertNil(draft.issue)
+        XCTAssertEqual(draft["storyArcPart"], "3")
+        draft.edit("storyArcId", "none")
+        XCTAssertNil(draft.issue)
+        XCTAssertEqual(draft.submission["metadata"]["storyArcPart"], .null)
+    }
+
+    func testCorrectionPreservesOnlyTheApprovedLegacyPair() {
+        var fields = paperback.fields
+        fields["storyArcId"] = .string("avatar")
+        let legacy: JSON = .object(fields)
+        let approved: JSON = .object(["metadata": legacy])
+        var draft = DefinitionDraft(edition: approved, proposal: nil, related: nil, row: nil)
+        draft.edit("publisher", "Another publisher")
+        XCTAssertEqual(draft.unavailableStoryArcName, "Avatar")
+        XCTAssertNil(draft.issue)
+        XCTAssertEqual(draft.submission["metadata"]["storyArcPart"], .number(2))
+        draft.edit("series", "3")
+        XCTAssertEqual(draft.issue?.0, "storyArcId")
+
+        for current in [approved, .object(["metadata": paperback]), .null] {
+            let proposal: JSON = .object(["metadata": legacy, "current": current])
+            let replacement = DefinitionDraft(edition: nil, proposal: proposal, related: nil, row: nil)
+            XCTAssertEqual(replacement.issue?.0, current == approved ? nil : "storyArcId")
+        }
     }
 
     func testEditingLegacyStandaloneKeepsTheSavedArcUntilAnExplicitChoice() {
