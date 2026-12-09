@@ -394,15 +394,17 @@ try
         var cookie = SessionCookie(clients[5]);
         var shopper = new Member { DisplayName = "Bookstore reader" };
         var titleLookupMember = new Member { DisplayName = "Title lookup contributor" };
+        var editionAdmin = new Member { DisplayName = "Edition link reviewer", IsAdmin = true };
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
             var directoryReader = new Member { DisplayName = "Directory test reader" };
-            db.Members.AddRange(shopper, directoryReader, titleLookupMember);
+            db.Members.AddRange(shopper, directoryReader, titleLookupMember, editionAdmin);
             db.PasswordAccounts.Add(new PasswordAccount { MemberId = directoryReader.Id, Email = "directory.reader@example.test" });
             await db.SaveChangesAsync();
         }
         using var titleLookupClient = await SignIn(titleLookupMember);
+        using var editionAdminClient = await SignIn(editionAdmin);
         using var shoppingClient = await SignIn(shopper);
         await Status(await shoppingClient.PostAsJsonAsync("/api/collection", new CollectionCopy { EditionId = editionId, Ownership = OwnershipStatus.Wishlist }), HttpStatusCode.OK);
         await Status(await shoppingClient.PostAsJsonAsync("/api/collection", new CollectionCopy { EditionId = seed.GetProperty("editionId").GetGuid() }), HttpStatusCode.OK);
@@ -426,7 +428,7 @@ try
         var importWorkbook = Convert.ToBase64String(SpreadsheetChecks.Workbook(["ISBN","Title","Author"], [metadata.Isbn,"",""],
             ["","Browser spreadsheet candidate","Fixture Author"], ["","Browser off-topic candidate","Fixture Author"]));
         await File.WriteAllTextAsync(fixture, JsonSerializer.Serialize(new { cookie, signupToken, profileSignups, collectionProfileCookies, loginEmail = loginFixture.Email, loginPassword = loginFixture.Password, editionId, coverId, proposalId = replacement.GetProperty("id").GetGuid(), importWorkbook,
-            titleLookupCookie = SessionCookie(titleLookupClient), sharingOwnerCookie = SessionCookie(clients[6]), sharingFriendCookie = SessionCookie(clients[7]), scannerCookie = SessionCookie(shoppingClient) }));
+            titleLookupCookie = SessionCookie(titleLookupClient), editionAdminCookie = SessionCookie(editionAdminClient), sharingOwnerCookie = SessionCookie(clients[6]), sharingFriendCookie = SessionCookie(clients[7]), scannerCookie = SessionCookie(shoppingClient) }));
         Console.WriteLine("BROWSER_FIXTURE_READY");
         await Task.Delay(Timeout.Infinite);
     }

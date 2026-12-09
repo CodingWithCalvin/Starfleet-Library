@@ -45,7 +45,7 @@ test('members compare existing editions and explicitly review a link before the 
     const sum = [...prefix].reduce((total, digit, i) => total + Number(digit)*(i%2 ? 3 : 1), 0);
     return prefix + (10-sum%10)%10;
   }
-  await signIn(page, fixture.cookie);
+  await signIn(page, fixture.editionAdminCookie);
   const csrf = (await (await page.request.get('/api/account')).json()).csrf;
   async function uploadCover(color) {
     const encoded = await page.evaluate(fill => {
