@@ -72,17 +72,20 @@ jobs:
           overwrite: true
           retention-days: 14
 
-  deploy:
-    name: Deploy to Azure
+  migrate:
+    name: Migrate Azure SQL
     needs: build
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DEPLOY_TO_AZURE == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
+    # The single-CPU Linux runner is Azure-hosted and can reach the SQL firewall.
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    outputs:
+      target: ${{ steps.release.outputs.target }}
+    permissions: &release-permissions
       contents: read
       actions: read
       id-token: write
-    env:
+    env: &release-settings
       AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
       AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME }}
@@ -90,13 +93,13 @@ jobs:
       AZURE_SQL_DATABASE: ${{ vars.AZURE_SQL_DATABASE }}
       PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
     steps:
-      - name: Verify release commit and download tested artifacts
+      - &verify-web
+        name: Verify current release and web artifact
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           WEB_ID: ${{ needs.build.outputs.web-id }}
           WEB_DIGEST: ${{ needs.build.outputs.web-digest }}
-          MIGRATIONS_ID: ${{ needs.build.outputs.migrations-id }}
-          MIGRATIONS_DIGEST: ${{ needs.build.outputs.migrations-digest }}
         run: |
           set -euo pipefail
           current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
@@ -104,16 +107,33 @@ jobs:
             echo "::error::This run has been superseded. Deploy the current main run."
             exit 1
           fi
-          : "${AZURE_RESOURCE_GROUP:?}" "${AZURE_WEBAPP_NAME:?}" "${AZURE_SQL_SERVER:?}" "${AZURE_SQL_DATABASE:?}" "${PRODUCTION_URL:?}"
+          : "${AZURE_SUBSCRIPTION_ID:?}" "${AZURE_RESOURCE_GROUP:?}" "${AZURE_WEBAPP_NAME:?}" "${AZURE_SQL_SERVER:?}" "${AZURE_SQL_DATABASE:?}" "${PRODUCTION_URL:?}"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$WEB_ID/zip" > server.zip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$MIGRATIONS_ID/zip" > migrations.zip
-          printf '%s  server.zip\n%s  migrations.zip\n' "${WEB_DIGEST#sha256:}" "${MIGRATIONS_DIGEST#sha256:}" | sha256sum --check
+          printf '%s  server.zip\n' "${WEB_DIGEST#sha256:}" | sha256sum --check
           [[ "$(unzip -p server.zip wwwroot/release.txt)" == "$GITHUB_SHA" ]]
+          target=$(
+            printf '%s\0' \
+              "$AZURE_SUBSCRIPTION_ID" "$AZURE_RESOURCE_GROUP" "$AZURE_WEBAPP_NAME" \
+              "$AZURE_SQL_SERVER" "$AZURE_SQL_DATABASE" "$PRODUCTION_URL" | sha256sum
+          )
+          echo "target=${target%% *}" >> "$GITHUB_OUTPUT"
+      - name: Verify and extract the migration tool
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MIGRATIONS_ID: ${{ needs.build.outputs.migrations-id }}
+          MIGRATIONS_DIGEST: ${{ needs.build.outputs.migrations-digest }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$MIGRATIONS_ID/zip" > migrations.zip
+          printf '%s  migrations.zip\n' "${MIGRATIONS_DIGEST#sha256:}" | sha256sum --check
           unzip -q migrations.zip -d migrations
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/.dotnet
         with:
           dotnet-version: '10.0.x'
-      - name: Sign in to Azure
+      - &azure-login
+        name: Sign in to Azure
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -127,6 +147,22 @@ jobs:
           export STARFLEET_SQL_ACCESS_TOKEN="$token"
           export STARFLEET_SQL_CONNECTION="Server=tcp:$AZURE_SQL_SERVER,1433;Database=$AZURE_SQL_DATABASE;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30"
           dotnet migrations/StarfleetLibrary.Admin.dll migrate
+
+  deploy:
+    name: Deploy to Azure
+    needs: [build, migrate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: *release-permissions
+    env: *release-settings
+    steps:
+      - *verify-web
+      - name: Check deployment target matches the migration
+        if: steps.release.outputs.target != needs.migrate.outputs.target
+        run: |
+          echo "::error::Production settings changed after migration. Start a new workflow run on main."
+          exit 1
+      - *azure-login
       - name: Deploy verified ZIP to App Service
         run: |
           az webapp deploy --subscription "$AZURE_SUBSCRIPTION_ID" --resource-group "$AZURE_RESOURCE_GROUP" \

@@ -98,11 +98,11 @@ Apply the initial schema as described in **Database and first owner**. With the 
 dotnet run --project tools/StarfleetLibrary.Admin -- grant-migrator $identity.clientId
 ```
 
-The migrator can create tables, change objects and reference them in the `dbo` schema, and maintain EF's migration history. Review any future data backfill for additional table permissions. The web app continues to use its own managed identity. The GitHub runner needs network access to the SQL endpoint during deployment.
+The migrator can create tables, change objects and reference them in the `dbo` schema, and maintain EF's migration history. Review any future data backfill for additional table permissions. The web app continues to use its own managed identity. The migration job uses GitHub’s Azure-hosted single-CPU Ubuntu runner so it can connect through the template’s Azure services firewall rule. Forks with stricter SQL network rules need a migration runner with access to their database. [GitHub runner hosting](https://docs.github.com/en/actions/concepts/runners/github-hosted-runners#cloud-hosts-used-by-github-hosted-runners)
 
 ### Configure the fork
 
-In the fork, open **Settings → Secrets and variables → Actions → Variables**. Use **New repository variable** for each setting. The release job exchanges a GitHub OpenID Connect (OIDC) token for short-lived Azure credentials.
+In the fork, open **Settings → Secrets and variables → Actions → Variables**. Use **New repository variable** for each setting. Each production job uses GitHub OpenID Connect (OIDC) to obtain its own short-lived Azure credentials.
 
 | Repository variable | Value for your deployment |
 | --- | --- |
@@ -118,13 +118,13 @@ In the fork, open **Settings → Secrets and variables → Actions → Variables
 
 ### Release and retry
 
-After the checks pass on `main`, **Deploy to Azure** validates the commit against the current branch, verifies both artifacts' SHA-256 digests, applies pending Entity Framework migrations, and deploys the web ZIP. A successful release serves the run's full commit SHA at `/release.txt` and returns `{"status":"ready"}` at `/health`, which checks database connectivity. Plan schema changes so the previous app version can keep serving during migration.
+After the checks pass on `main`, **Migrate Azure SQL** verifies the current commit and both artifact digests, then applies pending Entity Framework migrations on `ubuntu-slim`. This runner has a 15-minute job limit. Once migration succeeds, **Deploy to Azure** downloads and verifies the same web ZIP on `ubuntu-latest`, confirms the commit and deployment target, and publishes to App Service. A successful release serves the run's full commit SHA at `/release.txt` and returns `{"status":"ready"}` at `/health`, which checks database connectivity. Plan schema changes so the previous app version can keep serving during migration.
 
 For the first release, or after changing repository variables, open **Actions → Azure community service → Run workflow** and choose `main`. Subsequent pushes to `main` run the workflow automatically. Pull requests and manual runs on other branches cannot deploy.
 
 If a run fails, open the first failed step in **Actions**. An Azure sign-in failure points to the tenant, client ID, or federated subject. An Azure SQL login or permission error points to the database name, network access, or release identity's database grants. If the ZIP deployed but verification failed, compare the live `/release.txt` with the run's SHA and check `/health` and the App Service logs.
 
-After fixing the cause, choose **Re-run failed jobs** while the commit is still at the tip of `main` and the run's artifacts are available. The workflow retains them for 14 days. If the run reports that its commit has been superseded, follow the current `main` run. If its artifacts have expired, choose **Run workflow** on `main` to build and deploy the current commit.
+After fixing the cause, choose **Re-run failed jobs** while the commit is still at the tip of `main` and the run's artifacts are available. A deployment-only retry reuses a successful migration. Start a new run on `main` if the production target has changed. The workflow retains the artifacts for 14 days. If the run reports that its commit has been superseded, follow the current `main` run. If its artifacts have expired, choose **Run workflow** on `main` to build and deploy the current commit.
 
 ## Local development and verification
 
