@@ -775,14 +775,14 @@ test('new edition drafts can link formats to an approved work',async({page,conte
   await expect(page.locator('#work-status')).toContainText('another format or ISBN');
 });
 
-test('an existing arc outside its series is visible and survives an unrelated correction', async ({page}) => {
-  const metadata = {title:'Legacy Arc Fixture', authors:'Fixture Author', format:0, kind:0, publicationType:0,
+test('an existing arc outside its series is visible and survives an unrelated correction', async ({page, context, baseURL}) => {
+  const metadata = {title:'Legacy Arc Fixture', authors:'Fixture Author', publisher:'Pocket Books', format:0, kind:0, publicationType:0,
     series:3, storyArcId:'avatar', storyArcPart:1, isbn:'9780000000217'};
   const edition = {id:'legacy-arc', workId:'legacy-work', version:1, metadata};
-  await page.route('**/api/account', route => route.fulfill({json:{
-    member:{id:'fixture-editor', displayName:'Editor', hasPassword:true}, csrf:'fixture'
-  }}));
+  const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
+  await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.route('**/api/catalog?skip=*', route => route.fulfill({json:{editions:[edition], total:1}}));
+  await page.route('**/api/catalog/publishers', route => route.fulfill({json:{publishers:['Pocket Books']}}));
   await page.route('**/api/catalog/legacy-arc', route => route.fulfill({json:edition}));
   await page.route('**/api/proposals', route => route.fulfill({json:{id:'correction'}}));
   await page.goto('/?view=catalog&definition=legacy-arc');
