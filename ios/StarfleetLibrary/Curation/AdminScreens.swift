@@ -23,6 +23,7 @@ struct AdminScreen: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu {
+                                NavigationLink("Series And Story Arcs") { CatalogReferencesScreen() }
                                 NavigationLink("Pending Submissions") { ReviewScreen(mine: false) }
                                 if summary["bootstrap"]["closedAt"].isNull {
                                     NavigationLink("Initial Catalog Import") { BootstrapScreen() }

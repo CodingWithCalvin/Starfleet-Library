@@ -26,7 +26,7 @@ final class IncompleteMetadataTests: XCTestCase {
         ])))
         XCTAssertEqual(row.id, "edition-1")
         XCTAssertEqual(row.missing, ["Cover image", "ISBN or publisher identifier", "Publication year"])
-        let correction = DefinitionDraft(edition: row.edition, proposal: nil, related: nil, row: nil)
+        let correction = DefinitionDraft(edition: row.edition, proposal: nil, related: nil, row: nil, reference: .fixture)
         XCTAssertEqual(correction.submission["editionId"], .string("edition-1"))
         XCTAssertEqual(correction.submission["baseVersion"], .number(4))
         XCTAssertNil(IncompleteEdition(.object(["edition": .null])))

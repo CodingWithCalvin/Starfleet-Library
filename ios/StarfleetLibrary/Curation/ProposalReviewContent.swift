@@ -158,20 +158,21 @@ struct ProposalMetadataReview {
         return json
     }
 
-    static func display(_ key: String, _ value: JSON) -> String {
-        if key == "storyArcId" { return CurationLabels.display(key, value) }
+    static func display(_ key: String, _ value: JSON, reference: ShelfReference = .empty) -> String {
+        if key == "storyArcId" { return CurationLabels.display(key, value, reference: reference) }
         if value.isNull { return key == "coverAssetId" ? "No cover" : "Not set" }
         if key == "storyArcPart" { return value.int == 0 ? "Omnibus" : "Part \(value.int)" }
-        return CurationLabels.display(key, value)
+        return CurationLabels.display(key, value, reference: reference)
     }
 
-    static func display(_ key: String, _ value: JSON, replacing previous: JSON?) -> String {
+    static func display(_ key: String, _ value: JSON, replacing previous: JSON?, reference: ShelfReference = .empty) -> String {
         if key == "bookNumber", value.isNull, let previous, !previous.isNull { return "Removed" }
-        return display(key, value)
+        return display(key, value, reference: reference)
     }
 }
 
 struct ProposalMetadataRows: View {
+    @EnvironmentObject private var session: LibrarySession
     let review: ProposalMetadataReview
     let title: String
 
@@ -202,7 +203,7 @@ struct ProposalMetadataRows: View {
                   url.scheme?.lowercased() == "https", let host = url.host, url.user == nil, url.password == nil {
             Link(host + url.path, destination: url)
         } else {
-            Text(ProposalMetadataReview.display(key, value, replacing: previous))
+            Text(ProposalMetadataReview.display(key, value, replacing: previous, reference: session.references))
         }
     }
 }

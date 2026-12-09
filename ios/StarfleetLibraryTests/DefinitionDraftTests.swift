@@ -19,7 +19,7 @@ final class DefinitionDraftTests: XCTestCase {
     func testPastedAuthorCreditsStayEditableAndSaveWithCommas() {
         let pasted = "  Judith and Garfield Reeves-Stevens ;\n ; Martin Luther King, Jr.;D. C. Fontana; "
         let credit = "Judith and Garfield Reeves-Stevens, Martin Luther King, Jr., D. C. Fontana"
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil, reference: .fixture)
         draft.edit("authors", pasted)
         XCTAssertEqual(draft["authors"], pasted)
         XCTAssertEqual(draft.submission["metadata"]["authors"].text, credit)
@@ -43,7 +43,7 @@ final class DefinitionDraftTests: XCTestCase {
         let first = CatalogAuthor(id: UUID().uuidString, name: "Pamela Sargent")
         let second = CatalogAuthor(id: UUID().uuidString, name: "George Zebrowski")
         let related: JSON = .object(["metadata": paperback])
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: related, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: related, row: nil, reference: .fixture)
         draft.edit("format", "2")
         draft.edit("isbn", "9780743421218")
         draft.edit("storyArcId", "none")
@@ -69,7 +69,7 @@ final class DefinitionDraftTests: XCTestCase {
         var fields = paperback.fields
         fields["authors"] = .string("J. M. Dillard")
         let legacy = JSON.object(fields)
-        var draft = DefinitionDraft(edition: .object(["metadata": legacy]), proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: .object(["metadata": legacy]), proposal: nil, related: nil, row: nil, reference: .fixture)
         XCTAssertNil(draft.issue)
         XCTAssertTrue(draft.submission["metadata"]["authorIds"].isNull)
         draft.selectAuthors([person])
@@ -78,8 +78,8 @@ final class DefinitionDraftTests: XCTestCase {
         let review = ProposalMetadataReview(metadata: linked, baseVersion: 1, baseline: legacy)
         let field = try XCTUnwrap(review.fields.first { $0.id == "authors" })
         XCTAssertEqual(field.after.text, "Linked: J. M. Dillard")
-        let matching = ShelfRow(edition: .object(["id": .string("linked"), "metadata": linked]))
-        let similarlyNamed = ShelfRow(edition: .object(["id": .string("unlinked"), "metadata": legacy]))
+        let matching = ShelfRow(edition: .object(["id": .string("linked"), "metadata": linked]), reference: .fixture)
+        let similarlyNamed = ShelfRow(edition: .object(["id": .string("unlinked"), "metadata": legacy]), reference: .fixture)
         XCTAssertEqual(ShelfFilter(author: person).apply([similarlyNamed, matching], query: "").map(\.id), ["linked"])
     }
 
@@ -87,16 +87,16 @@ final class DefinitionDraftTests: XCTestCase {
         let metadata: JSON = .object(["title": .string("A Fury Scorned"), "authors": .string("Pamela Sargent;George Zebrowski")])
         let edition: JSON = .object(["metadata": metadata])
         let credit = "Pamela Sargent, George Zebrowski"
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil, reference: .fixture)
         draft.applyLookup(metadata)
         XCTAssertEqual(draft["authors"], credit)
         draft.edit("isbn", "other edition")
         XCTAssertEqual(draft["authors"], "")
-        let validation = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: metadata)
+        let validation = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: metadata, reference: .fixture)
         XCTAssertTrue(validation.readOnly("authors"))
-        for original in [DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil),
-                         DefinitionDraft(edition: nil, proposal: edition, related: nil, row: nil),
-                         DefinitionDraft(edition: nil, proposal: nil, related: edition, row: nil), validation] {
+        for original in [DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil, reference: .fixture),
+                         DefinitionDraft(edition: nil, proposal: edition, related: nil, row: nil, reference: .fixture),
+                         DefinitionDraft(edition: nil, proposal: nil, related: edition, row: nil, reference: .fixture), validation] {
             XCTAssertEqual(original["authors"], credit)
             XCTAssertEqual(original.submission["metadata"]["authors"].text, credit)
         }
@@ -117,7 +117,7 @@ final class DefinitionDraftTests: XCTestCase {
 
     func testPublisherLookupsAndExistingRevisionsKeepTheCanonicalPayloadAndManualChoice() throws {
         let publishers = try publisherDirectory()
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil, reference: .fixture)
         draft.applyLookup(.object(["publisher": .string("Dorling Kindersley")]))
         draft.publishers = publishers
         XCTAssertEqual(publishers.displayName(for: draft["publisher"]), "DK (Dorling Kindersley)")
@@ -131,7 +131,7 @@ final class DefinitionDraftTests: XCTestCase {
 
         let existing: JSON = .object(["id": .string("edition"), "version": .number(1),
                                       "metadata": .object(["publisher": .string("legacy pocket")])])
-        var revision = DefinitionDraft(edition: existing, proposal: nil, related: nil, row: nil)
+        var revision = DefinitionDraft(edition: existing, proposal: nil, related: nil, row: nil, reference: .fixture)
         revision.publishers = publishers
         XCTAssertEqual(revision.submission["metadata"]["publisher"], .string("Pocket Books"))
         revision.edit("publisher", "Dorling Kindersley")
@@ -139,7 +139,7 @@ final class DefinitionDraftTests: XCTestCase {
     }
 
     func testCoverSearchIncludesEnteredCreditsAndOnlySharesOfficialBookPaths() {
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil, reference: .fixture)
         XCTAssertEqual(draft.coverSearchQuery, [:])
         draft.edit("title", "  A Time to Heal ")
         draft.edit("authors", "  David Mack; Jane Doe  ")
@@ -155,7 +155,7 @@ final class DefinitionDraftTests: XCTestCase {
     }
 
     func testLookupKeepsHumanEditsAndClearsOnlyOldSuggestions() {
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil, reference: .fixture)
         draft.edit("format", "2")
         draft.applyLookup(.object([
             "title": .string("First suggestion"), "suggestedFormat": .number(0),
@@ -173,7 +173,7 @@ final class DefinitionDraftTests: XCTestCase {
     }
 
     func testLookupSuggestsConflictingSeriesWithoutLosingTheChosenArcOrPart() throws {
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil, reference: .fixture)
         draft.applyLookup(.object(["series": .number(2)]))
         draft.edit("storyArcId", "avatar")
         draft.edit("storyArcPart", "1")
@@ -202,8 +202,8 @@ final class DefinitionDraftTests: XCTestCase {
             let saved: JSON = .object(["metadata": .object([
                 "series": .number(1), "bookNumber": .string(savedNumber), "storyArcId": .string("day-of-honor")
             ])])
-            for var draft in [DefinitionDraft(edition: saved, proposal: nil, related: nil, row: nil),
-                              DefinitionDraft(edition: nil, proposal: saved, related: nil, row: nil)] {
+            for var draft in [DefinitionDraft(edition: saved, proposal: nil, related: nil, row: nil, reference: .fixture),
+                              DefinitionDraft(edition: nil, proposal: saved, related: nil, row: nil, reference: .fixture)] {
                 draft.applyLookup(candidate)
                 XCTAssertEqual(draft["series"], "1")
                 XCTAssertEqual(draft["bookNumber"], savedNumber)
@@ -218,14 +218,14 @@ final class DefinitionDraftTests: XCTestCase {
             }
         }
 
-        var newEdition = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        var newEdition = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil, reference: .fixture)
         newEdition.applyLookup(candidate)
         XCTAssertEqual(newEdition["series"], "2")
         XCTAssertEqual(newEdition["bookNumber"], "42")
     }
 
     func testNewEditionAutofillsUntouchedFieldsAndOffersManualConflictsIndividually() throws {
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil, reference: .fixture)
         draft.edit("title", "My title")
         draft.edit("bookNumber", "")
         draft.edit("format", "2")
@@ -251,7 +251,7 @@ final class DefinitionDraftTests: XCTestCase {
 
     func testRevisionLookupPreviewsDifferencesAndOnlyAppliesTheChosenField() throws {
         let saved: JSON = .object(["metadata": paperback])
-        var draft = DefinitionDraft(edition: saved, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: saved, proposal: nil, related: nil, row: nil, reference: .fixture)
         draft.publishers = try publisherDirectory()
         draft.edit("title", "My edited title")
         let before = draft.submission
@@ -305,7 +305,7 @@ final class DefinitionDraftTests: XCTestCase {
 
     func testRevisionCarriesBaseAndLocksIdentifierAndFormat() {
         let edition: JSON = .object(["id": .string("edition"), "version": .number(3), "metadata": paperback])
-        var draft = DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil, reference: .fixture)
         draft.edit("isbn", "other")
         draft.edit("format", "3")
         draft.edit("title", "Updated title")
@@ -318,7 +318,7 @@ final class DefinitionDraftTests: XCTestCase {
 
     func testUnknownFormatAndRelatedEditionStayUnselected() {
         let related: JSON = .object(["metadata": paperback, "workId": .string("work")])
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: related, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: related, row: nil, reference: .fixture)
         XCTAssertEqual(draft.issue?.0, "format")
         XCTAssertEqual(draft["isbn"], "")
         XCTAssertEqual(draft["coverAssetId"], "")
@@ -333,7 +333,7 @@ final class DefinitionDraftTests: XCTestCase {
 
     func testChangingSeriesRequiresAnExplicitCompatibleArcAndKeepsThePartUntilChosen() {
         let edition: JSON = .object(["metadata": paperback])
-        var draft = DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil, reference: .fixture)
         XCTAssertNil(draft.issue)
         XCTAssertFalse(draft.storyArcChoices.contains { $0.id == "avatar" })
         draft.edit("series", "2")
@@ -361,7 +361,7 @@ final class DefinitionDraftTests: XCTestCase {
         fields["storyArcId"] = .string("avatar")
         let legacy: JSON = .object(fields)
         let approved: JSON = .object(["metadata": legacy])
-        var draft = DefinitionDraft(edition: approved, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: approved, proposal: nil, related: nil, row: nil, reference: .fixture)
         draft.edit("publisher", "Another publisher")
         XCTAssertEqual(draft.unavailableStoryArcName, "Avatar")
         XCTAssertNil(draft.issue)
@@ -371,7 +371,7 @@ final class DefinitionDraftTests: XCTestCase {
 
         for current in [approved, .object(["metadata": paperback]), .null] {
             let proposal: JSON = .object(["metadata": legacy, "current": current])
-            let replacement = DefinitionDraft(edition: nil, proposal: proposal, related: nil, row: nil)
+            let replacement = DefinitionDraft(edition: nil, proposal: proposal, related: nil, row: nil, reference: .fixture)
             XCTAssertEqual(replacement.issue?.0, current == approved ? nil : "storyArcId")
         }
     }
@@ -379,7 +379,7 @@ final class DefinitionDraftTests: XCTestCase {
     func testEditingLegacyStandaloneKeepsTheSavedArcUntilAnExplicitChoice() {
         for saved in ["", "none"] {
             let edition: JSON = .object(["metadata": .object(["storyArcId": .string(saved)])])
-            var draft = DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil)
+            var draft = DefinitionDraft(edition: edition, proposal: nil, related: nil, row: nil, reference: .fixture)
             XCTAssertEqual(draft.selectedStoryArc, "none")
             draft.edit("authors", "Verified author")
             XCTAssertEqual(draft.submission["metadata"]["storyArcId"], .string(saved))
@@ -395,13 +395,13 @@ final class DefinitionDraftTests: XCTestCase {
 
     func testSpreadsheetRulesAndSupersedingSubmission() {
         let row: JSON = .object(["title": .string("Comic title"), "authors": .string("Author"), "format": .number(0), "kind": .number(1)])
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: row)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: row, reference: .fixture)
         draft.edit("title", "Different title")
         XCTAssertEqual(draft["title"], "Comic title")
         XCTAssertTrue(draft.readOnly("publicationType"))
         XCTAssertEqual(draft.submission["metadata"]["kind"], .number(1))
         let proposal: JSON = .object(["id": .string("proposal"), "editionId": .string("edition"), "baseVersion": .number(3), "metadata": paperback])
-        let replacement = DefinitionDraft(edition: nil, proposal: proposal, related: nil, row: nil)
+        let replacement = DefinitionDraft(edition: nil, proposal: proposal, related: nil, row: nil, reference: .fixture)
         XCTAssertEqual(replacement.submission["supersedes"], proposal["id"])
         XCTAssertEqual(replacement.submission["baseVersion"], proposal["baseVersion"])
     }

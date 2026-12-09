@@ -314,6 +314,7 @@ struct LibraryScreen: View {
         }
         error = ""
         do {
+            let reference = session.references
             var rows: [ShelfRow]
             var profile: JSON = .null
             var name = ""
@@ -334,7 +335,7 @@ struct LibraryScreen: View {
                            let value = segments.last, value.count == 32, value.allSatisfy(\.isHexDigit) { token = String(value) }
                     }
                 }
-                rows = await Task.detached(priority: .userInitiated) { shelf["editions"].items.map { ShelfRow(edition: $0) } }.value
+                rows = await Task.detached(priority: .userInitiated) { shelf["editions"].items.map { ShelfRow(edition: $0, reference: reference) } }.value
             case .catalog:
                 rows = []
                 var offset = 0
@@ -345,7 +346,7 @@ struct LibraryScreen: View {
                     if adminCatalog { parameters["includeMetadata"] = "true" }
                     let page = try await session.get(adminCatalog ? "/api/admin/definitions" : "/api/catalog", query: parameters)
                     let next = page[adminCatalog ? "items" : "editions"].items
-                    let batch = await Task.detached(priority: .userInitiated) { next.map { ShelfRow(edition: $0) } }.value
+                    let batch = await Task.detached(priority: .userInitiated) { next.map { ShelfRow(edition: $0, reference: reference) } }.value
                     guard !Task.isCancelled && loadID == request && catalogAudience == audience else { return }
                     rows.append(contentsOf: batch.filter { seen.insert($0.id).inserted })
                     offset += next.count
@@ -361,7 +362,7 @@ struct LibraryScreen: View {
             case .collection, .wishlist:
                 let shelf = try await session.get("/api/collection")
                 let ownership = kind == .wishlist ? 1 : 0
-                rows = await Task.detached(priority: .userInitiated) { ShelfRow.copies(shelf, ownership: ownership) }.value
+                rows = await Task.detached(priority: .userInitiated) { ShelfRow.copies(shelf, ownership: ownership, reference: reference) }.value
                 withdrawn = Set(shelf["withdrawn"].items.map(\.text))
                 if kind == .collection {
                     profile = (try? await session.get("/api/account/profile")) ?? session.member

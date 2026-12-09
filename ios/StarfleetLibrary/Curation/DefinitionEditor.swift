@@ -44,7 +44,7 @@ struct DefinitionEditor: View {
 
     init(edition: JSON? = nil, scannedCode: ScanCode? = nil, related: JSON? = nil, proposal: JSON? = nil, validationRow: JSON? = nil) {
         self.scannedCode = scannedCode
-        let initial = DefinitionDraft(edition: edition, proposal: proposal, related: related, row: validationRow)
+        let initial = DefinitionDraft(edition: edition, proposal: proposal, related: related, row: validationRow, reference: .empty)
         _draft = State(initialValue: initial)
         _workQuery = State(initialValue: initial["title"])
         _titleQuery = State(initialValue: initial["title"])
@@ -78,6 +78,7 @@ struct DefinitionEditor: View {
         }
         .navigationTitle(draft.locked ? "Revise Definition" : "Submit A Book")
         .navigationBarTitleDisplayMode(.inline)
+        .onReceive(session.$references) { draft.reference = $0 }
         .task { await loadPublishers() }
         .sheet(isPresented: Binding(get: { authorPickerCredit != nil }, set: { if !$0 { authorPickerCredit = nil } })) {
             AuthorSelectionSheet(ids: draft.authorIDs ?? [], credit: authorPickerCredit ?? draft["authors"],
@@ -260,7 +261,15 @@ struct DefinitionEditor: View {
             }.id("authors")
             picker("format", CurationLabels.formats)
             picker("publicationType", CurationLabels.types)
-            picker("series", CurationLabels.series)
+            VStack(alignment: .leading) {
+                Picker("Series", selection: binding("series")) {
+                    if Int(draft["series"]).flatMap({ draft.reference.series(id: $0) }) == nil {
+                        Text("Choose a series").tag(draft["series"])
+                    }
+                    ForEach(draft.reference.series) { series in Text(series.name).tag(String(series.id)) }
+                }.accessibilityIdentifier("definition-series")
+                errorLine("series")
+            }.id("series")
             field("bookNumber")
             VStack(alignment: .leading) {
                 Picker("Story / arc collection", selection: Binding(get: { draft.selectedStoryArc }, set: { binding("storyArcId").wrappedValue = $0 })) {
@@ -624,6 +633,8 @@ struct DefinitionEditor: View {
         if let (key, problem) = draft.issue { setError(key, problem); return }
         endCoverLookup()
         await run("submit") {
+            draft.reference = try await session.refreshReferences()
+            if let (key, problem) = draft.issue { setError(key, problem); return }
             let path = draft.row.map { "/api/spreadsheet-imports/validation/" + $0["id"].text + "/submit" } ?? "/api/proposals"
             _ = try await session.post(path, draft.submission)
             session.changed()

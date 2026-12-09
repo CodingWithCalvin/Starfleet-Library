@@ -18,15 +18,19 @@ struct ShelfPicker: View {
 }
 
 struct ShelfFilterFields: View {
+    @EnvironmentObject private var session: LibrarySession
     @Binding var filter: ShelfFilter
     var includeReading = false
     var showSort = true
     var body: some View {
         Section("Filters") {
-            ShelfPicker(title: "Series", choices: CurationLabels.series, selection: $filter.series)
+            Picker("Series", selection: Binding(get: { filter.series }, set: { filter.selectSeries($0, reference: session.references) })) {
+                Text("All").tag(-1)
+                ForEach(session.references.series) { series in Text(series.name).tag(series.id) }
+            }
             Picker("Story / arc", selection: $filter.arc) {
                 Text("All").tag("")
-                ForEach(ShelfReference.shared.arcs(for: filter.series), id: \.id) { arc in
+                ForEach(session.references.arcs(for: filter.series), id: \.id) { arc in
                     Text(arc.name).tag(arc.id)
                 }
             }
