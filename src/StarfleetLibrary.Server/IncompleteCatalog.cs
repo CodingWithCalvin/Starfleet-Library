@@ -10,7 +10,7 @@ internal static class IncompleteCatalog
 
     internal static async Task<IResult> List(string? reason, int? skip, int? take, LibraryDatabase db, CancellationToken ct)
     {
-        if (reason is not (null or "" or "authors" or "cover" or "identifier" or "pageCount" or "publicationYear" or "publisher"))
+        if (reason is not (null or "" or "authors" or "authorCredits" or "cover" or "identifier" or "pageCount" or "publicationYear" or "publisher"))
             return Results.BadRequest(new { field = "reason", error = "Choose a known missing field." });
         if (skip < 0) return Results.BadRequest(new { field = "skip", error = "The page offset must be zero or greater." });
         if (take is < 1 or > 100) return Results.BadRequest(new { field = "take", error = "Request between 1 and 100 editions." });
@@ -40,6 +40,7 @@ internal static class IncompleteCatalog
     {
         var reasons = new List<string>();
         if (string.IsNullOrWhiteSpace(metadata.Authors)) reasons.Add("authors");
+        else if (metadata.AuthorIds is { Length: 0 }) reasons.Add("authorCredits");
         if (string.IsNullOrWhiteSpace(metadata.CoverAssetId)) reasons.Add("cover");
         if (string.IsNullOrWhiteSpace(metadata.Isbn) && string.IsNullOrWhiteSpace(metadata.PublisherIdentifier)) reasons.Add("identifier");
         if (metadata.Format is BookFormat.Paperback or BookFormat.Hardcover && metadata.PageCount <= 0) reasons.Add("pageCount");

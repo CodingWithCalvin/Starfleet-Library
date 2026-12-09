@@ -14,7 +14,8 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
     private sealed record Edition(Definition Definition, EditionMetadata Metadata, Guid? ProposalId);
     private static string Key(string value) => value.Trim().ToUpperInvariant();
     private static bool Same(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
-    private static bool SameAuthors(string a, string b) => Same(CatalogAuthors.Standardize(a), CatalogAuthors.Standardize(b));
+    private static bool SameAuthors(string a, string b) =>
+        AuthorDirectory.NameKey(CatalogAuthors.Standardize(a)) == AuthorDirectory.NameKey(CatalogAuthors.Standardize(b));
 
     public async Task<SpreadsheetResult> UploadAsync(Guid member, Stream input, CancellationToken ct)
     {
@@ -195,9 +196,8 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
         var candidate = await OpenAsync(id, ct);
         if (submission.Metadata is null || !Compatible(candidate, submission.Metadata))
             throw new CatalogException("Keep the submitted ISBN, format and publication kind.");
-        if (candidate.Isbn.Length == 0 &&
-            (!Same(candidate.Title, submission.Metadata.Title) || !SameAuthors(candidate.Authors, submission.Metadata.Authors)))
-            throw new CatalogException("A title-and-author request must reference that same publication.");
+        if (candidate.Isbn.Length == 0 && !Same(candidate.Title, submission.Metadata.Title))
+            throw new CatalogException("Keep the title from the spreadsheet row.", field: "title");
         if (submission.BaseVersion != 0 || submission.Supersedes.HasValue)
             throw new CatalogException("Submit a new edition for validation.");
         var editionId = candidate.EditionId;
@@ -208,6 +208,12 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
         if (editionId.HasValue && await db.Proposals.AnyAsync(p => p.EditionId == editionId && p.State == ReviewState.Pending, ct))
             throw new CatalogException("An edition proposal is already awaiting review.", 409);
         var proposal = await catalog.AddProposalAsync(member, submission.Metadata, editionId, 0, submission.WorkId, null, ct);
+        if (candidate.Isbn.Length == 0)
+        {
+            var resolved = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, CatalogService.Json)!;
+            if (!SameAuthors(candidate.Authors, resolved.Authors))
+                throw new CatalogException("Select the authors credited on the spreadsheet row.", field: "authors");
+        }
         candidate.EditionId = proposal.EditionId;
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

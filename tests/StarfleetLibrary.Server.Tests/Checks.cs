@@ -64,6 +64,12 @@ foreach (var member in members) clients.Add(await SignIn(member));
 var checks = 0;
 try
 {
+    foreach (var name in new[] { "John Vornholt", "Fixture Writer, Jr.", "Second Author", "Fixture Writer", "Fixture Author",
+            "Pamela Sargent", "George Zebrowski", "Trek Fixture Editor" })
+    {
+        using var created = await clients[2].PostAsJsonAsync("/api/catalog/authors", new { name });
+        created.EnsureSuccessStatusCode();
+    }
     await CatalogCreditMaintenanceChecks.Run();
     Pass("catalog maintenance previews, audits verified credit changes, and preserves pending reviews and private records");
     await Status(await anonymous.GetAsync("/api/collection"), HttpStatusCode.Unauthorized);
@@ -371,6 +377,13 @@ try
         await using var scope = factory.Services.CreateAsyncScope();
         await IncompleteCatalogChecks.Run(scope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[2], clients[5], coverId);
         Pass("incomplete metadata lists approved editions by applicable fields and tracks corrections through publication");
+    }
+    if (!browserTests)
+    {
+        await AuthorDirectoryChecks.Run(anonymous, clients[3], clients[5]);
+        await using var authorScope = factory.Services.CreateAsyncScope();
+        await AuthorDirectoryChecks.Backfill(authorScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), clients[3]);
+        Pass("author selection reuses identities and publishes ordered credits to catalog search only after review");
     }
     Console.WriteLine($"{checks}/{checks} server checks passed.");
     if (browserTests)

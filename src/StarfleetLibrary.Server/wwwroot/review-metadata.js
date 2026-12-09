@@ -44,6 +44,12 @@ export function reviewMetadata(proposal, current, arcs = []) {
   const rows = [];
   for (const [key,label] of Object.entries(labels)) {
     const oldValue = before?.[key] ?? '', newValue = after[key] ?? '';
+    const linkedCreditsChanged = !first && key === 'authors' && JSON.stringify(before.authorIds || []) !== JSON.stringify(after.authorIds || []);
+    if (linkedCreditsChanged && oldValue === newValue) {
+      const credit = (value,ids) => escape(value || 'Not set') + (ids?.length ? ' (linked to the author directory)' : ' (printed credit only)');
+      rows.push(`<tr><th scope="row">Authors</th><td>${credit(oldValue,before.authorIds)}</td><td>${credit(newValue,after.authorIds)}</td></tr>`);
+      continue;
+    }
     if (first ? newValue === '' || (key === 'pageCount' && newValue <= 0) : oldValue === newValue) continue;
     const priorText = valueFor(key, oldValue, arcs, 'Previous');
     const newText = !first && key === 'bookNumber' && newValue === '' ? 'Removed' : valueFor(key, newValue, arcs, 'Submitted');

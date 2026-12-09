@@ -1,3 +1,4 @@
+import {selectAuthor} from './author-selection.js';
 import {expect, test} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
@@ -39,7 +40,8 @@ test('members compare title matches, choose an edition and submit its editable m
   await expect(draftTitle).toHaveValue(title);
   await expect(dialog.getByLabel('ISBN', {exact:true})).toHaveValue(ebook.isbn);
   await expect(dialog.getByRole('combobox', {name:'Format', exact:true}).locator('option:checked')).toHaveText('E-book');
-  await expect(dialog.getByLabel('Authors', {exact:true})).toHaveValue(author);
+  await expect(dialog.getByText('Credit to match: ' + author)).toBeVisible();
+  await selectAuthor(dialog, author);
   await expect(dialog.getByLabel('Publisher', {exact:true})).toHaveValue(ebook.publisher);
   await expect(dialog.getByLabel('Publication year')).toHaveValue(ebook.publicationYear);
   await expect(dialog.getByLabel('Publisher or license-holder page')).toHaveValue('');

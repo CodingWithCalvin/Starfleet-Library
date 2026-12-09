@@ -20,7 +20,10 @@ final class CurationIntegrationTests: XCTestCase {
 
         var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
         draft.edit("title", "Star Trek: Simulator Fixture")
-        draft.edit("authors", "Fixture Author")
+        let author = try CatalogAuthor(await session.post("/api/catalog/authors", .object(["name": .string("Fixture Author")])))
+        let matches = try CatalogAuthor.directory(await session.get("/api/catalog/authors", query: ["q": "Fixture Author"]))
+        XCTAssertTrue(matches.contains(author))
+        draft.selectAuthors([author])
         draft.edit("publisher", "Fixture Publisher")
         draft.edit("format", "1")
         draft.edit("publisherIdentifier", "QA-" + UUID().uuidString)
@@ -38,6 +41,7 @@ final class CurationIntegrationTests: XCTestCase {
         let row = try XCTUnwrap(mine.items.first { $0["id"].text == id })
         XCTAssertEqual(row["metadata"]["title"], .string(draft["title"]))
         XCTAssertEqual(row["metadata"]["publisherIdentifier"], .string(draft["publisherIdentifier"]))
+        XCTAssertEqual(row["metadata"]["authorIds"], .array([.string(author.id)]))
         XCTAssertEqual(row["metadata"]["format"], .number(1))
         XCTAssertEqual(row["metadata"]["officialSourceUrl"], .string(draft["officialSourceUrl"]))
         XCTAssertEqual(row["submitterId"], session.member["id"])
@@ -103,7 +107,8 @@ final class CurationIntegrationTests: XCTestCase {
 
         var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
         draft.edit("title", "Star Trek: Administrator Approval Fixture")
-        draft.edit("authors", "Fixture Author")
+        let author = try CatalogAuthor(await session.post("/api/catalog/authors", .object(["name": .string("Fixture Author")])))
+        draft.selectAuthors([author])
         draft.edit("publisher", "Fixture Publisher")
         draft.edit("publisherIdentifier", "QA-" + UUID().uuidString)
         draft.edit("format", "1")
@@ -120,6 +125,7 @@ final class CurationIntegrationTests: XCTestCase {
         XCTAssertEqual(approved["state"], .number(1))
         XCTAssertEqual(approved["approvalSource"], .string("administrator"))
         XCTAssertEqual(approved["current"]["metadata"]["title"], .string(draft["title"]))
+        XCTAssertEqual(CatalogAuthor.orderedIDs(approved["current"]["metadata"]), [author.id])
         XCTAssertEqual(approved["reviews"], .array([]))
     }
 }

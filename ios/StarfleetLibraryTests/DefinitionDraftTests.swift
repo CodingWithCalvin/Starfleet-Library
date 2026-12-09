@@ -32,6 +32,57 @@ final class DefinitionDraftTests: XCTestCase {
         XCTAssertEqual(CurationLabels.authorCredit(" ; ; "), "")
     }
 
+    func testAuthorDirectoryKeepsDistinctNamesAndMatchesInitials() throws {
+        XCTAssertEqual(CatalogAuthor.nameKey("  J. M. Dillard"), CatalogAuthor.nameKey("J.M. Dillard"))
+        XCTAssertNotEqual(CatalogAuthor.nameKey("A. Renée"), CatalogAuthor.nameKey("A. Renee"))
+        XCTAssertNotEqual(CatalogAuthor.nameKey("Mary Ann"), CatalogAuthor.nameKey("Maryann"))
+        XCTAssertThrowsError(try CatalogAuthor(.object(["id": .string("invalid"), "name": .string("Author")])))
+    }
+
+    func testSelectingDirectoryAuthorsPreservesCreditOrderAndProtectsLookups() {
+        let first = CatalogAuthor(id: UUID().uuidString, name: "Pamela Sargent")
+        let second = CatalogAuthor(id: UUID().uuidString, name: "George Zebrowski")
+        let related: JSON = .object(["metadata": paperback])
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: related, row: nil)
+        draft.edit("format", "2")
+        draft.edit("isbn", "9780743421218")
+        draft.edit("storyArcId", "none")
+        draft.applyLookup(.object(["authors": .string("Pamela Sargent; George Zebrowski")]))
+        draft.edit("publisherIdentifier", "A Fury Scorned fixture")
+        XCTAssertEqual(draft.issue?.0, "authors")
+        draft.selectAuthors([first, second, first])
+        XCTAssertNil(draft.issue)
+        XCTAssertEqual(draft["authors"], "Pamela Sargent, George Zebrowski")
+        draft.edit("isbn", "9780743421218")
+        draft.applyLookup(.object(["authors": .string("Another writer")]))
+        XCTAssertEqual(draft.lookupSuggestions.first { $0.id == "authors" }?.suggested, "Another writer")
+        XCTAssertEqual(draft.submission["metadata"]["authorIds"], .array([.string(first.id), .string(second.id)]))
+        draft.selectAuthors([second, first])
+        XCTAssertEqual(draft["authors"], "George Zebrowski, Pamela Sargent")
+        draft.selectAuthors([])
+        XCTAssertEqual(draft["authors"], "")
+        XCTAssertEqual(draft.submission["metadata"]["authorIds"], .array([]))
+    }
+
+    func testPrintedCreditCanBePreservedAndReviewedWhenAuthorsAreLinked() throws {
+        let person = CatalogAuthor(id: UUID().uuidString, name: "J.M. Dillard")
+        var fields = paperback.fields
+        fields["authors"] = .string("J. M. Dillard")
+        let legacy = JSON.object(fields)
+        var draft = DefinitionDraft(edition: .object(["metadata": legacy]), proposal: nil, related: nil, row: nil)
+        XCTAssertNil(draft.issue)
+        XCTAssertTrue(draft.submission["metadata"]["authorIds"].isNull)
+        draft.selectAuthors([person])
+        let linked = draft.submission["metadata"]
+        XCTAssertEqual(linked["authors"], legacy["authors"])
+        let review = ProposalMetadataReview(metadata: linked, baseVersion: 1, baseline: legacy)
+        let field = try XCTUnwrap(review.fields.first { $0.id == "authors" })
+        XCTAssertEqual(field.after.text, "Linked: J. M. Dillard")
+        let matching = ShelfRow(edition: .object(["id": .string("linked"), "metadata": linked]))
+        let similarlyNamed = ShelfRow(edition: .object(["id": .string("unlinked"), "metadata": legacy]))
+        XCTAssertEqual(ShelfFilter(author: person).apply([similarlyNamed, matching], query: "").map(\.id), ["linked"])
+    }
+
     func testLookupRevisionAndValidationUseTheSameAuthorCredit() {
         let metadata: JSON = .object(["title": .string("A Fury Scorned"), "authors": .string("Pamela Sargent;George Zebrowski")])
         let edition: JSON = .object(["metadata": metadata])

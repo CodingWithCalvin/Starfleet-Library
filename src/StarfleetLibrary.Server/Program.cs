@@ -128,10 +128,12 @@ SharingEndpoints.Map(app);
 PublicCollectionPreviews.Map(app);
 app.MapGet("/health", async (LibraryDatabase db) => await db.Database.CanConnectAsync()
     ? Results.Ok(new { status = "ready" }) : Results.Json(new { status = "starting" }, statusCode: 503));
-if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+await using (var scope = app.Services.CreateAsyncScope())
 {
-    await using var scope = app.Services.CreateAsyncScope();
-    await DevelopmentDatabase.InitializeAsync(scope.ServiceProvider.GetRequiredService<LibraryDatabase>());
+    var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
+    if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
+        await DevelopmentDatabase.InitializeAsync(db);
+    await AuthorDirectory.BackfillAsync(db);
 }
 await app.RunAsync();
 public partial class Program { }

@@ -61,7 +61,7 @@ public static class CatalogWorkbookEndpoints
                 var current = match?.ApprovedMetadata is null ? null : CatalogEndpoints.Edition(match).Metadata;
                 if (match is null && !row.HasFormat) throw new CatalogException("Enter the format for a new edition.");
                 var candidate = row.ApplyTo(current).Normalize(current);
-                if (current is not null && candidate == current.Normalize()) { unchanged++; continue; }
+                if (current is not null && candidate.SameContent(current.Normalize())) { unchanged++; continue; }
                 if (match is not null && (current is null || index.Pending.Contains(match.Id)))
                     throw new CatalogException("A definition already exists for this edition. Check its review status before submitting changes.");
 

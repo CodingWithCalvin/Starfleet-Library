@@ -63,7 +63,7 @@ export function editionComparison(source, target, hasExistingLinks = false) {
 
 export function linkEditions(source, {modal, api, busy, submitted}) {
   modal('Link editions', `<p>Find another edition of <strong>${escape(source.metadata.title)}</strong> to link with this one. Once approved, the editions share one expandable row in the catalog table and appear together in Cover view.</p>
-    <form id="link-search" class="lookup-row"><label>Search the catalog by title or ISBN<input name="query" type="search" maxlength="200" value="${escape(source.metadata.title)}" required></label><button type="submit">Find editions</button></form>
+    <form id="link-search" class="lookup-row"><label>Search the catalog by title, author or ISBN<input name="query" type="search" maxlength="200" value="${escape(source.metadata.title)}" required></label><button type="submit">Find editions</button></form>
     <p id="link-results" role="status"></p>
     <form id="link-proposal" hidden><label>Edition to link with<select name="targetEditionId" required></select></label><div id="link-comparison" class="form-section"></div>
       <button class="primary" type="submit" disabled>Submit link for review</button></form>`);
@@ -103,7 +103,7 @@ export function linkEditions(source, {modal, api, busy, submitted}) {
         select.add(new Option(label, item.id));
       }
       proposal.hidden = !matches.size;
-      status.textContent = matches.size ? 'Choose an edition to compare before proposing a link.' : 'No matching editions available to link. Try another title or ISBN.';
+      status.textContent = matches.size ? 'Choose an edition to compare before proposing a link.' : 'No matching editions available to link. Try another title, author or ISBN.';
       if (result.total > result.editions.length) status.textContent += ' Use a more specific search to narrow the results.';
     }, query);
   };

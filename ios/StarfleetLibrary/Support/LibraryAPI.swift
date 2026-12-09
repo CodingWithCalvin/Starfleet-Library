@@ -142,6 +142,19 @@ final class LibrarySession: ObservableObject {
         var viewers: Set<UUID>
     }
     private var imageLoads: [String: ImageLoad] = [:]
+    private var authorsByID: [String: CatalogAuthor] = [:]
+
+    func catalogAuthors() async throws -> [CatalogAuthor] {
+        let authors = try CatalogAuthor.directory(await get("/api/catalog/authors"))
+        authorsByID = Dictionary(authors.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return authors
+    }
+
+    func linkedAuthors(_ ids: [String]) async throws -> [CatalogAuthor] {
+        if ids.contains(where: { authorsByID[$0] == nil }) { _ = try await catalogAuthors() }
+        return ids.compactMap { authorsByID[$0] }
+    }
+
     init(api: LibraryAPI = LibraryAPI()) {
         self.api = api
         images.totalCostLimit = 40 * 1024 * 1024
@@ -166,6 +179,7 @@ final class LibrarySession: ObservableObject {
             for load in imageLoads.values { load.task.cancel() }
             imageLoads.removeAll()
             images.removeAllObjects()
+            authorsByID = [:]
             changed()
         }
     }

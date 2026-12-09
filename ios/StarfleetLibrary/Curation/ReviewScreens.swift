@@ -374,7 +374,7 @@ private struct SpreadsheetValidationScreen: View {
             }
             if session.isAdmin {
                 Section("Match an approved edition") {
-                    TextField("Title or ISBN", text: $query).onChange(of: query) { _, _ in matches = []; searched = false }
+                    TextField("Title, author or ISBN", text: $query).onChange(of: query) { _, _ in matches = []; searched = false }
                     CurationAction(title: "Search", disabled: query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                         let term = query
                         let result = try await session.get("/api/catalog", query: ["q": term])

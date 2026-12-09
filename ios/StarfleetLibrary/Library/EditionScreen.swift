@@ -57,6 +57,7 @@ struct EditionScreen: View {
     @State private var message = ""
     @State private var busy = false
     @State private var addIDs = [Int: String]()
+    @State private var browsingAuthor: CatalogAuthor?
     init(edition: JSON, group: [ShelfRow] = [], shared: Bool = false, catalog: Bool = false, knownWithdrawn: Bool = false, selectedCopy: JSON = .null, management: JSON = .null) {
         self.edition = edition
         self.group = group
@@ -83,7 +84,7 @@ struct EditionScreen: View {
                     CoverImage(assetID: m["coverAssetId"].text, title: m["title"].text).frame(width: 94)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(m["title"].text).font(.title2.bold())
-                        if !m["authors"].text.isEmpty { Text(m["authors"].text).foregroundStyle(.secondary) }
+                        EditionAuthorByline(metadata: m) { browsingAuthor = $0 }
                         Text(CurationLabels.choice(CurationLabels.formats, m["format"])).font(.caption.bold())
                     }
                     Spacer(minLength: 0)
@@ -146,6 +147,7 @@ struct EditionScreen: View {
             }
         }
         .navigationTitle("Book Details").navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $browsingAuthor) { author in LibraryScreen(kind: .catalog, author: author) }
         .task(id: "\(id)|\(session.member["id"].text)|\(session.generation)") { await loadCopies() }
     }
 

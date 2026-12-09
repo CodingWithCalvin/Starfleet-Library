@@ -8,7 +8,7 @@ namespace StarfleetLibrary.Server;
 internal static class CatalogSearch
 {
     public static async Task<(int Total, IQueryable<Definition> Page)> PageAsync(
-        IQueryable<Definition> definitions, string text, int? skip, CancellationToken ct)
+        LibraryDatabase db, IQueryable<Definition> definitions, string text, int? skip, CancellationToken ct)
     {
         const int pageSize = 100;
         var offset = Math.Max(0, skip ?? 0);
@@ -23,12 +23,16 @@ internal static class CatalogSearch
         var isbn = IsbnUtility.Canonical(key);
         var pageIds = new List<Guid>(pageSize);
         var total = 0;
+        var creditedEditions = from credit in db.EditionAuthors
+                               join author in db.Authors on credit.AuthorId equals author.Id
+                               where author.SearchKey.Contains(key)
+                               select credit.EditionId;
         // Stream the small search fields so both database providers use the same Unicode rules.
         // Only materialize edition metadata for matches on the requested page.
-        var titles = ordered.Select(d => new { d.Id, d.Title, d.Isbn13 }).AsAsyncEnumerable();
+        var titles = ordered.Select(d => new { d.Id, d.Title, d.Isbn13, MatchesAuthor = creditedEditions.Contains(d.Id) }).AsAsyncEnumerable();
         await foreach (var row in titles.WithCancellation(ct))
         {
-            if (!SearchKey(row.Title).Contains(key, StringComparison.Ordinal)
+            if (!row.MatchesAuthor && !SearchKey(row.Title).Contains(key, StringComparison.Ordinal)
                 && row.Isbn13?.Contains(key, StringComparison.Ordinal) != true
                 && (isbn == null || row.Isbn13 != isbn))
                 continue;

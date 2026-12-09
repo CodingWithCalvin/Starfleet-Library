@@ -327,7 +327,7 @@ public static class SharingEndpoints
             editions = editions.Select(e =>
         {
             var m = CatalogEndpoints.ApprovedMetadata(e.ApprovedMetadata!);
-            return new { e.Id, e.WorkId, featuredCoverAssetId = covers.GetValueOrDefault(e.WorkId), count = e.CopyCount, metadata = new { m.Title, m.Authors, m.Isbn, m.Format, m.Kind,
+            return new { e.Id, e.WorkId, featuredCoverAssetId = covers.GetValueOrDefault(e.WorkId), count = e.CopyCount, metadata = new { m.Title, m.Authors, m.AuthorIds, m.Isbn, m.Format, m.Kind,
                 m.Series, m.PublicationYear, m.BookNumber, m.CoverAssetId, m.StoryArcId, m.StoryArcPart, m.Publisher } };
         }) });
     }

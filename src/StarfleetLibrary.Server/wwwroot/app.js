@@ -9,6 +9,7 @@ import {editionComparison, editionLinkDescription, linkedEditionButton, linkedEd
 import {adminSections, showMembers} from './admin-members.js?v=unified-catalog';
 import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js';
 import {escape, memberIdentity} from './member-avatar.js';
+import {authorField as authorPickerField, authorPicker, authorLinks, authorOptions, loadAuthors} from './author-picker.js';
 import {publisherDirectory, publisherField, publisherPicker} from './publisher-picker.js';
 import {showIncompleteMetadata} from './incomplete-metadata.js';
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
@@ -41,7 +42,7 @@ descriptions.import='Import your collection and wishlist from an Excel workbook.
 descriptions.friends='Manage your friends and choose who can see your collection.';
 descriptions.shared='';
 descriptions.incomplete='Find approved editions with missing details and propose a correction for community review.';
-const defaults = () => ({search:'',catalogStatus:'approved',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',first:1,last:97,physical:true});
+const defaults = () => ({search:'',catalogStatus:'approved',author:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',first:1,last:97,physical:true});
 const pageLayouts = {catalog:'table', collection:'covers', wishlist:'covers', shared:'covers'};
 const layoutValues = ['cards','covers','table'];
 for (const view of Object.keys(pageLayouts)) {
@@ -144,7 +145,7 @@ async function busy(button, action, anchor = button) {
       const control = form.elements.namedItem(error.field);
       field = control instanceof RadioNodeList ? [...control].find(item => item.checked) || control[0] : control;
     }
-    const target = field || anchor;
+    const target = field?.name === 'authors' || error.field === 'authorIds' ? form?.elements.authorSearch || field || anchor : field || anchor;
     if (target && (form || dialog || anchor !== button || button?.hasAttribute('data-admin-approval'))) {
       if (lastEdit(target) > submittedAt) return;
       const invalid = target.matches('input,select,textarea') && (!!field || error.status === 400 || error.status === 422);
@@ -343,6 +344,10 @@ async function navigate(view, push=true) {
     if(['reviews','submissions'].includes(view))await loadReviews(view,generation);
     if(adminViews.includes(view)){await renderAdmin();return;}
     if(view==='import'){await renderImport();return;}
+    if (generation === state.generation && ['catalog','collection','wishlist','shared'].includes(view)) {
+      const editions = view === 'shared' ? state.shared.editions : view === 'catalog' ? (managingCatalog() ? state.catalogDefinitions : state.editions) : state.ownEditions;
+      if (editions.some(e => e.metadata?.authorIds?.length)) await loadAuthors(api).catch(() => {});
+    }
     if(generation===state.generation)render();
   } catch(error){if(generation===state.generation){if(view==='shared'&&error.status===404){sharedUnavailable();return;}$('#content').innerHTML='<p class="empty">This view could not be loaded. Your saved library is unchanged.</p>';message(error.message);}}
 }
@@ -449,6 +454,13 @@ function render() {
   const admin=managingCatalog();
   const available=shared?state.shared.editions:admin?state.catalogDefinitions.filter(e=>hasCatalogStatus(e,f.catalogStatus)):state.editions;
   const source=state.view==='catalog'||shared?available.map(e=>({id:e.id,edition:e,count:e.count??1,book:{...e.metadata,isbn13:e.isbn13,ownership:0,readingStatus:0,workId:e.workId}})):entries();
+  const authorIds = new Set(source.filter(row => row.book.ownership === ownership).flatMap(row => row.book.authorIds || []));
+  if (f.author) authorIds.add(f.author);
+  const choices = authorOptions(authorIds);
+  const authorFilter = $('#author-filter');
+  authorFilter.closest('label').hidden = !choices.length;
+  authorFilter.innerHTML = choiceOptions(choices, 'All authors');
+  authorFilter.value = f.author;
   const rows=filterBooks(source,{...f,ownership},state.arcs);
   const itemCount=rows.reduce((sum,row)=>sum+(row.count??1),0);
   $('#result-count').textContent=state.view==='catalog'?`${itemCount} editions`:`${itemCount} ${itemCount===1?'copy':'copies'}`;
@@ -464,7 +476,7 @@ function render() {
       return;
     }
     const showCondition=state.view==='collection'&&rows.some(r=>physicalFormat(r.book.format));
-    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${showCondition?'<th>Condition</th>':''}${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button>${catalogLinkIndicator(r.edition)}</td><td>${escape(r.book.authors)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td>${showCondition?`<td>${physicalFormat(r.book.format)?copyCondition(r.copy,r.book.format)||'Not graded':''}</td>`:''}${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${showCondition?'<th>Condition</th>':''}${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button>${catalogLinkIndicator(r.edition)}</td><td>${authorLinks(r.book)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td>${showCondition?`<td>${physicalFormat(r.book.format)?copyCondition(r.copy,r.book.format)||'Not graded':''}</td>`:''}${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
   } else if(pageLayouts[state.view]==='cards') {
     $('#content').innerHTML=`<div class="card-grid">${rows.map(r=>{
       const condition=copyCondition(r.copy,r.book.format);
@@ -496,6 +508,7 @@ function render() {
 }
 function renderGuide() {
   const f = filters();
+  $('#author-filter').closest('label').hidden = true;
   const series = f.series === '' ? null : Number(f.series);
   const format = f.format === '' ? null : Number(f.format);
   const report = buyingGuide(entries(), state.novels, state.arcs, series, format, f.first, f.last, f.physical, true, f.arc);
@@ -586,9 +599,9 @@ function showSharedEdition(id,workId) {
   const item=state.shared?.editions.find(e=>e.id===id);
   if(!item)return;
   const m=item.metadata;
-  const details=[['Author',m.authors],['Series',seriesNames[m.series]],['Series number',m.bookNumber],['Story / arc',arcLabel(state.arcs,m)],['Type',m.kind===1?'Comic':'Book']];
+  const details=[['Series',seriesNames[m.series]],['Series number',m.bookNumber],['Story / arc',arcLabel(state.arcs,m)],['Type',m.kind===1?'Comic':'Book']];
   const editions=workId?state.shared.editions.filter(e=>e.workId===workId):[item];
-  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<dl>${details.filter(([,v])=>v!==undefined&&v!==null&&v!=='').map(([label,value])=>`<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join('')}</dl></div>
+  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<dl>${m.authors?'<dt>Author</dt><dd>'+authorLinks(m,true)+'</dd>':''}${details.filter(([,v])=>v!==undefined&&v!==null&&v!=='').map(([label,value])=>`<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join('')}</dl></div>
     <h3 class="form-section">Editions in this collection</h3><ul class="shared-editions">${editions.map(({metadata:book,count})=>`<li><strong>${escape(formats[book.format])}${count>1?' ×'+count:''}</strong> ${escape([book.publisher,book.publicationYear].filter(Boolean).join(' · '))}${book.isbn?'<small>ISBN '+escape(book.isbn)+'</small>':''}</li>`).join('')}</ul>`);
 }
 function showEdition(id,copyId,workId,management) {
@@ -599,7 +612,7 @@ function showEdition(id,copyId,workId,management) {
   const available=!!e.version && !withdrawn;
   const admin=!!state.account.member?.isAdmin;
   const m=e.metadata, copies=activeCopies().filter(c=>{const d=edition(c.editionId);return d&&(workId?d.workId===workId:d.id===id);});
-  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${escape(m.authors)}</p><dl><dt>Series / number</dt><dd>${escape(seriesNames[m.series])}${m.bookNumber?' · #'+escape(m.bookNumber):''}</dd><dt>Edition</dt><dd>${escape([formats[m.format],m.publisher,m.publicationYear].filter(Boolean).join(' · ')||'Unknown')}</dd><dt>ISBN / publisher identifier</dt><dd>${escape(m.isbn||m.publisherIdentifier)}</dd><dt>Publication type</dt><dd>${escape(publicationTypes[m.publicationType]??'Unknown')}</dd></dl></div></div>
+  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${authorLinks(m,true)}</p><dl><dt>Series / number</dt><dd>${escape(seriesNames[m.series])}${m.bookNumber?' · #'+escape(m.bookNumber):''}</dd><dt>Edition</dt><dd>${escape([formats[m.format],m.publisher,m.publicationYear].filter(Boolean).join(' · ')||'Unknown')}</dd><dt>ISBN / publisher identifier</dt><dd>${escape(m.isbn||m.publisherIdentifier)}</dd><dt>Publication type</dt><dd>${escape(publicationTypes[m.publicationType]??'Unknown')}</dd></dl></div></div>
     ${catalogLinkIndicator(e)}
     ${withdrawn?'<p class="notice">This definition has been withdrawn. Existing owners keep their copies.</p>':''}
     <div class="actions">${state.account.member&&available?`<button class="primary" data-add="0" data-id="${e.id}">Add owned copy</button><button data-add="1" data-id="${e.id}">Add to wishlist</button><button data-correct="${e.id}">Propose correction</button><button data-related="${e.id}">Submit another format</button>`:!state.account.member?'<button data-action="signin">Sign in to add this book</button>':''}</div>
@@ -692,7 +705,7 @@ function connectStoryArc(form, metadata, approved, locked) {
   return refresh;
 }
 
-function connectBookLookup(form, scannedCode, publishers, isRevision, refreshSeriesArcs) {
+function connectBookLookup(form, scannedCode, publishers, isRevision, refreshSeriesArcs, authors) {
   const fields = form.elements;
   const lookup = form.querySelector('#lookup');
   const isbnStatus = form.querySelector('#lookup-status');
@@ -718,6 +731,7 @@ function connectBookLookup(form, scannedCode, publishers, isRevision, refreshSer
     }
     refreshSeriesArcs();
     beforeLookup.clear();
+    authors.resetSuggestion();
     publishers.refresh();
   }
   const fieldLabels = {
@@ -750,6 +764,13 @@ function connectBookLookup(form, scannedCode, publishers, isRevision, refreshSer
     const name = event.target.closest('[data-lookup-field]')?.dataset.lookupField;
     if (!suggestedValues.has(name)) return;
     const field = fields[name];
+    if (name === 'authors') {
+      authors.suggest(suggestedValues.get(name), true);
+      suggestedValues.delete(name);
+      showSuggestions();
+      fields.authorSearch.focus();
+      return;
+    }
     field.value = suggestedValues.get(name);
     if (name === 'publisher') publishers.refresh();
     clearFormError(field);
@@ -768,6 +789,11 @@ function connectBookLookup(form, scannedCode, publishers, isRevision, refreshSer
       const field = fields[name];
       if (value == null || value === '' || field.disabled || field.readOnly) continue;
       const suggestion = String(value);
+      if (name === 'authors') {
+        if (isRevision || edited.has(name) || field.value) suggestedValues.set(name, suggestion);
+        else authors.suggest(suggestion);
+        continue;
+      }
       if (field.tagName === 'SELECT' && !Array.from(field.options).some(option => option.value === suggestion)) continue;
       const defaultValue = (name === 'series' && field.value === '7') || (name === 'pageCount' && field.value === '0');
       if (isRevision || edited.has(name) || (field.value && !defaultValue) || (name === 'series' && conflictsWithArc(suggestion))) {
@@ -934,7 +960,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       <small id="catalog-title-hint">${titleHint}</small>
       ${catalogTitleStandard}
     </div>
-    <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><div><label>Story / arc collection<select name="storyArcId" aria-describedby="arc-hint" required></select></label><small id="arc-hint" role="status" hidden></small></div><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
+    ${authorPickerField}<label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><div><label>Story / arc collection<select name="storyArcId" aria-describedby="arc-hint" required></select></label><small id="arc-hint" role="status" hidden></small></div><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section cover-artwork"><legend>COVER ARTWORK</legend>
       <div id="cover-preview"></div>
       <label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-file-hint"></label>
@@ -954,7 +980,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     <p class="notice">A revision can be published after three other members approve it or an administrator verifies and approves it directly.</p><div class="actions"><button class="primary" type="submit">Submit for review</button>${adminCorrection?`<button type="button" data-admin-definition="${existing.id}">Back to definition</button>`:''}</div></form>`);
   const form=$('#definition-form');
   if(!locked){
-    const relation=document.createElement('fieldset');relation.className='form-section';relation.innerHTML=`<legend>OTHER EDITIONS OF THE SAME BOOK</legend><p class="muted">Link formats of the same story so they share one cover group. Different volumes should remain separate.</p><div class="lookup-row"><label>Find the book's title<input id="work-query" value="${escape(m.title)}"></label><button type="button" id="find-work">Find matching books</button></div><label>Work / story<select name="workId"><option value="">Create a separate work</option>${related?`<option value="${related.workId}">${escape(related.metadata.title)}</option>`:''}</select></label><small id="work-status"></small>`;
+    const relation=document.createElement('fieldset');relation.className='form-section';relation.innerHTML=`<legend>OTHER EDITIONS OF THE SAME BOOK</legend><p class="muted">Link formats of the same story so they share one cover group. Different volumes should remain separate.</p><div class="lookup-row"><label>Find by title, author or ISBN<input id="work-query" value="${escape(m.title)}"></label><button type="button" id="find-work">Find matching books</button></div><label>Work / story<select name="workId"><option value="">Create a separate work</option>${related?`<option value="${related.workId}">${escape(related.metadata.title)}</option>`:''}</select></label><small id="work-status"></small>`;
     form.insertBefore(relation,form.querySelector('fieldset:nth-of-type(2)'));form.elements.workId.value=related?.workId||'';
     const workQuery = form.querySelector('#work-query');
     $('#find-work').onclick=e=>busy(e.currentTarget,async()=>{
@@ -965,7 +991,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       const selected = form.elements.workId.value;
       form.elements.workId.innerHTML = choiceOptions([...works.values()].map(e=>[e.workId,`${e.metadata.title} — ${e.metadata.authors}`]), 'Create a separate work');
       form.elements.workId.value = works.has(selected)?selected:'';
-      form.querySelector('#work-status').textContent = works.size?'Choose the same story, even when this edition has another format or ISBN.':'No matching approved works. Try a shorter title.';
+      form.querySelector('#work-status').textContent = works.size?'Choose the same story, even when this edition has another format or ISBN.':'No matching approved works. Try a title, author or ISBN.';
     }, workQuery);
   }
   if (!locked) {
@@ -976,7 +1002,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     form.elements.publicationType.prepend(new Option('Choose the publication type',''));
     form.elements.publicationType.required=true;
     if(validationRow.isbn)form.elements.isbn.readOnly=true;
-    else {form.elements.title.readOnly=true;form.elements.authors.readOnly=true;}
+    else form.elements.title.readOnly=true;
     if(validationRow.format!=null)form.elements.format.disabled=true;
     if(validationRow.kind===1)form.elements.publicationType.disabled=true;
     if(validationRow.kind===0)form.elements.publicationType.querySelector('option[value="1"]').disabled=true;
@@ -987,20 +1013,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   }
   const refreshSeriesArcs = connectStoryArc(form, m, existing?.metadata ?? proposal?.current?.metadata, locked);
   const authorField = form.elements.authors;
-  if (!authorField.readOnly) {
-    const label = authorField.labels[0];
-    const group = document.createElement('div');
-    group.className = 'full';
-    const hint = document.createElement('small');
-    hint.id = 'authors-hint';
-    hint.textContent = 'Separate multiple authors with commas.';
-    label.replaceWith(group);
-    group.append(label, hint);
-    authorField.setAttribute('aria-describedby', hint.id);
-  }
-  function formatAuthors() { authorField.value = standardAuthors(authorField.value); }
-  formatAuthors();
-  authorField.addEventListener('blur', formatAuthors);
+  const authors = authorPicker(form, api, m, existing?.metadata ?? proposal?.current?.metadata, !!validationRow && !validationRow.isbn);
   const coverPreview = form.querySelector('#cover-preview');
   const coverFile = form.elements.coverAssetId;
   const coverLookup = form.querySelector('#find-covers');
@@ -1012,7 +1025,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   let coverRequest;
   coverPreview.innerHTML = m.coverAssetId ? cover(m,'upload-preview') : '';
   const publishers = publisherPicker(form, api);
-  connectBookLookup(form, scannedCode, publishers, locked, refreshSeriesArcs);
+  connectBookLookup(form, scannedCode, publishers, locked, refreshSeriesArcs, authors);
   function setCover(asset) {
     const id = asset?.id ?? null;
     m.coverAssetId = id;
@@ -1131,12 +1144,13 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     const matchesSearch = () => searchFields.every((field, index) => field.value.trim() === terms[index]);
     loadCover(coverLookup, '/api/covers/choices', payload, 'Finding covers…', matchesSearch, result => showChoices(result, matchesSearch));
   };
-  watchPopupForm(form, () => ({storedCover:m.coverAssetId || ''}),
+  watchPopupForm(form, () => ({storedCover:m.coverAssetId || '', selectedAuthors:authors.ids()}),
     values => ({...values, publisher:publishers.value(values.publisher || '')}));
   $('#remove-cover').onclick = () => { coverRequest?.abort(); clearChoices(); coverFile.value = ''; setCover(null); };
   form.onsubmit=event=>{event.preventDefault();busy(event.submitter,async()=>{
     if (!await publishers.validate()) return;
-    formatAuthors();
+    if (!authors.validate()) return;
+    m.authorIds = authors.ids();
     m.publisher=publishers.value();
     for(const key of ['title','authors','isbn','publisherIdentifier','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
     if (original && !original.storyArcId && m.storyArcId === 'none') m.storyArcId = '';
@@ -1325,7 +1339,7 @@ function validateSpreadsheetRow(id) {
     <dl class="metadata">${[['Title',row.title],['Author',row.authors],['ISBN',row.isbn],['Format',formats[row.format]],['Kind',['Book','Comic'][row.kind]]].map(([key,value])=>`<div><dt>${key}</dt><dd>${escape(value||'Unspecified')}</dd></div>`).join('')}</dl>
     <div class="actions"><button id="prepare-definition" class="primary">Prepare a definition</button></div>
     ${canModerate?`<section class="form-section"><h3>Match an approved edition</h3>
-      <form id="approved-match-search" class="lookup-row"><label>Search by title or ISBN<input name="query" required value="${escape(row.isbn||row.title)}"></label><button type="submit">Search</button></form>
+      <form id="approved-match-search" class="lookup-row"><label>Search by title, author or ISBN<input name="query" required value="${escape(row.isbn||row.title)}"></label><button type="submit">Search</button></form>
       <div id="approved-matches" class="copy-list" aria-live="polite"></div></section><button class="danger" id="decline-entry">Decline entry</button>`:''}`);
   $('#prepare-definition').onclick=()=>metadataForm({validationRow:row});
   const search=$('#approved-match-search');
@@ -1560,8 +1574,15 @@ async function start() {
     snapshotFilters();
     if(state.account?.member||['catalog','shared'].includes(state.view)) render();
   };
+  $('#author-filter').onchange = event => { filters().author = event.target.value; render(); };
   $('#reset-filters').onclick=()=>{state.filters[state.view]=defaults();restoreFilters();render();};
   document.addEventListener('click',event=>{const button=event.target.closest('button,a[data-go]');if(!button||button.closest('.sharing-dashboard')||!Object.keys(button.dataset).length)return;busy(button,async()=>{
+    if(button.dataset.author) {
+      if ($('#dialog').open) closeModal();
+      filters().author = button.dataset.author;
+      render();
+      $('#search').focus();
+    }
     if(button.dataset.toggleWork)toggleCatalogWork(button);
     if(button.dataset.view)await navigate(button.dataset.view);
     if(button.dataset.go)await navigate(button.dataset.go);

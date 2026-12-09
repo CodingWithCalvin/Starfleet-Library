@@ -9,6 +9,12 @@ public sealed record EditionMetadata
 {
     public string Title { get; init; } = "";
     public string Authors { get; init; } = "";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid[]? AuthorIds { get; init; }
+
+    public bool SameContent(EditionMetadata other) =>
+        (this with { AuthorIds = other.AuthorIds }) == other &&
+        (AuthorIds is null ? other.AuthorIds is null : other.AuthorIds is not null && AuthorIds.SequenceEqual(other.AuthorIds));
     public string Isbn { get; init; } = "";
     public string PublisherIdentifier { get; init; } = "";
     public string Publisher { get; init; } = "";
@@ -53,6 +59,8 @@ public sealed record EditionMetadata
         const string tooLong = "A metadata field is too long.";
         foreach (var field in fields)
             if (field.Text?.Length > field.MaxLength) return new(tooLong, field.Name);
+        if (AuthorIds is { } ids && (ids.Length > 100 || ids.Any(id => id == Guid.Empty) || ids.Distinct().Count() != ids.Length))
+            return new("Choose each credited author once, up to 100 authors.", "authors");
         if (CatalogAuthors.Standardize(Authors).Length > 1000) return new(tooLong, "authors");
         if (OfficialSourceUrl?.Length > 2000) return new(tooLong, "officialSourceUrl");
         if (EligibilityNotes?.Length > 4000) return new(tooLong, "eligibilityNotes");

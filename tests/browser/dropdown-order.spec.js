@@ -89,7 +89,7 @@ test('definition choices and matching works are alphabetical without changing th
     {workId:'two-b', metadata:{title:'Order 2', authors:'B', kind:0}},
     {workId:'two-a', metadata:{title:'Order 2', authors:'A', kind:0}}
   ]}}));
-  await page.getByLabel("Find the book's title").fill('Order');
+  await page.getByLabel("Find by title, author or ISBN").fill('Order');
   await page.getByRole('button', {name:'Find matching books'}).click();
   await expect(works.locator('option')).toHaveCount(4);
   await expectOrdered(works, 'Create a separate work');

@@ -338,3 +338,16 @@ td .linked-edition-count { display: flex; width: max-content; }
 .catalog-edition-row[data-work-edition] td:first-child { padding-inline-start: 32px; border-inline-start: 3px solid var(--line); }
 .catalog-work-chevron { display: inline-block; font-size: 1.2em; line-height: 1; }
 .catalog-work-toggle[aria-expanded=true] .catalog-work-chevron { transform: rotate(90deg); }
+
+.author-picker .author-credits { display:grid; gap:6px; margin:7px 0; padding-left:1.4rem; }
+.author-picker .author-credits:empty, .credit-choices:empty { display:none; }
+.author-credits li { overflow-wrap:anywhere; }
+.author-credits li span { margin-right:.6rem; }
+.author-credits button, .credit-choices button, .unlinked-credit button { min-height:32px; padding:3px 8px; }
+.author-credits button + button { margin-left:4px; }
+.credit-choices { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+.author-picker input { width:100%; }
+.unlinked-credit p { margin:6px 0; }
+.unlinked-credit:not([hidden]) { margin:6px 0; }
+.author-link { display:inline; padding:0; min-height:0; font:inherit; text-align:left; }
+.printed-credit { display:block; color:var(--muted); }
