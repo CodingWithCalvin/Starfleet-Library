@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using StarfleetLibrary.Core;
 using StarfleetLibrary.Server.Data;
 
@@ -12,7 +13,8 @@ internal static class ProposalBaseChecks
     {
         // This existing imprint supplies casing at publication, independently of what was submitted.
         var work = new Work { Title = "Imprint directory fixture" };
-        var first = new EditionMetadata { Title = "Snapshot edition", Authors = "Fixture Author", Publisher = "Snapshot Press", PublisherIdentifier = "SNAPSHOT-EDITION" }.Normalize();
+        var first = new EditionMetadata { Title = "Snapshot edition", Authors = "Fixture Author",
+            AuthorIds = [(await db.Authors.SingleAsync(a => a.Name == "Fixture Author")).Id], Publisher = "Snapshot Press", PublisherIdentifier = "SNAPSHOT-EDITION" }.Normalize();
         db.Works.Add(work);
         db.Definitions.Add(new Definition { WorkId = work.Id, Title = work.Title, Version = 1,
             ApprovedMetadata = JsonSerializer.Serialize(first with { Title = work.Title }, CatalogService.Json) });
@@ -38,7 +40,7 @@ internal static class ProposalBaseChecks
         var second = first with { Title = "Second revision", Publisher = "Pocket Books" };
         var revision = await service.SubmitAsync(author, second, original.EditionId, 1);
         var secondProposal = await Detail(revision);
-        Check(secondProposal.GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json) == first, "A new revision must capture all approved fields at submission.");
+        Check(secondProposal.GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json)!.SameContent(first), "A new revision must capture all approved fields at submission.");
         await Publish(revision);
         var third = second with { Title = "Third revision", PageCount = 305 };
         var latest = await service.SubmitAsync(author, third, original.EditionId, 2);
@@ -46,7 +48,7 @@ internal static class ProposalBaseChecks
 
         var historical = await Detail(revision);
         Check(historical.GetProperty("current").GetProperty("version").GetInt32() == 3 &&
-            historical.GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json) == first,
+            historical.GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json)!.SameContent(first),
             "Reviewing an earlier revision after another publication must still show its original approved base.");
         using var denial = await guest.GetAsync($"/api/proposals/{revision.Id}");
         Check(denial.StatusCode == HttpStatusCode.Unauthorized, "Anonymous visitors must not receive proposal detail snapshots.");
@@ -56,9 +58,9 @@ internal static class ProposalBaseChecks
         var pending = await service.SubmitAsync(author, third with { PageCount = 307 }, original.EditionId, 3);
         pending.BaseMetadata = revision.BaseMetadata = latest.BaseMetadata = null;
         await db.SaveChangesAsync();
-        Check((await Detail(pending)).GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json) == third,
+        Check((await Detail(pending)).GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json)!.SameContent(third),
             "A legacy proposal at the current version should use that exact approved version.");
-        Check((await Detail(latest)).GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json) == second,
+        Check((await Detail(latest)).GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json)!.SameContent(second),
             "A legacy proposal may use the unique exact predecessor that published its base version.");
         Check((await Detail(revision)).GetProperty("baseMetadata").ValueKind == JsonValueKind.Null,
             "A legacy submitted publisher cannot stand in for an uncertain approved spelling.");

@@ -25,9 +25,10 @@ struct LibraryScreen: View {
     private var managesCatalog: Bool { kind == .catalog && session.isAdmin }
     private var catalogAudience: String { managesCatalog ? "admin/" + session.member["id"].text : "public" }
 
-    init(kind: LibraryKind, path: String? = nil) {
+    init(kind: LibraryKind, path: String? = nil, author: CatalogAuthor? = nil) {
         self.kind = kind
         self.path = path
+        _filter = State(initialValue: ShelfFilter(author: author))
         _layout = AppStorage(wrappedValue: kind == .catalog ? "Table" : "Covers", "starfleet.layout.\(kind.rawValue)")
     }
 
@@ -74,6 +75,12 @@ struct LibraryScreen: View {
                         }.pickerStyle(.menu)
                     }
                     if let token = snapshot.friendToken { PublicFriendAction(token: token) }
+                    if let author = filter.author {
+                        HStack {
+                            Label(author.name, systemImage: "person")
+                            Button("Clear author filter") { filter.author = nil }.font(.caption)
+                        }
+                    }
                     let count = rows.reduce(0) { $0 + $1.count }
                     Text(kind == .catalog ? "\(count) editions" : "\(count) \(count == 1 ? "copy" : "copies")").font(.subheadline).foregroundStyle(.secondary)
                     if error.isEmpty, let catalogTotal, snapshot.rows.count < catalogTotal {
@@ -143,6 +150,9 @@ struct LibraryScreen: View {
     private var filterSheet: some View {
         NavigationStack {
             Form {
+                NavigationLink {
+                    ShelfAuthorChoices(selection: $filter.author, available: Set(snapshot.rows.flatMap { CatalogAuthor.orderedIDs($0.metadata) ?? [] }))
+                } label: { LabeledContent("Author", value: filter.author?.name ?? "All authors") }
                 ShelfFilterFields(filter: $filter, includeReading: kind == .collection || kind == .wishlist)
                 Button("Reset filters") { filter = ShelfFilter() }
             }

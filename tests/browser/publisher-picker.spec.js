@@ -1,3 +1,4 @@
+import {selectAuthor, mockAuthorChoices} from './author-selection.js';
 import {test, expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
@@ -8,6 +9,7 @@ test.beforeEach(async ({page, context, baseURL}) => {
 });
 
 test('the publisher picker searches aliases and submits the canonical name behind the display label', async ({page}) => {
+  await mockAuthorChoices(page, ['Author One, Jr.','Author Two','Author Three']);
   await page.route('**/api/catalog/publishers', route => route.fulfill({json:{
     publishers:['Pocket Star','DK','Pocket Books'],aliases:{'Pocket Books/Star Trek':'Pocket Books','Dorling Kindersley':'DK'},
     labels:{DK:'DK (Dorling Kindersley)'}
@@ -28,11 +30,7 @@ test('the publisher picker searches aliases and submits the canonical name behin
   await expect(field).toHaveValue('DK (Dorling Kindersley)');
   await expect(field).toHaveAttribute('aria-expanded','false');
   await dialog.getByLabel('Title',{exact:true}).fill('Publisher picker fixture');
-  const authors = dialog.getByRole('textbox',{name:'Authors',exact:true});
-  await expect(authors).toHaveAccessibleDescription('Separate multiple authors with commas.');
-  await authors.fill('Author One, Jr.;  Author Two; Author Three');
-  await authors.press('Tab');
-  await expect(authors).toHaveValue('Author One, Jr., Author Two, Author Three');
+  for (const name of ['Author One, Jr.', 'Author Two', 'Author Three']) await selectAuthor(dialog, name);
   await dialog.getByRole('combobox',{name:'Format',exact:true}).selectOption('1');
   await dialog.getByLabel('Story / arc collection').selectOption('none');
   await dialog.getByLabel('Publisher / issue identifier').fill('PICKER-LABEL-FIXTURE');

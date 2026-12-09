@@ -10,6 +10,8 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     public DbSet<PasswordAccount> PasswordAccounts => Set<PasswordAccount>();
     public DbSet<EmailTicket> EmailTickets => Set<EmailTicket>();
     public DbSet<ExternalIdentity> Identities => Set<ExternalIdentity>();
+    public DbSet<CatalogAuthor> Authors => Set<CatalogAuthor>();
+    public DbSet<EditionAuthor> EditionAuthors => Set<EditionAuthor>();
     public DbSet<Work> Works => Set<Work>();
     public DbSet<Definition> Definitions => Set<Definition>();
     public DbSet<Proposal> Proposals => Set<Proposal>();
@@ -68,6 +70,16 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<ExternalIdentity>().Property(x => x.Provider).HasMaxLength(40);
         model.Entity<ExternalIdentity>().Property(x => x.Subject).HasMaxLength(255);
         model.Entity<ExternalIdentity>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<CatalogAuthor>().Property(a => a.Name).HasMaxLength(200);
+        model.Entity<CatalogAuthor>().Property(a => a.NameKey).HasMaxLength(320)
+            .UseCollation(Database.IsSqlite() ? "BINARY" : "Latin1_General_100_BIN2");
+        model.Entity<CatalogAuthor>().Property(a => a.SearchKey).HasMaxLength(512);
+        model.Entity<CatalogAuthor>().HasIndex(a => a.SearchKey);
+        model.Entity<CatalogAuthor>().HasIndex(a => a.NameKey).IsUnique();
+        model.Entity<EditionAuthor>().HasKey(a => new { a.EditionId, a.AuthorId });
+        model.Entity<EditionAuthor>().HasIndex(a => a.AuthorId);
+        model.Entity<EditionAuthor>().HasOne<Definition>().WithMany().HasForeignKey(a => a.EditionId);
+        model.Entity<EditionAuthor>().HasOne<CatalogAuthor>().WithMany().HasForeignKey(a => a.AuthorId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Work>().Property(x => x.Title).HasMaxLength(500);
         model.Entity<Definition>().HasOne<Work>().WithMany().HasForeignKey(x => x.WorkId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<Definition>().Property(x => x.Isbn13).HasMaxLength(13);
@@ -146,6 +158,21 @@ public sealed class ExternalIdentity
     public string Subject { get; set; } = "";
     public Guid MemberId { get; set; }
 }
+public sealed class CatalogAuthor
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
+    public string SearchKey { get; set; } = "";
+}
+
+public sealed class EditionAuthor
+{
+    public Guid EditionId { get; set; }
+    public int Position { get; set; }
+    public Guid AuthorId { get; set; }
+}
+
 public sealed class Work
 {
     public Guid Id { get; set; } = Guid.NewGuid();

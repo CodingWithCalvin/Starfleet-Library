@@ -70,7 +70,7 @@ public static class ModerationEndpoints
         {
             var query = db.Definitions.AsNoTracking(); var search = q?.Trim() ?? "";
             if (search.Length > 200) return Results.BadRequest();
-            var (total, page) = await CatalogSearch.PageAsync(query, search, skip, ct);
+            var (total, page) = await CatalogSearch.PageAsync(db, query, search, skip, ct);
             var catalogPage = page.Select(d => new { definition = d, snapshot = (string?)null, cover = (string?)null });
             if (includeMetadata == true)
                 catalogPage = page.Select(d => new { definition = d, snapshot = d.ApprovedMetadata ?? db.Proposals

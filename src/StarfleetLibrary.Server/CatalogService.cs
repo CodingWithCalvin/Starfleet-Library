@@ -50,6 +50,19 @@ public sealed class CatalogService(LibraryDatabase db)
         var previous = approved;
         if (metadata.CoverAssetId is { } asset && !await CoverStorage.CanUseAsync(db, asset, memberId, ct))
             throw new CatalogException("Upload a cover or choose an existing catalog cover before submitting.", field: "coverAssetId");
+        Proposal? replaced = null;
+        EditionMetadata? pendingBase = null;
+        if (supersedes is { } replacedId)
+        {
+            if (definition is null) throw new CatalogException("A new definition cannot replace an existing revision.");
+            replaced = await db.Proposals.Include(x => x.WorkLink).Include(x => x.WorkCover).SingleOrDefaultAsync(x => x.Id == replacedId && x.SubmitterId == memberId && x.EditionId == definition.Id, ct)
+                ?? throw new CatalogException("Submission not found.", 404);
+            if (replaced.State != ReviewState.Pending) throw new CatalogException("Only a pending submission can be replaced.", 409);
+            if (replaced.WorkLink is not null) throw new CatalogException("An edition link cannot be replaced with a metadata correction.", 409);
+            if (replaced.WorkCover is not null) throw new CatalogException("A group cover choice cannot be replaced with a metadata correction.", 409);
+            pendingBase = JsonSerializer.Deserialize<EditionMetadata>(replaced.Metadata, Json);
+        }
+        metadata = await AuthorDirectory.ResolveAsync(db, metadata, pendingBase ?? approved, ct);
         if (definition is not null)
         {
             if (definition.Withdrawn || definition.Version != baseVersion) throw new CatalogException("This definition changed. Reload it before proposing an edit.", 409);
@@ -80,17 +93,8 @@ public sealed class CatalogService(LibraryDatabase db)
             definition = new Definition { WorkId = work.Id, Isbn13 = isbn, Title = title };
             db.Definitions.Add(definition);
         }
-        if (supersedes is { } replacedId)
-        {
-            var replaced = await db.Proposals.Include(x => x.WorkLink).Include(x => x.WorkCover).SingleOrDefaultAsync(x => x.Id == replacedId && x.SubmitterId == memberId && x.EditionId == definition.Id, ct)
-                ?? throw new CatalogException("Submission not found.", 404);
-            if (replaced.State != ReviewState.Pending) throw new CatalogException("Only a pending submission can be replaced.", 409);
-            if (replaced.WorkLink is not null) throw new CatalogException("An edition link cannot be replaced with a metadata correction.", 409);
-            if (replaced.WorkCover is not null) throw new CatalogException("A group cover choice cannot be replaced with a metadata correction.", 409);
-            previous = JsonSerializer.Deserialize<EditionMetadata>(replaced.Metadata, Json);
-            replaced.State = ReviewState.Superseded;
-        }
-        metadata = metadata.Normalize(previous);
+        if (replaced is not null) replaced.State = ReviewState.Superseded;
+        metadata = metadata.Normalize(pendingBase ?? previous);
         var proposal = new Proposal
         {
             EditionId = definition.Id, SubmitterId = memberId, BaseVersion = baseVersion,
@@ -367,10 +371,19 @@ public sealed class CatalogService(LibraryDatabase db)
         var approved = definition.ApprovedMetadata is { } stored ? JsonSerializer.Deserialize<EditionMetadata>(stored, Json) : null;
         if (metadata.Validate(approved) is { } error) throw new CatalogException(error);
         var publisher = PublisherDirectory.Resolve(metadata.Publisher, await PublisherDirectory.ApprovedNamesAsync(db, ct));
-        var authors = CatalogAuthors.Standardize(metadata.Authors);
+        var published = await AuthorDirectory.ResolveAsync(db, metadata, approved, ct, historical: metadata.AuthorIds is null or { Length: 0 });
+        await AuthorDirectory.PublishCreditsAsync(db, definition.Id, published.AuthorIds!, ct);
         definition.Version++;
-        definition.ApprovedMetadata = publisher == metadata.Publisher && authors == metadata.Authors ? proposal.Metadata :
-            JsonSerializer.Serialize(metadata with { Publisher = publisher, Authors = authors }, Json);
+        published = published with { Publisher = publisher };
+        if (published.SameContent(metadata)) definition.ApprovedMetadata = proposal.Metadata;
+        else
+        {
+            var data = System.Text.Json.Nodes.JsonNode.Parse(proposal.Metadata)!.AsObject();
+            data["publisher"] = published.Publisher;
+            data["authors"] = published.Authors;
+            data["authorIds"] = JsonSerializer.SerializeToNode(published.AuthorIds);
+            definition.ApprovedMetadata = data.ToJsonString();
+        }
         definition.Title = metadata.Title;
         definition.CoverAssetId = metadata.CoverAssetId;
         definition.Isbn13 = IsbnUtility.Canonical(metadata.Isbn); proposal.State = ReviewState.Approved;

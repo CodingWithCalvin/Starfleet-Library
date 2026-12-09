@@ -46,6 +46,7 @@ export function filterBooks(entries, filters, arcs = []) {
   const isbn = arcIsbnKey(filters.search);
   const results = entries.filter(({book}) => book && book.ownership === filters.ownership &&
     (filters.series === '' || mainSeries(book) === Number(filters.series)) &&
+    (!filters.author || book.authorIds?.includes(filters.author)) &&
     (!filters.arc || inArc(arcs, book, filters.arc)) &&
     (filters.format === '' || book.format === Number(filters.format)) &&
     (filters.kind === '' || (book.kind ?? 0) === Number(filters.kind)) &&

@@ -32,7 +32,7 @@ To permanently close your account, open the danger section at the bottom of **Pr
 
 The catalog covers officially licensed Star Trek publications, including novels, comics, reference books, technical manuals and guides. Everyone can browse approved definitions, covers and revision history. Members can submit new editions and corrections.
 
-List authors in credit order with a comma and a space between names. You can paste a semicolon-separated list into the Authors field and the form will convert the separators for you.
+In **Authors**, search for each credited author and select their name. If the author is missing, add their name in the picker to select them immediately. Arrange coauthors in the order printed on the edition. A known author can be selected again on any book.
 
 1. Choose **Submit a book**. Tap **Scan barcode** and point the camera at your copy, or enter its ISBN and choose **Look up ISBN**. You can also use **Search by title** with an optional author. Check the suggested title and format against your edition, and fill in missing details by hand. To correct a published edition, open it and choose **Propose correction**. [Catalog title standard](#catalog-title-standard)
 2. Choose the publisher or imprint printed in your edition. You can search by either **DK** or **Dorling Kindersley** to find **DK (Dorling Kindersley)**. If the publisher is missing, propose its name with the book. Once approved, it appears in the picker for everyone. For publications without an ISBN, enter the publisher or issue identifier. You can leave the publisher link and source note blank or use them to share licensing details from the copyright page.
@@ -92,6 +92,8 @@ Administrators and owners can use **Catalog status** to find pending submissions
 Administrators and owners can download the approved, available editions from **Book Catalog → Catalog workbook** on the website or iPhone. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
 
 For new editions, enter a title, format, publisher and either an ISBN or a publisher/issue identifier. Add authors, series, story arc, and other details as available. To correct existing editions, edit the exported rows and keep their Edition ID, Work ID and Version. Blank cells preserve the current values. Enter **No story arc** to clear an assignment. Changing the arc also clears the previous part unless the row includes a new part number. If a row has gone stale, export it again before submitting the correction.
+
+The **Authors** column uses the printed byline. For new or changed credits, use names from the author directory. If a row identifies a missing author, add that name in the book-definition form and retry the import. An unchanged byline keeps its existing author links.
 
 The Publisher column uses the catalog name, including **DK**, **Pocket Books**, and **Pioneer Books**. Imports recognize older Pocket Books labels such as “Pocket” and “Pocket Books/Star Trek”. A distinct imprint such as **Pocket Star** has its own entry.
 

@@ -3,7 +3,7 @@ import {escape} from './member-avatar.js';
 
 const fields = {
   authors:'Author', cover:'Cover image', identifier:'ISBN or publisher identifier',
-  pageCount:'Page count (print)', publicationYear:'Publication year', publisher:'Publisher'
+  pageCount:'Page count (print)', publicationYear:'Publication year', publisher:'Publisher', authorCredits:'Unlinked author credits'
 };
 const pageSize = 25;
 

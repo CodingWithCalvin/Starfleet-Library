@@ -36,6 +36,8 @@ internal static class CatalogWorkbookChecks
 
         // This older approved edition has a DS9 arc filed under Voyager.
         var original = new EditionMetadata { Title = "Workbook fixture", Authors = "Fixture Writer, Jr.;  Second Author", Publisher = "Pocket Books/Star Trek",
+            AuthorIds = [(await db.Authors.SingleAsync(a => a.Name == "Fixture Writer, Jr.")).Id,
+                (await db.Authors.SingleAsync(a => a.Name == "Second Author")).Id],
             PublisherIdentifier = "Workbook-Original", Format = BookFormat.Hardcover, PageCount = 210, Series = TrekSeries.Voyager, StoryArcId = "avatar" };
         var work = new Work { Title = original.Title };
         var edition = new Definition { WorkId = work.Id, Title = original.Title, Version = 2,
@@ -115,7 +117,7 @@ internal static class CatalogWorkbookChecks
         var unchanged = await db.Definitions.AsNoTracking().SingleAsync(d => d.Id == edition.Id);
         var revision = pending.Single(p => p.EditionId == edition.Id);
         var candidate = JsonSerializer.Deserialize<EditionMetadata>(revision.Metadata, CatalogService.Json);
-        Check(candidate == (original with { Title = changedTitle }).Normalize() && revision.BaseVersion == 2,
+        Check(candidate!.SameContent((original with { Title = changedTitle }).Normalize()) && revision.BaseVersion == 2,
             "A correction overwrote approved metadata from blank or absent cells.");
         Check(newEdition.Version == 0 && newEdition.ApprovedMetadata is null && unchanged.Title == original.Title && unchanged.Version == 2,
             "An import modified published metadata before review.");

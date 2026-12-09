@@ -1,11 +1,12 @@
 import SwiftUI
 
 enum IncompleteMetadataField: String, CaseIterable {
-    case authors, cover, identifier, pageCount, publicationYear, publisher
+    case authors, cover, identifier, pageCount, publicationYear, publisher, authorCredits
 
     var label: String {
         switch self {
         case .authors: "Authors"
+        case .authorCredits: "Unlinked author credits"
         case .cover: "Cover image"
         case .identifier: "ISBN or publisher identifier"
         case .pageCount: "Page count (print editions)"

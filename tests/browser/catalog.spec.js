@@ -1,3 +1,4 @@
+import {selectAuthor, mockAuthorChoices} from './author-selection.js';
 import {test,expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
@@ -396,7 +397,7 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await expect(page.locator('#notice')).toContainText('0 added · 0 queued · 3 already imported');
   await page.getByRole('button',{name:'Review Submissions',exact:true}).click();
   await page.getByRole('button',{name:/Browser spreadsheet candidate/}).click();
-  await page.getByLabel('Search by title or ISBN').fill('Genesis Wave — Book One');
+  await page.getByLabel('Search by title, author or ISBN').fill('Genesis Wave — Book One');
   await page.locator('#approved-match-search').getByRole('button',{name:'Search'}).click();
   await expect(page.getByRole('dialog').locator('[data-match-candidate]')).toHaveCount(2);
   await page.getByRole('button',{name:'Prepare a definition'}).click();
@@ -404,6 +405,7 @@ test('Excel import adds approved matches, queues unknown editions and preserves 
   await expect(dialog.getByLabel('Title',{exact:true})).toHaveValue('Browser spreadsheet candidate');
   await expect(dialog.getByLabel('Title',{exact:true})).not.toBeEditable();
   await expect(dialog.getByLabel('Title',{exact:true})).toHaveAccessibleDescription(/after approval/i);
+  await selectAuthor(dialog, 'Fixture Author');
   await expect(dialog.getByRole('combobox',{name:'Format',exact:true})).toHaveValue('');
   await expect(dialog.getByRole('combobox',{name:'Publication type',exact:true})).toHaveValue('');
   await dialog.getByRole('combobox',{name:'Format',exact:true}).selectOption({label:'E-book'});
@@ -465,6 +467,7 @@ test('ISBN lookup leaves a publisher title editable alongside the catalog naming
 });
 
 test('Find Covers keeps the current artwork through searches, incomplete results and dismissed choices', async ({page, context, baseURL}) => {
+  await mockAuthorChoices(page, ['Updated Author']);
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
@@ -546,7 +549,7 @@ test('Find Covers keeps the current artwork through searches, incomplete results
   await expect(preview).toHaveAttribute('src', alternateUrl);
 
   const changedAuthors = await search();
-  await dialog.getByLabel('Authors', {exact:true}).fill('Updated Author');
+  await selectAuthor(dialog, 'Updated Author');
   await changedAuthors.fulfill({json:multiple});
   await expect(lookup).toBeEnabled();
   await expect(choices).toBeHidden();
@@ -563,6 +566,7 @@ test('Find Covers keeps the current artwork through searches, incomplete results
 });
 
 test('Find Covers searches by title without an ISBN and identifies broader candidates before selection', async ({page,context,baseURL}) => {
+  await mockAuthorChoices(page, ['A. Reader','B. Writer']);
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
@@ -601,7 +605,8 @@ test('Find Covers searches by title without an ISBN and identifies broader candi
   expect(requests[0].isbn||'').toBe('');
   expect(requests[0].authors||'').toBe('');
   await expect(artwork.locator('#cover-preview img')).toHaveCount(0);
-  await dialog.getByLabel('Authors', {exact:true}).fill(authors);
+  await selectAuthor(dialog, 'A. Reader');
+  await selectAuthor(dialog, 'B. Writer');
   await expect(choices).toBeHidden();
   await search.click();
   const authorMatch = choices.getByRole('button').filter({has:page.getByText('Title and author match', {exact:true})});
@@ -618,6 +623,7 @@ test('Find Covers searches by title without an ISBN and identifies broader candi
 });
 
 test('Find Covers includes the official publisher image with its source and dimensions', async ({page, context, baseURL}) => {
+  await mockAuthorChoices(page, ['David Mack']);
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
@@ -630,7 +636,7 @@ test('Find Covers includes the official publisher image with its source and dime
   const product = 'https://www.simonandschuster.com/books/A-Star-Trek-The-Next-Generation-Time-8-A-Time-to-Heal/David-Mack/Star-Trek-The-Next-Generation/' + isbn;
   const sourceField = dialog.getByLabel('Publisher or license-holder page');
   await sourceField.fill(product + '?campaign=private#details');
-  await dialog.getByLabel('Authors', {exact:true}).fill('David Mack');
+  await selectAuthor(dialog, 'David Mack');
   const artwork = dialog.getByRole('group', {name:'Cover artwork'});
   const search = () => Promise.all([
     page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/covers/choices'),
@@ -766,7 +772,7 @@ test('new edition drafts can link formats to an approved work',async({page,conte
   await context.addCookies([{name:'Starfleet.Session',value:fixture.cookie,domain:'localhost',path:'/',httpOnly:true,sameSite:'Lax'}]);
   await page.goto('/?view=catalog');
   await page.locator('#submit-book').click();
-  await page.getByLabel("Find the book's title").fill('Genesis Wave — Book One');
+  await page.getByLabel("Find by title, author or ISBN").fill('Genesis Wave — Book One');
   await page.getByRole('button',{name:'Find matching books'}).click();
   const works=page.getByRole('combobox',{name:'Work / story'});
   await expect(works.locator('option')).toHaveCount(2);
@@ -798,10 +804,10 @@ test('an existing arc outside its series is visible and survives an unrelated co
   await series.selectOption({label:'Voyager'});
   await expect(arc).toHaveValue('avatar');
   await expect(dialog.getByLabel('Part number')).toHaveValue('1');
-  await dialog.getByLabel('Authors', {exact:true}).fill('Revised Author');
+  await dialog.getByLabel('Edition description').fill('First printing');
   const [request] = await Promise.all([
     page.waitForRequest(request => request.url().endsWith('/api/proposals') && request.method() === 'POST'),
     dialog.getByRole('button', {name:'Submit for review'}).click()
   ]);
-  expect(request.postDataJSON().metadata).toMatchObject({authors:'Revised Author', series:3, storyArcId:'avatar', storyArcPart:1});
+  expect(request.postDataJSON().metadata).toMatchObject({authors:'Fixture Author', edition:'First printing', series:3, storyArcId:'avatar', storyArcPart:1});
 });

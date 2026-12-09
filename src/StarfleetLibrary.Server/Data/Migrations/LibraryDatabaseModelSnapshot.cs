@@ -73,6 +73,38 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.ToTable("BootstrapImports");
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.CatalogAuthor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("nvarchar(320)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("SearchKey")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameKey")
+                        .IsUnique();
+
+                    b.HasIndex("SearchKey");
+
+                    b.ToTable("Authors");
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.CatalogReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -189,6 +221,24 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.HasIndex("WorkId");
 
                     b.ToTable("Definitions");
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.EditionAuthor", b =>
+                {
+                    b.Property<Guid>("EditionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.HasKey("EditionId", "AuthorId");
+
+                    b.HasIndex("AuthorId");
+
+                    b.ToTable("EditionAuthors");
                 });
 
             modelBuilder.Entity("StarfleetLibrary.Server.Data.EditionWorkLink", b =>
@@ -770,6 +820,21 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .WithMany()
                         .HasForeignKey("WorkId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.EditionAuthor", b =>
+                {
+                    b.HasOne("StarfleetLibrary.Server.Data.CatalogAuthor", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("StarfleetLibrary.Server.Data.Definition", null)
+                        .WithMany()
+                        .HasForeignKey("EditionId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

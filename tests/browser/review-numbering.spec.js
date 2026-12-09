@@ -8,8 +8,10 @@ test('ISBN lookup preserves numbering while an approved correction moves a serie
   const headers = {'X-CSRF-Token':csrf};
   const title = 'Series number correction fixture ' + browserName;
   const isbn = {chromium:'9781000123418', firefox:'9781000123425', webkit:'9781000123432'}[browserName];
+  const {authors} = await (await page.request.get('/api/catalog/authors?q=Trek%20Fixture%20Editor')).json();
+  const author = authors.find(author => author.name === 'Trek Fixture Editor');
   const initial = await page.request.post('/api/proposals', {headers, data:{metadata:{
-    title, authors:'Trek Fixture Editor', publisher:'Pocket Books', isbn,
+    title, authorIds:[author.id], publisher:'Pocket Books', isbn,
     series:7, bookNumber:'2', storyArcId:'day-of-honor', format:0, publicationType:0, kind:0
   }}});
   expect(initial.ok(), await initial.text()).toBe(true);

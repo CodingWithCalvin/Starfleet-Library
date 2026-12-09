@@ -10,6 +10,7 @@ struct DefinitionEditor: View {
     @FocusState private var focusedField: String?
     let scannedCode: ScanCode?
     @State private var showingScanner = false
+    @State private var authorPickerCredit: String?
     @State private var choosingPublisher = false
     @State private var loadingPublishers = false
     @State private var publisherLoadError = ""
@@ -71,9 +72,6 @@ struct DefinitionEditor: View {
                     Text("Three other members or an administrator can approve this definition.")
                 }.id("submit")
             }
-            .onChange(of: focusedField) { previous, _ in
-                if previous == "authors" { draft.finishAuthorEntry() }
-            }
             .onChange(of: scrollRequest) { _, _ in
                 withAnimation { proxy.scrollTo(scrollField, anchor: .center) }
             }
@@ -81,6 +79,13 @@ struct DefinitionEditor: View {
         .navigationTitle(draft.locked ? "Revise Definition" : "Submit A Book")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadPublishers() }
+        .sheet(isPresented: Binding(get: { authorPickerCredit != nil }, set: { if !$0 { authorPickerCredit = nil } })) {
+            AuthorSelectionSheet(ids: draft.authorIDs ?? [], credit: authorPickerCredit ?? draft["authors"],
+                                 requireCredit: draft.readOnly("authors") && !draft["authors"].isEmpty) { authors in
+                draft.selectAuthors(authors)
+                fieldErrors.removeValue(forKey: "authors")
+            }
+        }
         .sheet(isPresented: $choosingPublisher) {
             PublisherSelectionSheet(value: binding("publisher"), directory: draft.publishers,
                                     loadError: publisherLoadError, retry: loadPublishers)
@@ -223,8 +228,12 @@ struct DefinitionEditor: View {
                     LabeledContent("Current", value: suggestion.current)
                     LabeledContent("Lookup", value: suggestion.suggested)
                     Button("Use suggestion") {
-                        draft.useSuggestion(suggestion)
-                        fieldErrors.removeValue(forKey: suggestion.id)
+                        if suggestion.id == "authors" {
+                            authorPickerCredit = suggestion.value
+                        } else {
+                            draft.useSuggestion(suggestion)
+                            fieldErrors.removeValue(forKey: suggestion.id)
+                        }
                     }
                     .buttonStyle(.bordered)
                     .accessibilityLabel("Use suggestion for " + suggestion.label)
@@ -241,7 +250,14 @@ struct DefinitionEditor: View {
                 Text("Use the title page or cover wording. Use a colon before a subtitle and a comma before a numbered volume. Put the series, story arc, and binding in their own fields. Keep issue and omnibus identifiers.")
                     .font(.footnote)
             }
-            field("authors", multiline: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    authorPickerCredit = draft["authors"]
+                } label: {
+                    LabeledContent("Authors", value: draft["authors"].isEmpty ? "Choose authors" : draft["authors"])
+                }.accessibilityIdentifier("definition-authors")
+                errorLine("authors")
+            }.id("authors")
             picker("format", CurationLabels.formats)
             picker("publicationType", CurationLabels.types)
             picker("series", CurationLabels.series)
@@ -298,7 +314,7 @@ struct DefinitionEditor: View {
 
     private var relatedSection: some View {
         Section("Other editions of this work") {
-            TextField("Find the book’s title", text: $workQuery)
+            TextField("Title, author or ISBN", text: $workQuery)
             Button("Find matching books") { Task { await run("workId") {
                 let query = workQuery
                 let result = try await session.get("/api/catalog", query: ["q": query])
@@ -384,9 +400,6 @@ struct DefinitionEditor: View {
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(["isbn", "officialSourceUrl", "publisherIdentifier"].contains(key) ? .never : .sentences)
                 .disabled(draft.readOnly(key))
-            if key == "authors" && !draft.readOnly(key) {
-                Text("Separate multiple authors with commas.").font(.footnote).foregroundStyle(.secondary)
-            }
             errorLine(key)
         }
         .accessibilityElement(children: .contain)
@@ -468,7 +481,7 @@ struct DefinitionEditor: View {
             if Task.isCancelled { return }
             if ["isbn","title-query"].contains(field) && revision != lookupRevision { return }
             let serverField = (error as? APIError)?.field
-            setError(serverField ?? field, error.localizedDescription)
+            setError(serverField == "authorIds" ? "authors" : serverField ?? field, error.localizedDescription)
         }
     }
 

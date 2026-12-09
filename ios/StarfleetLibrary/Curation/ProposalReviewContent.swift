@@ -135,6 +135,13 @@ struct ProposalMetadataReview {
             let after = Self.value(key, metadata[key])
             let before = previous.map { Self.value(key, $0[key]) }
             if let before {
+                if key == "authors", before == after, let previous {
+                    let old = CatalogAuthor.orderedIDs(previous) ?? []
+                    let new = CatalogAuthor.orderedIDs(metadata) ?? []
+                    guard old != new else { return nil }
+                    return Field(id: key, label: "Author credits", before: .string(old.isEmpty ? "Unlinked credit" : "Previously linked: " + before.text),
+                                 after: .string(new.isEmpty ? "Unlinked credit" : "Linked: " + after.text))
+                }
                 guard before != after else { return nil }
             } else if after.isNull { return nil }
             return Field(id: key, label: label, before: before, after: after)

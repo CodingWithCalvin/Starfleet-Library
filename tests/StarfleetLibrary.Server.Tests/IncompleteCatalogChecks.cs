@@ -31,7 +31,10 @@ internal static class IncompleteCatalogChecks
         var originalIdentifiers = await PageAsync("?reason=identifier&take=100");
         var work = new Work { Title = "!! Review fixture" };
         db.Add(work);
-        var complete = new EditionMetadata { Title = work.Title, Authors = "Credited author", Publisher = "Pocket Books",
+        using var savedAuthor = await member.PostAsJsonAsync("/api/catalog/authors", new { name = "Credited author" });
+        savedAuthor.EnsureSuccessStatusCode();
+        var authorId = (await savedAuthor.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var complete = new EditionMetadata { Title = work.Title, Authors = "Credited author", AuthorIds = [authorId], Publisher = "Pocket Books",
             PublicationYear = "1994", PublisherIdentifier = "local edition identifier", CoverAssetId = coverId, Format = BookFormat.Paperback, PageCount = 224 };
         Definition Add(EditionMetadata metadata, bool withdrawn = false, long version = 1)
         {

@@ -12,6 +12,7 @@ struct DefinitionDraft {
         let value: String
     }
 
+    private(set) var authorIDs: [String]?
     var lookupCandidate: JSON?
     private var manual = Set<String>()
     private var originalSuggestions: [String: String] = [:]
@@ -72,6 +73,7 @@ struct DefinitionDraft {
         values = ["publicationType":"0", "series":"7", "pageCount":"0"]
         let source = proposal?["metadata"] ?? edition?["metadata"] ?? related?["metadata"]
         if let source {
+            authorIDs = CatalogAuthor.orderedIDs(source)
             for (key, value) in source.fields { values[key] = CurationLabels.value(value) }
         }
         if let related {
@@ -122,8 +124,34 @@ struct DefinitionDraft {
     mutating func edit(_ key: String, _ value: String) {
         guard !readOnly(key) else { return }
         if key == "isbn" { clearSuggestions() } else { manual.insert(key) }
+        if key == "authors" { authorIDs = nil }
         if key == "storyArcId" && value != selectedStoryArc { values["storyArcPart"] = "" }
         values[key] = value
+    }
+
+    mutating func selectAuthors(_ authors: [CatalogAuthor]) {
+        var used = Set<String>()
+        let selected = authors.filter { used.insert($0.id).inserted }
+        let ids = selected.map(\.id)
+        manual.insert("authors")
+        let names = selected.map(\.name).joined(separator: ", ")
+        if !readOnly("authors") {
+            let approved = existing?["metadata"] ?? proposal?["current"]["metadata"]
+            let printed = approved?["authors"].text ?? ""
+            let originalIDs = approved.flatMap(CatalogAuthor.orderedIDs) ?? []
+            if !ids.isEmpty && (originalIDs == ids || (originalIDs.isEmpty && CatalogAuthor.nameKey(printed) == CatalogAuthor.nameKey(names))) {
+                values["authors"] = printed
+            } else {
+                values["authors"] = names
+            }
+        }
+        authorIDs = ids
+    }
+
+    private var needsAuthorSelection: Bool {
+        guard !self["authors"].isEmpty, authorIDs?.isEmpty != false else { return false }
+        let approved = existing?["metadata"] ?? proposal?["current"]["metadata"]
+        return approved.map { CurationLabels.authorCredit($0["authors"].text) } != self["authors"]
     }
 
     mutating func finishAuthorEntry() {
@@ -158,7 +186,8 @@ struct DefinitionDraft {
     var lookupSuggestions: [LookupSuggestion] {
         guard let lookupCandidate else { return [] }
         return lookupValues(lookupCandidate).compactMap { key, value in
-            guard locked || manual.contains(key) || conflictsWithArc(key, value) else { return nil }
+            guard locked || manual.contains(key) || (key == "authors" && authorIDs?.isEmpty == false)
+                    || conflictsWithArc(key, value) else { return nil }
             let current = lookupLabel(key, self[key])
             let suggested = lookupLabel(key, value)
             guard current != suggested, let label = CurationLabels.labels[key] else { return nil }
@@ -167,7 +196,7 @@ struct DefinitionDraft {
     }
 
     mutating func useSuggestion(_ suggestion: LookupSuggestion) {
-        guard lookupSuggestions.contains(suggestion) else { return }
+        guard suggestion.id != "authors", lookupSuggestions.contains(suggestion) else { return }
         edit(suggestion.id, suggestion.value)
     }
 
@@ -179,6 +208,7 @@ struct DefinitionDraft {
         clearSuggestions()
         for (key, value) in lookupValues(candidate) {
             guard !manual.contains(key) && !conflictsWithArc(key, value) else { continue }
+            if key == "authors" && authorIDs?.isEmpty == false { continue }
             if (key == "format" || key == "officialSourceUrl") && !self[key].isEmpty { continue }
             originalSuggestions[key] = self[key]
             values[key] = value
@@ -193,6 +223,7 @@ struct DefinitionDraft {
             return (key, message)
         }
         if self["isbn"].isEmpty && self["publisherIdentifier"].isEmpty { return ("isbn", "Enter an ISBN or a publisher / issue identifier.") }
+        if needsAuthorSelection { return ("authors", "Choose the credited authors from the directory, or add a missing author.") }
         if selectedStoryArc.isEmpty { return ("storyArcId", "Choose a story arc or No story arc.") }
         if let arcSeriesIssue { return ("storyArcId", arcSeriesIssue) }
         for key in ["pageCount", "storyArcPart"] where !self[key].isEmpty {
@@ -205,6 +236,8 @@ struct DefinitionDraft {
         var fields: [String: JSON] = [:]
         for key in Self.textKeys { fields[key] = .string(self[key]) }
         fields["authors"] = .string(CurationLabels.authorCredit(self["authors"]))
+        if let authorIDs { fields["authorIds"] = .array(authorIDs.map(JSON.string)) }
+        else if self["authors"].isEmpty { fields["authorIds"] = .array([]) }
         for key in Self.numericKeys {
             if let number = Int(self[key]) { fields[key] = .number(Double(number)) }
             else { fields[key] = key == "pageCount" ? .number(0) : .null }

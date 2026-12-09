@@ -64,6 +64,7 @@ public sealed class CatalogWorkbookRow
         var kind = Choice("kind", b.Kind);
         var publicationType = Choice("publicationtype", existing == null && kind == BookKind.Comic ? PublicationType.Comic : b.PublicationType);
         if (existing == null && !values.ContainsKey("kind") && publicationType == PublicationType.Comic) kind = BookKind.Comic;
+        var authors = values.GetValueOrDefault("authors", b.Authors);
         var arc = b.StoryArcId;
         if (values.TryGetValue("storyarcid", out var suppliedArc))
             arc = SpreadsheetReader.Key(suppliedArc) is "none" or "auto" or "nostoryarc" ? "none"
@@ -71,7 +72,8 @@ public sealed class CatalogWorkbookRow
                     || a.Id.Equals(suppliedArc, StringComparison.OrdinalIgnoreCase))?.Id ?? suppliedArc;
         return b with
         {
-            Title = values.GetValueOrDefault("title", b.Title), Authors = values.GetValueOrDefault("authors", b.Authors),
+            Title = values.GetValueOrDefault("title", b.Title), Authors = authors,
+            AuthorIds = CatalogAuthors.Standardize(authors) == CatalogAuthors.Standardize(b.Authors) ? b.AuthorIds : null,
             Isbn = values.GetValueOrDefault("isbn", b.Isbn), Publisher = values.GetValueOrDefault("publisher", b.Publisher),
             PublisherIdentifier = values.GetValueOrDefault("publisheridentifier", b.PublisherIdentifier),
             PublicationYear = values.GetValueOrDefault("publicationyear", b.PublicationYear),

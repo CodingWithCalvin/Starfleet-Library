@@ -10,6 +10,7 @@ public static class CatalogEndpoints
 {
     public static void Map(WebApplication app)
     {
+        AuthorDirectory.Map(app);
         app.MapGet("/api/scan", BookScanner.Lookup);
         app.MapGet("/api/scan/other-editions", BookScanner.OtherEditions).RequireAuthorization().RequireRateLimiting("write");
         app.MapGet("/api/lookup/title", CatalogTitleLookup.Search).RequireAuthorization().RequireRateLimiting("write");
@@ -34,7 +35,7 @@ public static class CatalogEndpoints
             var query = LinkedEditions.Available(db);
             var text = q?.Trim() ?? "";
             if (text.Length > 200) return Results.BadRequest(new { error = "Search is too long." });
-            var (total, page) = await CatalogSearch.PageAsync(query, text, skip, ct);
+            var (total, page) = await CatalogSearch.PageAsync(db, query, text, skip, ct);
             var rows = await page.ToArrayAsync(ct);
             return Results.Ok(new { total, editions = await LinkedEditions.CatalogPageAsync(db, rows, ct) });
         });
@@ -178,7 +179,7 @@ public static class CatalogEndpoints
         // spelling is independent of the directory at publication. Legacy proposals may also
         // predate other publication normalization, so do not silently apply it to old values.
         return PublisherNames.Aliases.Values.Contains(snapshot.Publisher, StringComparer.Ordinal) &&
-            ApprovedMetadata(prior[0].Metadata) == snapshot ? snapshot : null;
+            ApprovedMetadata(prior[0].Metadata).SameContent(snapshot) ? snapshot : null;
     }
 
     private static EditionMetadata? ReadSnapshot(string json)

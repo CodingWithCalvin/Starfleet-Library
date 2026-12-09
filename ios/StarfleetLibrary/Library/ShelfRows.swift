@@ -123,6 +123,7 @@ enum ShelfSort: String, CaseIterable {
 }
 
 struct ShelfFilter: Equatable {
+    var author: CatalogAuthor? = nil
     var series = -1 {
         didSet {
             if series != oldValue && !arc.isEmpty && !ShelfReference.shared.arcs(for: series).contains(where: { $0.id == arc }) {
@@ -139,7 +140,8 @@ struct ShelfFilter: Equatable {
     func apply(_ rows: [ShelfRow], query: String) -> [ShelfRow] {
         let key = ShelfText.searchable(query)
         return rows.filter { r in
-            (series < 0 || series == r.series) && (arc.isEmpty || r.membership.arcs.contains(arc))
+            (author.map { (CatalogAuthor.orderedIDs(r.metadata) ?? []).contains($0.id) } ?? true)
+            && (series < 0 || series == r.series) && (arc.isEmpty || r.membership.arcs.contains(arc))
             && (format < 0 || format == r.format) && (kind < 0 || kind == r.metadata["kind"].int)
             && (reading < 0 || r.copy["readingStatus"].int == reading)
             && (query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!key.isEmpty && r.searchTerms.contains { $0.contains(key) }))

@@ -45,7 +45,7 @@ test('members compare existing editions and explicitly review a link before the 
     const sum = [...prefix].reduce((total, digit, i) => total + Number(digit)*(i%2 ? 3 : 1), 0);
     return prefix + (10-sum%10)%10;
   }
-  await signIn(page, fixture.cookie);
+  await signIn(page, fixture.editionAdminCookie);
   const csrf = (await (await page.request.get('/api/account')).json()).csrf;
   async function uploadCover(color) {
     const encoded = await page.evaluate(fill => {
@@ -60,9 +60,11 @@ test('members compare existing editions and explicitly review a link before the 
     return (await upload.json()).id;
   }
   const printCover = await uploadCover('#d2ae56'), digitalCover = await uploadCover('#194a85');
+  const {authors} = await (await page.request.get('/api/catalog/authors')).json();
+  const authorIds = ['Pamela Sargent','George Zebrowski'].map(name => authors.find(author => author.name === name).id);
   async function publishEdition(format, isbn, workId, kind = 0) {
     const response = await page.request.post('/api/proposals', {headers:{'X-CSRF-Token':csrf}, data:{
-      metadata:{title, authors:'Pamela Sargent and George Zebrowski', publisher:'Pocket Books', series:1, bookNumber:'43', format, isbn, kind, publicationType:kind,
+      metadata:{title, authorIds, publisher:'Pocket Books', series:1, bookNumber:'43', format, isbn, kind, publicationType:kind,
         coverAssetId:format === 2 ? digitalCover : printCover}, workId
     }});
     expect(response.ok(), await response.text()).toBe(true);

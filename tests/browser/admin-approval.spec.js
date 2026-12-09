@@ -1,3 +1,4 @@
+import {selectAuthor} from './author-selection.js';
 import {expect, test} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
@@ -24,7 +25,7 @@ test('an administrator approves from proposal details and the review queue with 
     await dialog.getByLabel('Title', {exact:true}).fill(title);
     await dialog.getByRole('combobox', {name:'Format', exact:true}).selectOption({label:'Paperback'});
     await dialog.getByLabel('Story / arc collection').selectOption('none');
-    await dialog.getByLabel('Authors', {exact:true}).fill('Trek Fixture Editor');
+    await selectAuthor(dialog, 'Trek Fixture Editor');
     await dialog.getByLabel('Publisher', {exact:true}).fill('Pocket Books');
     await dialog.getByLabel('Publisher / issue identifier').fill('LOCAL-APPROVAL-' + browserName);
     const publisherLink = dialog.getByLabel('Publisher or license-holder page (optional)', {exact:true});

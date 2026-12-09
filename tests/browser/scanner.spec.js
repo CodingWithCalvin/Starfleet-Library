@@ -1,3 +1,4 @@
+import {selectAuthor} from './author-selection.js';
 import {test, expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {drawBookBarcode} from './fixtures/book-barcode.js';
@@ -205,7 +206,8 @@ test('scanning an ISBN fills the catalog draft and submits the chosen format for
   await draft.getByRole('button', {name:'Scan barcode', exact:true}).click();
   await expect(draft.getByLabel('ISBN', {exact:true})).toHaveValue(scanned, {timeout:15000});
   await expect(draft.getByLabel('Title', {exact:true})).toHaveValue('Scanner digital');
-  await expect(draft.getByLabel('Authors', {exact:true})).toHaveValue('Different author');
+  await expect(draft.getByText('Credit to match: Different author')).toBeVisible();
+  await selectAuthor(draft, 'Different author');
   await expect.poll(() => page.evaluate(() => window.testBarcodeTrack?.readyState)).toBe('ended');
   await draft.getByLabel('Story / arc collection').selectOption('none');
   const [submitted] = await Promise.all([

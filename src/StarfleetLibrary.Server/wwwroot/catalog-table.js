@@ -1,4 +1,5 @@
 import {compareLabels, formats, seriesCodes} from './shared/catalog.js';
+import {authorLinks} from './author-picker.js';
 import {escape} from './shared/html.js';
 import {linkedEditionButton} from './edition-links.js?v=unified-catalog';
 
@@ -22,7 +23,7 @@ function editionRow({book, edition}, options, workId) {
     : '';
   return `<tr${attributes}>
     <td><button type="button" class="link" data-edition="${id}">${escape(book.title)}</button>${linked}</td>
-    <td>${escape(book.authors)}</td><td>${escape(editionSeries(book))}</td><td>${escape(editionFormat(book))}</td>
+    <td>${authorLinks(book)}</td><td>${escape(editionSeries(book))}</td><td>${escape(editionFormat(book))}</td>
     <td>${escape(book.isbn || edition.isbn13)}</td>${actions}
   </tr>`;
 }
@@ -38,7 +39,7 @@ function workRows(editions, options) {
     <td><button type="button" class="catalog-work-toggle" data-toggle-work="${workId}" aria-expanded="false" aria-controls="${controls}">
       <span aria-hidden="true" class="catalog-work-chevron">›</span><span class="catalog-work-title">${escape(book.title)}</span>
       <span class="catalog-work-count">${editions.length} linked editions</span></button></td>
-    <td>${values(book => book.authors)}</td><td>${values(editionSeries)}</td><td>${values(editionFormat)}</td><td>—</td>
+    <td>${[...new Set(editions.map(row => authorLinks(row.book)).filter(Boolean))].join(' · ')}</td><td>${values(editionSeries)}</td><td>${values(editionFormat)}</td><td>—</td>
     ${options.admin ? `<td>${status}</td><td></td>` : ''}
   </tr>${editions.map(row => editionRow(row, options, edition.workId)).join('')}</tbody>`;
 }
