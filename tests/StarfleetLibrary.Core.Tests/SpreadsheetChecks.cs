@@ -138,6 +138,24 @@ internal static class SpreadsheetChecks
         Check.Equal(assigned with { StoryArcId = "the-left-hand-of-destiny", StoryArcPart = null }, arcRows[1].ApplyTo(assigned));
         Check.Equal(book, arcRows[2].ApplyTo(assigned));
         Check.True(arcRows[3].ApplyTo(assigned).ValidationError != null);
+        var directory = new CatalogReferenceData([new(42, "New catalog series", "NEW")],
+            [new("new-arc", "New catalog arc", [(TrekSeries)42], [new(1, "New part", [], [])], [], [], [])]);
+        using var customWorkbook = Workbook(Row(Text("ISBN"), Text("Series"), Text("Story arc"), Text("Story arc part")) +
+            Row(Text(book.Isbn), Text("NEW"), Text("New catalog arc"), Text("1")));
+        var custom = (await CatalogWorkbook.ReadAsync(customWorkbook, references: directory)).Single();
+        Check.True(custom.Error is null);
+        var customEdition = custom.ApplyTo(book);
+        Check.Equal((TrekSeries)42, customEdition.Series);
+        Check.Equal("new-arc", customEdition.StoryArcId);
+        Check.True(customEdition.Validate(references: directory) is null);
+        var crossover = new CatalogReferenceData([..directory.Series, new(43, "Another series", "SECOND")],
+            [directory.Arcs[0] with { Series = [(TrekSeries)42, (TrekSeries)43],
+                Parts = [directory.Arcs[0].Parts[0] with { Series = [(TrekSeries)42] }] }]);
+        var wrongPart = customEdition with { Series = (TrekSeries)43 };
+        Check.Equal("storyArcPart", wrongPart.Validate(references: crossover)?.Field);
+        Check.True((wrongPart with { Title = "Corrected title" }).Validate(wrongPart, crossover) is null);
+        using var customExport = new MemoryStream(CatalogWorkbook.Write([edition with { Metadata = customEdition }], directory));
+        Check.Equal(customEdition, (await CatalogWorkbook.ReadAsync(customExport, references: directory)).Single().Metadata);
         // Check deserialization of saved API records, including the original automatic marker.
         foreach (var stored in new[] { "{}", """{"storyArcId":null}""", """{"storyArcId":""}""", """{"storyArcId":"auto"}""" })
             Check.Equal("none", System.Text.Json.JsonSerializer.Deserialize<EditionMetadata>(stored, System.Text.Json.JsonSerializerOptions.Web)!.StoryArcId);

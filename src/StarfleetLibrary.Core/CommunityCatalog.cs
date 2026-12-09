@@ -45,7 +45,7 @@ public sealed record EditionMetadata
     [System.Text.Json.Serialization.JsonIgnore]
     public string? ValidationError => Validate()?.Message;
 
-    public ValidationIssue? Validate(EditionMetadata? approved = null)
+    public ValidationIssue? Validate(EditionMetadata? approved = null, CatalogReferenceData? references = null)
     {
         var fields = new (string Name, string? Text, int MaxLength)[]
         {
@@ -72,18 +72,23 @@ public sealed record EditionMetadata
             source.Scheme != "https" || source.IsLoopback || source.UserInfo.Length != 0 || System.Net.IPAddress.TryParse(source.Host, out _)))
             return new("Use a public HTTPS link for the publisher or license-holder page.", "officialSourceUrl");
         if (CoverAssetId is not null && (CoverAssetId.Length != 64 || CoverAssetId.Any(c => !char.IsAsciiHexDigit(c)))) return new("Choose an uploaded cover.", "coverAssetId");
+        references ??= CatalogReferenceData.Seed;
         var bookError = new Book { Title = Title, Authors = Authors, Isbn = Isbn, Publisher = Publisher,
             PublicationYear = PublicationYear, Edition = Edition, Format = Format, Kind = Kind, Series = Series,
-            BookNumber = BookNumber, StoryArcId = StoryArcId, StoryArcPart = StoryArcPart, PageCount = PageCount }.Validate();
+            BookNumber = BookNumber, StoryArcId = StoryArcId, StoryArcPart = StoryArcPart, PageCount = PageCount }.Validate(references);
         if (bookError is not null) return bookError;
 
         // An unrelated correction can preserve an already published series and arc.
-        if (StoryArcId != "none" && (approved?.Series != Series || approved.StoryArcId != StoryArcId))
+        if (StoryArcId != "none" && (approved?.Series != Series || approved.StoryArcId != StoryArcId || approved.StoryArcPart != StoryArcPart))
         {
-            var arc = StoryArcs.Reference.FirstOrDefault(a => a.Id == StoryArcId);
+            var arc = references.FindArc(StoryArcId);
             if (arc is null) return new("Choose a listed story arc or No story arc.", "storyArcId");
+            var seriesName = references.FindSeries(Series)!.Name;
             if (!StoryArcs.IncludesSeries(arc, Series))
-                return new($"{arc.Name} does not belong to {Series.DisplayName()}. Choose an arc for this series or No story arc.", "storyArcId");
+                return new($"{arc.Name} does not belong to {seriesName}. Choose an arc for this series or No story arc.", "storyArcId");
+            if (StoryArcPart is > 0 && arc.Parts.FirstOrDefault(p => p.Number == StoryArcPart) is { } part &&
+                !StoryArcs.IncludesSeries(arc, part, Series))
+                return new($"Part {part.Number} of {arc.Name} does not belong to {seriesName}. Choose a part for this series.", "storyArcPart");
         }
         return null;
     }

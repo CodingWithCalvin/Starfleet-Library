@@ -12,7 +12,7 @@ public static class CatalogMatcher
     }
 
     /// <summary>Conservative hints, never proof two records are the same work.</summary>
-    public static IReadOnlyList<Book> PossibleOtherEditions(Book candidate, IEnumerable<Book> books, bool lookupMayOmitSeries = false)
+    public static IReadOnlyList<Book> PossibleOtherEditions(Book candidate, IEnumerable<Book> books, bool lookupMayOmitSeries = false, IReadOnlyList<StoryArc>? arcs = null)
     {
         var title = ComparisonText(candidate.Title);
         var authors = ComparisonText(candidate.Authors);
@@ -25,8 +25,8 @@ public static class CatalogMatcher
         bool MatchesWork(Book book)
         {
             if (unknownSeries && titleKey.Length != 0 && titleKey == CoverGroups.TitleKey(book.Title))
-                return CoverGroups.SameWork(candidate with { Series = book.Series }, book);
-            return CoverGroups.SameWork(candidate, book);
+                return CoverGroups.SameWork(candidate with { Series = book.Series }, book, arcs);
+            return CoverGroups.SameWork(candidate, book, arcs);
         }
         return books.Where(book => book.Id != candidate.Id &&
             (candidateIsbn is null || IsbnUtility.Canonical(book.Isbn) != candidateIsbn) &&

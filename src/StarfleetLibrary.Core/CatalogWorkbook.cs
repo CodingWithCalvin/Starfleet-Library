@@ -8,6 +8,7 @@ namespace StarfleetLibrary.Core;
 public sealed class CatalogWorkbookRow
 {
     private readonly IReadOnlyDictionary<string, string> values;
+    private readonly CatalogReferenceData references;
     public int Number { get; }
     public Guid? EditionId { get; }
     public Guid? WorkId { get; }
@@ -16,10 +17,11 @@ public sealed class CatalogWorkbookRow
     public bool HasFormat => values.ContainsKey("format");
     public string? Error { get; }
 
-    internal CatalogWorkbookRow(int number, Dictionary<string, string> values, string? isbnError)
+    internal CatalogWorkbookRow(int number, Dictionary<string, string> values, string? isbnError, CatalogReferenceData references)
     {
         Number = number;
         this.values = values;
+        this.references = references;
         try
         {
             if (isbnError is not null) throw new FormatException(isbnError);
@@ -57,6 +59,18 @@ public sealed class CatalogWorkbookRow
         throw new FormatException($"Unknown {key} value '{value}'.");
     }
 
+    private TrekSeries Series(TrekSeries fallback)
+    {
+        if (!values.TryGetValue("series", out var value)) return fallback;
+        var key = SpreadsheetReader.Key(value);
+        var matches = references.Series.Where(s => SpreadsheetReader.Key(s.Code) == key || SpreadsheetReader.Key(s.Name) == key).ToArray();
+        if (matches.Length == 1) return (TrekSeries)matches[0].Id;
+        if (matches.Length > 1) throw new FormatException($"Several series match '{value}'. Enter the series code.");
+        // Older workbooks can use a stable numeric ID or an original enum name.
+        if (Enum.TryParse<TrekSeries>(value, true, out var id) && references.FindSeries(id) != null) return id;
+        throw new FormatException($"Unknown series value '{value}'.");
+    }
+
     // Empty cells retain approved values when a contributor shares only part of an edition.
     public EditionMetadata ApplyTo(EditionMetadata? existing)
     {
@@ -68,7 +82,7 @@ public sealed class CatalogWorkbookRow
         var arc = b.StoryArcId;
         if (values.TryGetValue("storyarcid", out var suppliedArc))
             arc = SpreadsheetReader.Key(suppliedArc) is "none" or "auto" or "nostoryarc" ? "none"
-                : StoryArcs.Reference.FirstOrDefault(a => a.Name.Equals(suppliedArc, StringComparison.OrdinalIgnoreCase)
+                : references.Arcs.FirstOrDefault(a => a.Name.Equals(suppliedArc, StringComparison.OrdinalIgnoreCase)
                     || a.Id.Equals(suppliedArc, StringComparison.OrdinalIgnoreCase))?.Id ?? suppliedArc;
         return b with
         {
@@ -79,7 +93,7 @@ public sealed class CatalogWorkbookRow
             PublicationYear = values.GetValueOrDefault("publicationyear", b.PublicationYear),
             Edition = values.GetValueOrDefault("edition", b.Edition), Format = Choice("format", b.Format),
             Kind = kind, PublicationType = publicationType,
-            Series = Choice<TrekSeries>("series", b.Series, s => s.DisplayName(), s => s.ShortName()),
+            Series = Series(b.Series),
             BookNumber = values.GetValueOrDefault("booknumber", b.BookNumber),
             StoryArcId = arc, StoryArcPart = Integer("storyarcpart", "Story arc part", arc == b.StoryArcId ? b.StoryArcPart : null),
             PageCount = Integer("pagecount", "Page count", b.PageCount) ?? 0,
@@ -94,12 +108,12 @@ public sealed class CatalogWorkbookRow
 public static class CatalogWorkbook
 {
     private sealed record Column(string Header, int Width, Func<CatalogEdition, string?> Value);
-    private static readonly Column[] Columns =
+    private static Column[] Columns(CatalogReferenceData references) =>
     [
         new("Title", 44, e => e.Metadata.Title), new("Authors", 32, e => e.Metadata.Authors),
         new("ISBN", 20, e => e.Metadata.Isbn), new("Format", 16, e => e.Metadata.Format.DisplayName()),
         new("Publisher", 28, e => e.Metadata.Publisher), new("Publisher identifier", 25, e => e.Metadata.PublisherIdentifier),
-        new("Series", 28, e => e.Metadata.Series.DisplayName()), new("Book number", 15, e => e.Metadata.BookNumber),
+        new("Series", 28, e => references.FindSeries(e.Metadata.Series)?.Name ?? ((int)e.Metadata.Series).ToString(CultureInfo.InvariantCulture)), new("Book number", 15, e => e.Metadata.BookNumber),
         new("Kind", 14, e => e.Metadata.Kind.ToString()),
         new("Publication type", 26, e => e.Metadata.PublicationType switch
         {
@@ -115,13 +129,13 @@ public static class CatalogWorkbook
         new("Work ID", 39, e => e.WorkId.ToString()), new("Version", 12, e => e.Version.ToString(CultureInfo.InvariantCulture))
     ];
 
-    public static Task<IReadOnlyList<CatalogWorkbookRow>> ReadAsync(Stream input, CancellationToken ct = default) =>
-        SpreadsheetReader.ReadSheetAsync(input, ParseSheet, ct);
+    public static Task<IReadOnlyList<CatalogWorkbookRow>> ReadAsync(Stream input, CancellationToken ct = default, CatalogReferenceData? references = null) =>
+        SpreadsheetReader.ReadSheetAsync(input, sheet => ParseSheet(sheet, references ?? CatalogReferenceData.Seed), ct);
 
-    private static IReadOnlyList<CatalogWorkbookRow> ParseSheet(IEnumerable<(int, Dictionary<int, SpreadsheetReader.Cell>)> sheet)
+    private static IReadOnlyList<CatalogWorkbookRow> ParseSheet(IEnumerable<(int, Dictionary<int, SpreadsheetReader.Cell>)> sheet, CatalogReferenceData references)
     {
         var rows = new List<CatalogWorkbookRow>();
-        var recognized = Columns.Select(c => SpreadsheetReader.Key(c.Header)).ToHashSet();
+        var recognized = Columns(references).Select(c => SpreadsheetReader.Key(c.Header)).ToHashSet();
         Dictionary<string, int>? headers = null;
         foreach (var (number, cells) in sheet)
         {
@@ -151,7 +165,7 @@ public static class CatalogWorkbook
                 if (isbn.Length > 0) values["isbn"] = IsbnUtility.Canonical(isbn)!;
             }
             catch (InvalidDataException e) { error = e.Message; }
-            rows.Add(new CatalogWorkbookRow(number, values, error));
+            rows.Add(new CatalogWorkbookRow(number, values, error, references));
         }
         if (headers == null) throw new InvalidDataException("The first worksheet needs catalog column headings.");
         return rows;
@@ -177,8 +191,9 @@ public static class CatalogWorkbook
         return text.ToString();
     }
 
-    public static byte[] Write(IEnumerable<CatalogEdition> editions)
+    public static byte[] Write(IEnumerable<CatalogEdition> editions, CatalogReferenceData? references = null)
     {
+        var columns = Columns(references ?? CatalogReferenceData.Seed);
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, true))
         {
@@ -207,8 +222,8 @@ public static class CatalogWorkbook
             xml.WriteStartElement("worksheet", Sheet);
             xml.WriteRaw("""<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""");
             xml.WriteStartElement("cols", Sheet);
-            for (var i = 0; i < Columns.Length; i++)
-                xml.WriteRaw(FormattableString.Invariant($"<col min=\"{i + 1}\" max=\"{i + 1}\" width=\"{Columns[i].Width}\" customWidth=\"1\" style=\"1\"/>"));
+            for (var i = 0; i < columns.Length; i++)
+                xml.WriteRaw(FormattableString.Invariant($"<col min=\"{i + 1}\" max=\"{i + 1}\" width=\"{columns[i].Width}\" customWidth=\"1\" style=\"1\"/>"));
             xml.WriteEndElement();
             xml.WriteStartElement("sheetData", Sheet);
             int row = 1;
@@ -216,9 +231,9 @@ public static class CatalogWorkbook
             {
                 xml.WriteStartElement("row", Sheet);
                 xml.WriteAttributeString("r", row.ToString(CultureInfo.InvariantCulture));
-                for (var i = 0; i < Columns.Length; i++)
+                for (var i = 0; i < columns.Length; i++)
                 {
-                    var value = edition == null ? Columns[i].Header : Columns[i].Value(edition);
+                    var value = edition == null ? columns[i].Header : columns[i].Value(edition);
                     if (string.IsNullOrEmpty(value)) continue;
                     xml.WriteStartElement("c", Sheet);
                     xml.WriteAttributeString("r", FormattableString.Invariant($"{(char)('A' + i)}{row}"));
@@ -236,7 +251,7 @@ public static class CatalogWorkbook
             foreach (var edition in editions) WriteRow(edition);
             xml.WriteEndElement();
             xml.WriteStartElement("autoFilter", Sheet);
-            xml.WriteAttributeString("ref", FormattableString.Invariant($"A1:{(char)('A' + Columns.Length - 1)}{row - 1}"));
+            xml.WriteAttributeString("ref", FormattableString.Invariant($"A1:{(char)('A' + columns.Length - 1)}{row - 1}"));
             xml.WriteEndElement();
             xml.WriteEndElement();
         }

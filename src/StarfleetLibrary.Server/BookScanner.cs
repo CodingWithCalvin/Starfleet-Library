@@ -75,7 +75,8 @@ internal static class BookScanner
             Series = e.Metadata.Series, Kind = e.Metadata.Kind, BookNumber = e.Metadata.BookNumber,
             StoryArcId = e.Metadata.StoryArcId, StoryArcPart = e.Metadata.StoryArcPart
         });
-        var possible = CatalogMatcher.PossibleOtherEditions(book, candidates, lookupMayOmitSeries: true);
+        var references = await ReferenceDirectory.ReadAsync(db, ct);
+        var possible = CatalogMatcher.PossibleOtherEditions(book, candidates, lookupMayOmitSeries: true, arcs: references.Arcs);
         var related = await CountCopies(db, member, possible.Select(b => editions[b.Id]), ct);
         return Results.Ok(new { code = isbn, book.Title, book.Authors, related });
     }

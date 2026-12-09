@@ -81,7 +81,7 @@ Administrators and owners can publish a pending submission with one click. In **
 
 Administrators and owners can use **Catalog status** to find pending submissions, unpublished editions, and withdrawn editions. Open an edition for its submissions and audit history. Choose **Propose correction** to submit a revision. Withdrawing or restoring an edition requires a reason. Existing owners keep their copies when an edition is withdrawn.
 
-**Administration** opens on **Members**, followed by **Reports**.
+Under **Administration → Series & Story Arcs**, administrators and owners can add a series and its short code, rename it, or edit a story arc’s participating series and numbered parts. For a crossover such as *Day of Honor*, select every participating series on the arc and the applicable series on each part. Renaming a series or arc keeps its books linked. The same directory supplies the website, iPhone app, catalog workbooks and Buying Guide.
 
 **Administration → Reports** shows reports awaiting review, oldest first. The tab shows the open count. Inspect the reported edition or submission, then choose **Resolve report** to record the outcome and remove it from the queue.
 

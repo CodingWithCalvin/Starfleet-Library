@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace StarfleetLibrary.Core;
 
 public sealed record StoryArcPart(int Number, string Title, string[] Isbns, string[] Aliases, TrekSeries[]? Series = null, string? Label = null, BookFormat[]? Formats = null);
-public sealed record StoryArc(string Id, string Name, TrekSeries[] Series, StoryArcPart[] Parts, string[] OmnibusTitles, string[] OmnibusIsbns, string[] Sources);
+public sealed record StoryArc(string Id, string Name, TrekSeries[] Series, StoryArcPart[] Parts, string[] OmnibusTitles, string[] OmnibusIsbns, string[] Sources, int Version = 1);
 public sealed record StoryArcSlot(StoryArcPart Part, Book[] Owned, Book[] Wishlist, Book[] OtherFormats, bool ViaOmnibus)
 {
     public bool Missing => Owned.Length == 0;

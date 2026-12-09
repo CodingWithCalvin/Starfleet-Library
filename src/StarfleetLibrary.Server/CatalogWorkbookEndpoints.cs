@@ -21,12 +21,12 @@ public static class CatalogWorkbookEndpoints
             await http.RequestServices.GetRequiredService<CatalogService>().AdminAsync(AccountAuthentication.UserId(http.User), http.RequestAborted);
             return await next(context);
         });
-        routes.MapGet("/template", () => Results.File(CatalogWorkbook.Write([]), ContentType, "starfleet-catalog-template.xlsx"));
+        routes.MapGet("/template", async (LibraryDatabase db, CancellationToken ct) => Results.File(CatalogWorkbook.Write([], await ReferenceDirectory.ReadAsync(db, ct)), ContentType, "starfleet-catalog-template.xlsx"));
         routes.MapGet("/export", async (LibraryDatabase db, CancellationToken ct) =>
         {
             var editions = await db.Definitions.AsNoTracking().Where(d => d.Version > 0 && !d.Withdrawn)
                 .OrderBy(d => d.Title).ThenBy(d => d.Id).ToListAsync(ct);
-            return Results.File(CatalogWorkbook.Write(editions.Select(CatalogEndpoints.Edition)), ContentType, "starfleet-catalog.xlsx");
+            return Results.File(CatalogWorkbook.Write(editions.Select(CatalogEndpoints.Edition), await ReferenceDirectory.ReadAsync(db, ct)), ContentType, "starfleet-catalog.xlsx");
         });
         routes.MapPost("/import", Import).RequireRateLimiting("write");
     }
@@ -38,7 +38,7 @@ public static class CatalogWorkbookEndpoints
         if (context.Request.ContentLength > SpreadsheetReader.MaximumBytes)
             throw new CatalogException("Choose an .xlsx workbook no larger than 5 MB.", 413);
         IReadOnlyList<CatalogWorkbookRow> rows;
-        try { rows = await CatalogWorkbook.ReadAsync(context.Request.Body, ct); }
+        try { rows = await CatalogWorkbook.ReadAsync(context.Request.Body, ct, await ReferenceDirectory.ReadAsync(db, ct)); }
         catch (InvalidDataException error) { throw new CatalogException(error.Message); }
 
         var member = AccountAuthentication.UserId(context.User);
@@ -46,6 +46,7 @@ public static class CatalogWorkbookEndpoints
         int added = 0, revisions = 0, unchanged = 0;
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         await catalog.AdminAsync(member, ct);
+        var references = await ReferenceDirectory.ReadAsync(db, ct);
         var index = await EditionIndex.LoadAsync(db, ct);
         foreach (var row in rows)
         {
@@ -65,7 +66,7 @@ public static class CatalogWorkbookEndpoints
                 if (match is not null && (current is null || index.Pending.Contains(match.Id)))
                     throw new CatalogException("A definition already exists for this edition. Check its review status before submitting changes.");
 
-                var proposal = await catalog.AddProposalAsync(member, candidate, match?.Id, match?.Version ?? 0, row.WorkId, null, ct);
+                var proposal = await catalog.AddProposalAsync(member, candidate, match?.Id, match?.Version ?? 0, row.WorkId, null, ct, references);
                 index.Pending.Add(proposal.EditionId);
                 var definition = match ?? await db.Definitions.FindAsync([proposal.EditionId], ct);
                 index.Register(definition!, candidate);
