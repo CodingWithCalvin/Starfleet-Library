@@ -123,7 +123,13 @@ enum ShelfSort: String, CaseIterable {
 }
 
 struct ShelfFilter: Equatable {
-    var series = -1
+    var series = -1 {
+        didSet {
+            if series != oldValue && !arc.isEmpty && !ShelfReference.shared.arcs(for: series).contains(where: { $0.id == arc }) {
+                arc = ""
+            }
+        }
+    }
     var arc = ""
     var format = -1
     var kind = -1

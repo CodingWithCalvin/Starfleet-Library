@@ -26,6 +26,26 @@ struct DefinitionDraft {
         StoryReference.assignedID(self["storyArcId"]) ?? (locked || self["storyArcId"] == "none" ? "none" : "")
     }
 
+    var storyArcChoices: [StoryReference] {
+        guard let series = Int(self["series"]), CurationLabels.series.indices.contains(series) else { return [] }
+        return ShelfReference.shared.arcs(for: series)
+    }
+
+    var unavailableStoryArcName: String? {
+        guard let id = StoryReference.assignedID(selectedStoryArc),
+              !storyArcChoices.contains(where: { $0.id == id }) else { return nil }
+        return ShelfReference.shared.arcs.first(where: { $0.id == id })?.name ?? "Unlisted story arc"
+    }
+
+    var arcSeriesIssue: String? {
+        guard unavailableStoryArcName != nil else { return nil }
+        // An unrelated correction may retain the pair on the approved edition.
+        let approved = existing?["metadata"] ?? proposal?["current"]["metadata"]
+        if let approved, CurationLabels.value(approved["series"]) == self["series"],
+           approved["storyArcId"].text == selectedStoryArc { return nil }
+        return "Choose a story arc for this series, choose No story arc, or change the series."
+    }
+
     var coverSearchQuery: [String: String] {
         var query = [String: String]()
         let title = self["title"].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -86,9 +106,16 @@ struct DefinitionDraft {
         }
     }
 
+    private func conflictsWithArc(_ key: String, _ proposed: String) -> Bool {
+        guard key == "series", let id = StoryReference.assignedID(selectedStoryArc) else { return false }
+        return !ShelfReference.shared.arcs.contains { $0.id == id && $0.series.contains(Int(proposed) ?? -1) }
+    }
+
     mutating func clearSuggestions() {
         lookupCandidate = nil
-        for (key, value) in originalSuggestions where !manual.contains(key) { values[key] = value }
+        for (key, value) in originalSuggestions where !manual.contains(key) && !conflictsWithArc(key, value) {
+            values[key] = value
+        }
         originalSuggestions.removeAll()
     }
 
@@ -131,7 +158,7 @@ struct DefinitionDraft {
     var lookupSuggestions: [LookupSuggestion] {
         guard let lookupCandidate else { return [] }
         return lookupValues(lookupCandidate).compactMap { key, value in
-            guard locked || manual.contains(key) else { return nil }
+            guard locked || manual.contains(key) || conflictsWithArc(key, value) else { return nil }
             let current = lookupLabel(key, self[key])
             let suggested = lookupLabel(key, value)
             guard current != suggested, let label = CurationLabels.labels[key] else { return nil }
@@ -151,16 +178,14 @@ struct DefinitionDraft {
         }
         clearSuggestions()
         for (key, value) in lookupValues(candidate) {
-            guard !manual.contains(key) else { continue }
+            guard !manual.contains(key) && !conflictsWithArc(key, value) else { continue }
             if (key == "format" || key == "officialSourceUrl") && !self[key].isEmpty { continue }
             originalSuggestions[key] = self[key]
             values[key] = value
         }
         if !readOnly("isbn") { values["isbn"] = candidate["isbn"].text }
-        if !manual.isEmpty {
-            lookupCandidate = candidate
-            if lookupSuggestions.isEmpty { lookupCandidate = nil }
-        }
+        lookupCandidate = candidate
+        if lookupSuggestions.isEmpty { lookupCandidate = nil }
     }
 
     var issue: (String, String)? {
@@ -169,6 +194,7 @@ struct DefinitionDraft {
         }
         if self["isbn"].isEmpty && self["publisherIdentifier"].isEmpty { return ("isbn", "Enter an ISBN or a publisher / issue identifier.") }
         if selectedStoryArc.isEmpty { return ("storyArcId", "Choose a story arc or No story arc.") }
+        if let arcSeriesIssue { return ("storyArcId", arcSeriesIssue) }
         for key in ["pageCount", "storyArcPart"] where !self[key].isEmpty {
             if Int32(self[key]).map({ $0 >= 0 }) != true { return (key, "Enter a nonnegative whole number.") }
         }

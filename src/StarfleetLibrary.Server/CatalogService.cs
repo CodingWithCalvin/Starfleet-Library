@@ -41,25 +41,24 @@ public sealed class CatalogService(LibraryDatabase db)
         long baseVersion, Guid? workId, Guid? supersedes, CancellationToken ct)
     {
         await MemberAsync(memberId, ct);
-        if (metadata.Validate() is { } error) throw new CatalogException(error);
+        var definition = editionId is { } id
+            ? await db.Definitions.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new CatalogException("Edition not found.", 404)
+            : null;
+        var approved = definition?.ApprovedMetadata is { } stored ? JsonSerializer.Deserialize<EditionMetadata>(stored, Json) : null;
+        if (metadata.Validate(approved) is { } error) throw new CatalogException(error);
         var isbn = IsbnUtility.Canonical(metadata.Isbn);
-        EditionMetadata? previous = null;
+        var previous = approved;
         if (metadata.CoverAssetId is { } asset && !await CoverStorage.CanUseAsync(db, asset, memberId, ct))
             throw new CatalogException("Upload a cover or choose an existing catalog cover before submitting.", field: "coverAssetId");
-        Definition definition;
-        if (editionId is { } existing)
+        if (definition is not null)
         {
-            definition = await db.Definitions.SingleOrDefaultAsync(x => x.Id == existing, ct) ?? throw new CatalogException("Edition not found.", 404);
             if (definition.Withdrawn || definition.Version != baseVersion) throw new CatalogException("This definition changed. Reload it before proposing an edit.", 409);
             if (workId is not null && definition.WorkId != workId)
                 throw new CatalogException("Propose an edition link to change this edition's work.", field: "workId");
-            var identityMetadata = definition.ApprovedMetadata ?? await db.Proposals.Where(x => x.EditionId == definition.Id).OrderBy(x => x.SubmittedAt).Select(x => x.Metadata).FirstAsync(ct);
-            if (identityMetadata is { } approved)
-            {
-                previous = JsonSerializer.Deserialize<EditionMetadata>(approved, Json)!;
-                if (previous.Format != metadata.Format || previous.Kind != metadata.Kind || previous.Isbn != (isbn ?? ""))
-                    throw new CatalogException("A different ISBN, format or publication kind needs a separate edition. It cannot change existing owners' copies.");
-            }
+            previous ??= JsonSerializer.Deserialize<EditionMetadata>(await db.Proposals.Where(x => x.EditionId == definition.Id)
+                .OrderBy(x => x.SubmittedAt).Select(x => x.Metadata).FirstAsync(ct), Json)!;
+            if (previous.Format != metadata.Format || previous.Kind != metadata.Kind || previous.Isbn != (isbn ?? ""))
+                throw new CatalogException("A different ISBN, format or publication kind needs a separate edition. It cannot change existing owners' copies.");
         }
         else
         {
@@ -365,7 +364,8 @@ public sealed class CatalogService(LibraryDatabase db)
         try { metadata = JsonSerializer.Deserialize<EditionMetadata>(proposal.Metadata, Json); }
         catch (JsonException) { throw new CatalogException("The submission contains invalid edition metadata."); }
         if (metadata is null) throw new CatalogException("Edition metadata is required.");
-        if (metadata.ValidationError is { } error) throw new CatalogException(error);
+        var approved = definition.ApprovedMetadata is { } stored ? JsonSerializer.Deserialize<EditionMetadata>(stored, Json) : null;
+        if (metadata.Validate(approved) is { } error) throw new CatalogException(error);
         var publisher = PublisherDirectory.Resolve(metadata.Publisher, await PublisherDirectory.ApprovedNamesAsync(db, ct));
         var authors = CatalogAuthors.Standardize(metadata.Authors);
         definition.Version++;

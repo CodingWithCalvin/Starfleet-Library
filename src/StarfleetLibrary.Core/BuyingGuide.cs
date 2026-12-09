@@ -99,7 +99,7 @@ public static class BuyingGuide
                 Add(key, novel?.Title ?? $"{selectedSeries.ShortName()} #{number} (title unknown)", novel?.Isbn ?? "", $"{selectedSeries.ShortName()} #{number}", selectedFormat);
             }
         }
-        foreach (var arc in StoryArcs.Reference.Where(a => (series is null || a.Series.Contains(series.Value)) && (string.IsNullOrEmpty(arcId) || a.Id == arcId)))
+        foreach (var arc in StoryArcs.Reference.Where(a => StoryArcs.IncludesSeries(a, series) && (string.IsNullOrEmpty(arcId) || a.Id == arcId)))
         {
             var report = StoryArcs.Analyze(books, arc, format, physicalOnly);
             if (string.IsNullOrEmpty(arcId) && startedArcsOnly && report.OwnedCount == 0 && report.Unmatched.Length == 0) continue;

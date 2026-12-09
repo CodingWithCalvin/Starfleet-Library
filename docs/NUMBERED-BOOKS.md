@@ -31,7 +31,7 @@ A lookup can supply a title and author even if the numbering request times out o
 
 ## Multi-part story arcs
 
-In **Buying guide → Filters**, select a **Story / arc collection** to see its missing parts, including sets you have yet to start. With **All story arcs**, the guide suggests gaps in sets you have started in the selected format. Choose **All series** when checking a crossover set.
+In **Buying guide → Filters**, select a **Story / arc collection** to see its missing parts, including sets you have yet to start. With **All story arcs**, the guide suggests gaps in sets you have started in the selected format. The arc list follows the selected series. Choose **All series** to see every arc and check an entire crossover set.
 
 Story-arc parts have their own numbering. For example, *The First Virtue* is Double Helix part 6 and TNG #56. A complete omnibus assigned to the arc with part 0 fills every part when its format matches your shopping filters. An ebook omnibus still leaves gaps in a paperback search.
 

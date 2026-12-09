@@ -197,8 +197,19 @@ function snapshotFilters() {
   if(managingCatalog()) f.catalogStatus=$('#catalog-status').value;
   f.first=Number($('#first').value);f.last=Number($('#last').value);f.physical=$('#physical').checked;
 }
+function arcChoicesForSeries(series) {
+  return state.arcs.filter(arc => series === '' || arc.series.includes(Number(series))).map(arc => [arc.id, arc.name]);
+}
+function refreshArcFilter(selected) {
+  const field = $('#arc');
+  const choices = arcChoicesForSeries($('#series').value);
+  field.innerHTML = choiceOptions(choices, 'All story / arc collections');
+  field.value = choices.some(([id]) => id === selected) ? selected : '';
+}
 function restoreFilters() {
-  const f=filters();for(const name of ['search','series','arc','format','kind','reading','sort','first','last']) $('#'+name).value=f[name];
+  const f=filters();for(const name of ['search','series','format','kind','reading','sort','first','last']) $('#'+name).value=f[name];
+  refreshArcFilter(f.arc);
+  f.arc = $('#arc').value;
   $('#layout').value=pageLayouts[state.view] ?? 'covers';
   $('#physical').checked=f.physical;
   $('#catalog-status').value=f.catalogStatus;
@@ -647,7 +658,41 @@ function standardAuthors(value) {
   return value.split(';').map(name => name.trim()).filter(Boolean).join(', ');
 }
 
-function connectBookLookup(form, scannedCode, publishers, isRevision) {
+function connectStoryArc(form, metadata, approved, locked) {
+  const {series, storyArcId: arc, storyArcPart: part} = form.elements;
+  const hint = form.querySelector('#arc-hint');
+  let selected = metadata.storyArcId || '';
+  if ((locked && !hasStoryArc(selected)) || selected === 'auto') selected = 'none';
+  let partValue = metadata.storyArcPart ?? '';
+
+  function refresh() {
+    const choices = arcChoicesForSeries(series.value);
+    const incompatible = hasStoryArc(selected) && !choices.some(([id]) => id === selected);
+    const saved = incompatible && approved?.storyArcId === selected && approved.series === Number(series.value);
+    const name = state.arcs.find(item => item.id === selected)?.name || selected;
+    if (saved) choices.push([selected, name + ' (saved on this edition)']);
+    choices.push(['none', 'No story arc']);
+    arc.innerHTML = choiceOptions(choices, 'Choose a story arc');
+    arc.options[0].disabled = true;
+    arc.value = incompatible && !saved ? '' : selected;
+    part.disabled = !hasStoryArc(arc.value);
+    part.value = part.disabled ? '' : partValue;
+    hint.textContent = saved ? 'This edition has a saved arc outside its series. You can keep it or choose another.' :
+      incompatible ? name + ' does not belong to this series. Choose a matching arc or select “No story arc”.' : '';
+    hint.hidden = !hint.textContent;
+  }
+  series.addEventListener('input', refresh);
+  arc.addEventListener('change', () => {
+    selected = arc.value;
+    partValue = '';
+    refresh();
+  });
+  part.addEventListener('input', () => { partValue = part.value; });
+  refresh();
+  return refresh;
+}
+
+function connectBookLookup(form, scannedCode, publishers, isRevision, refreshSeriesArcs) {
   const fields = form.elements;
   const lookup = form.querySelector('#lookup');
   const isbnStatus = form.querySelector('#lookup-status');
@@ -662,10 +707,16 @@ function connectBookLookup(form, scannedCode, publishers, isRevision) {
   const beforeLookup = new Map();
   let request;
 
+  function conflictsWithArc(series) {
+    const arc = fields.storyArcId.value;
+    return hasStoryArc(arc) && !state.arcs.find(item => item.id === arc)?.series.includes(Number(series));
+  }
   function restoreDraft() {
     for (const [name, previous] of beforeLookup) {
-      if (!edited.has(name)) fields[name].value = previous;
+      if (edited.has(name) || (name === 'series' && conflictsWithArc(previous))) continue;
+      fields[name].value = previous;
     }
+    refreshSeriesArcs();
     beforeLookup.clear();
     publishers.refresh();
   }
@@ -719,7 +770,7 @@ function connectBookLookup(form, scannedCode, publishers, isRevision) {
       const suggestion = String(value);
       if (field.tagName === 'SELECT' && !Array.from(field.options).some(option => option.value === suggestion)) continue;
       const defaultValue = (name === 'series' && field.value === '7') || (name === 'pageCount' && field.value === '0');
-      if (isRevision || edited.has(name) || (field.value && !defaultValue)) {
+      if (isRevision || edited.has(name) || (field.value && !defaultValue) || (name === 'series' && conflictsWithArc(suggestion))) {
         suggestedValues.set(name, suggestion);
         continue;
       }
@@ -728,6 +779,7 @@ function connectBookLookup(form, scannedCode, publishers, isRevision) {
       clearFormError(field);
     }
     publishers.refresh();
+    refreshSeriesArcs();
     preview.querySelector('h3').textContent = status === isbnStatus ? 'ISBN lookup suggestions' : 'Edition lookup suggestions';
     showSuggestions();
     if (!fields.isbn.readOnly) fields.isbn.value = result.isbn || '';
@@ -864,10 +916,6 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   }
   const locked=!!existing||!!proposal;
   const adminCorrection=existing && (managingCatalog() || adminViews.includes(state.view));
-  const arcChoices = [['none', 'No story arc'], ...state.arcs.map(arc => [arc.id, arc.name])];
-  if (hasStoryArc(m.storyArcId) && !arcChoices.some(([id]) => id === m.storyArcId)) {
-    arcChoices.push([m.storyArcId, 'Unlisted story arc (' + m.storyArcId + ')']);
-  }
   const titleHint = validationRow && !validationRow.isbn
     ? 'This spreadsheet row uses the title and author to identify the edition. You can propose a title correction after approval.'
     : 'Use the book’s distinctive title. Enter the series and story arc in their own fields.';
@@ -886,7 +934,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       <small id="catalog-title-hint">${titleHint}</small>
       ${catalogTitleStandard}
     </div>
-    <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><label>Story / arc collection<select name="storyArcId" required>${choiceOptions(arcChoices, locked ? undefined : 'Choose a story arc')}</select></label><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
+    <label class="full">Authors<input name="authors" maxlength="1000"></label><label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><div><label>Story / arc collection<select name="storyArcId" aria-describedby="arc-hint" required></select></label><small id="arc-hint" role="status" hidden></small></div><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section cover-artwork"><legend>COVER ARTWORK</legend>
       <div id="cover-preview"></div>
       <label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-file-hint"></label>
@@ -937,18 +985,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     const field = form.elements[key];
     if (field && field.type !== 'file') field.value = value ?? '';
   }
-  const arcField = form.elements.storyArcId, partField = form.elements.storyArcPart;
-  if ((locked && !hasStoryArc(m.storyArcId)) || m.storyArcId === 'auto') arcField.value = 'none';
-  if (!locked) arcField.querySelector('option[value=""]').disabled = true;
-  function setPartAvailability() {
-    partField.disabled = !hasStoryArc(arcField.value);
-    if (partField.disabled) partField.value = '';
-  }
-  setPartAvailability();
-  arcField.addEventListener('change', () => {
-    partField.value = '';
-    setPartAvailability();
-  });
+  const refreshSeriesArcs = connectStoryArc(form, m, existing?.metadata ?? proposal?.current?.metadata, locked);
   const authorField = form.elements.authors;
   if (!authorField.readOnly) {
     const label = authorField.labels[0];
@@ -975,7 +1012,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   let coverRequest;
   coverPreview.innerHTML = m.coverAssetId ? cover(m,'upload-preview') : '';
   const publishers = publisherPicker(form, api);
-  connectBookLookup(form, scannedCode, publishers, locked);
+  connectBookLookup(form, scannedCode, publishers, locked, refreshSeriesArcs);
   function setCover(asset) {
     const id = asset?.id ?? null;
     m.coverAssetId = id;
@@ -1518,6 +1555,7 @@ async function start() {
     if(state.account?.member||['catalog','shared'].includes(state.view)) render();
   };
   for(const id of ['series','arc','format','kind','reading','sort','first','last','physical','catalog-status'])$('#'+id).onchange=()=>{
+    if (id === 'series') refreshArcFilter($('#arc').value);
     if(state.view==='guide') updateGuideFilters(id);
     snapshotFilters();
     if(state.account?.member||['catalog','shared'].includes(state.view)) render();
@@ -1638,7 +1676,6 @@ async function loadInitialView() {
   const [account,arcs,reference]=await Promise.all([api('/api/account'),fetch('/shared/story-arcs.json').then(r=>r.json()),fetch('/shared/numbered-novels.tsv').then(r=>r.text())]);
   applyAccount(account);state.arcs=arcs;state.novels=parseNumberedReference(reference);
   $('#series').innerHTML=options(seriesNames,'All series');$('#format').innerHTML=options(formats,'All formats');$('#reading').innerHTML=options(readingStates,'All reading states');
-  $('#arc').innerHTML=choiceOptions(arcs.map(a=>[a.id,a.name]),'All story / arc collections');
   // Preserve filters separately for each view; opening and closing details never resets them.
   restoreFilters();const query=new URLSearchParams(location.search);
   await navigate(viewFromLocation(query.has('definition')?'catalog':account.member?'collection':'catalog'),false);

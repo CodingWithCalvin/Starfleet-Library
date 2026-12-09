@@ -126,3 +126,45 @@ test('a matching ISBN already in the catalog opens the approved edition', async 
   await expect(dialog).toHaveAccessibleName(metadata.title);
   await expect(dialog.getByRole('button', {name:'Add owned copy'})).toBeVisible();
 });
+
+test('an ISBN suggestion for an incompatible series requires an explicit choice', async ({page}) => {
+  const dialog = page.getByRole('dialog');
+  const arc = dialog.getByLabel('Story / arc collection');
+  const part = dialog.getByLabel('Part number');
+  const series = dialog.getByRole('combobox', {name:'Series', exact:true});
+  await arc.selectOption('dominion-war');
+  await part.fill('1');
+  const isbn = '9780000000217';
+  await page.route('**/api/lookup/' + isbn, route => route.fulfill({json:{isbn, series:3}}));
+  await dialog.getByLabel('ISBN', {exact:true}).fill(isbn);
+  await dialog.getByRole('button', {name:'Look up ISBN'}).click();
+  const use = dialog.getByRole('button', {name:'Use suggestion for Series', exact:true});
+  await expect(use).toBeVisible();
+  await expect(series).toHaveValue('7');
+  await expect(arc).toHaveValue('dominion-war');
+  await expect(part).toHaveValue('1');
+  await use.click();
+  await expect(series).toHaveValue('3');
+  await expect(arc).toHaveValue('');
+  await expect(part).toBeDisabled();
+  await arc.selectOption('none');
+  await expect(arc).toHaveValue('none');
+});
+
+test('ISBN autofill refreshes arcs and editing the ISBN preserves a manually selected arc', async ({page}) => {
+  const dialog = page.getByRole('dialog');
+  const series = dialog.getByRole('combobox', {name:'Series', exact:true});
+  const arc = dialog.getByLabel('Story / arc collection');
+  const part = dialog.getByLabel('Part number');
+  const isbn = '9780000000217';
+  await page.route('**/api/lookup/' + isbn, route => route.fulfill({json:{isbn, series:2}}));
+  await dialog.getByLabel('ISBN', {exact:true}).fill(isbn);
+  await dialog.getByRole('button', {name:'Look up ISBN'}).click();
+  await expect(series).toHaveValue('2');
+  await arc.selectOption('avatar');
+  await part.fill('1');
+  await dialog.getByLabel('ISBN', {exact:true}).fill('');
+  await expect(series).toHaveValue('2');
+  await expect(arc).toHaveValue('avatar');
+  await expect(part).toHaveValue('1');
+});

@@ -26,7 +26,7 @@ struct ShelfFilterFields: View {
             ShelfPicker(title: "Series", choices: CurationLabels.series, selection: $filter.series)
             Picker("Story / arc", selection: $filter.arc) {
                 Text("All").tag("")
-                ForEach(ShelfReference.shared.arcs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }, id: \.id) { arc in
+                ForEach(ShelfReference.shared.arcs(for: filter.series), id: \.id) { arc in
                     Text(arc.name).tag(arc.id)
                 }
             }

@@ -39,7 +39,7 @@ public sealed record EditionMetadata
     [System.Text.Json.Serialization.JsonIgnore]
     public string? ValidationError => Validate()?.Message;
 
-    public ValidationIssue? Validate()
+    public ValidationIssue? Validate(EditionMetadata? approved = null)
     {
         var fields = new (string Name, string? Text, int MaxLength)[]
         {
@@ -64,9 +64,20 @@ public sealed record EditionMetadata
             source.Scheme != "https" || source.IsLoopback || source.UserInfo.Length != 0 || System.Net.IPAddress.TryParse(source.Host, out _)))
             return new("Use a public HTTPS link for the publisher or license-holder page.", "officialSourceUrl");
         if (CoverAssetId is not null && (CoverAssetId.Length != 64 || CoverAssetId.Any(c => !char.IsAsciiHexDigit(c)))) return new("Choose an uploaded cover.", "coverAssetId");
-        return new Book { Title = Title, Authors = Authors, Isbn = Isbn, Publisher = Publisher,
+        var bookError = new Book { Title = Title, Authors = Authors, Isbn = Isbn, Publisher = Publisher,
             PublicationYear = PublicationYear, Edition = Edition, Format = Format, Kind = Kind, Series = Series,
             BookNumber = BookNumber, StoryArcId = StoryArcId, StoryArcPart = StoryArcPart, PageCount = PageCount }.Validate();
+        if (bookError is not null) return bookError;
+
+        // An unrelated correction can preserve an already published series and arc.
+        if (StoryArcId != "none" && (approved?.Series != Series || approved.StoryArcId != StoryArcId))
+        {
+            var arc = StoryArcs.Reference.FirstOrDefault(a => a.Id == StoryArcId);
+            if (arc is null) return new("Choose a listed story arc or No story arc.", "storyArcId");
+            if (!StoryArcs.IncludesSeries(arc, Series))
+                return new($"{arc.Name} does not belong to {Series.DisplayName()}. Choose an arc for this series or No story arc.", "storyArcId");
+        }
+        return null;
     }
 }
 

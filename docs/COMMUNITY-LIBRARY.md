@@ -69,7 +69,7 @@ Use a colon followed by one space between a title and its subtitle, even when th
 
 Use the same spelling for paperback, ebook and other editions that share a published title. Record format, printing, abridgment or revision in **Format** and **Edition description** as applicable. A translation or retitled edition keeps its own published title. Use **Work / story** to link editions of the same work.
 
-**Title** sort follows the saved title, including its initial article. Reading order belongs in the arc and part fields. Choose a named arc or **No story arc** when submitting an edition. If its arc is missing from the selector, choose **No story arc** and keep any published volume designation needed to identify the book. You can propose the arc and part once the arc is listed.
+**Title** sort follows the saved title, including its initial article. Reading order belongs in the arc and part fields. Choose the edition’s **Series** first, then a **Story / arc collection** or **No story arc**. For example, *Avatar* appears under Deep Space Nine, while *Day of Honor* appears under each participating series. If its arc is missing from the selector, choose **No story arc** and keep any published volume designation needed to identify the book. You can propose the arc and part once the arc is listed.
 
 If sources disagree, check the edition and explain your choice in the submission. For existing records, compare other formats and propose a correction against each affected edition. Approval updates the title wherever that edition appears.
 

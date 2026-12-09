@@ -2,6 +2,27 @@ using StarfleetLibrary.Core;
 
 internal static class StoryArcChecks
 {
+    public static void SeriesMembership()
+    {
+        var avatar = StoryArcs.Reference.Single(a => a.Id == "avatar");
+        Check.True(StoryArcs.IncludesSeries(avatar, TrekSeries.DeepSpaceNine));
+        Check.False(StoryArcs.IncludesSeries(avatar, TrekSeries.Other));
+        Check.False(StoryArcs.IncludesSeries(avatar, TrekSeries.NextGeneration));
+
+        var dayOfHonor = StoryArcs.Reference.Single(a => a.Id == "day-of-honor");
+        Check.True(StoryArcs.IncludesSeries(dayOfHonor, TrekSeries.OriginalSeries));
+        Check.True(StoryArcs.IncludesSeries(dayOfHonor, TrekSeries.Voyager));
+        Check.True(StoryArcs.IncludesSeries(dayOfHonor, TrekSeries.Other));
+        Check.False(StoryArcs.IncludesSeries(dayOfHonor, TrekSeries.Discovery));
+
+        foreach (var arc in StoryArcs.Reference)
+        {
+            Check.True(StoryArcs.IncludesSeries(arc, null));
+            Check.True(arc.Series.Length > 0 && arc.Series.All(series => Enum.IsDefined(series)));
+            Check.True(arc.Parts.All(part => part.Series is null || part.Series.All(series => StoryArcs.IncludesSeries(arc, series))));
+        }
+    }
+
     public static void Coverage()
     {
         Check.Equal(17, StoryArcs.Reference.Count);
