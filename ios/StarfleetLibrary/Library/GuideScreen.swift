@@ -86,7 +86,10 @@ struct GuideScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .refreshable { await load() }
+        .refreshable {
+                do { try await session.refreshReferences(); await load() }
+                catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            }
     }
 
     private var summary: String {

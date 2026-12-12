@@ -10,6 +10,9 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
     public DbSet<PasswordAccount> PasswordAccounts => Set<PasswordAccount>();
     public DbSet<EmailTicket> EmailTickets => Set<EmailTicket>();
     public DbSet<ExternalIdentity> Identities => Set<ExternalIdentity>();
+    public DbSet<SeriesEntry> Series => Set<SeriesEntry>();
+    public DbSet<ArcEntry> StoryArcs => Set<ArcEntry>();
+    public DbSet<ArcSeries> ArcSeries => Set<ArcSeries>();
     public DbSet<CatalogAuthor> Authors => Set<CatalogAuthor>();
     public DbSet<EditionAuthor> EditionAuthors => Set<EditionAuthor>();
     public DbSet<Work> Works => Set<Work>();
@@ -70,6 +73,21 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<ExternalIdentity>().Property(x => x.Provider).HasMaxLength(40);
         model.Entity<ExternalIdentity>().Property(x => x.Subject).HasMaxLength(255);
         model.Entity<ExternalIdentity>().HasOne<Member>().WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        model.Entity<SeriesEntry>().Property(row => row.Id).ValueGeneratedNever();
+        model.Entity<SeriesEntry>().Property(row => row.Name).HasMaxLength(150);
+        model.Entity<SeriesEntry>().Property(row => row.NameKey).HasMaxLength(300);
+        model.Entity<SeriesEntry>().HasIndex(row => row.NameKey).IsUnique();
+        model.Entity<SeriesEntry>().Property(row => row.Code).HasMaxLength(24);
+        model.Entity<SeriesEntry>().HasIndex(row => row.Code).IsUnique();
+        model.Entity<SeriesEntry>().Property(row => row.Version).IsConcurrencyToken();
+        model.Entity<ArcEntry>().Property(row => row.Id).HasMaxLength(100);
+        model.Entity<ArcEntry>().Property(row => row.Name).HasMaxLength(150);
+        model.Entity<ArcEntry>().Property(row => row.NameKey).HasMaxLength(300);
+        model.Entity<ArcEntry>().HasIndex(row => row.NameKey).IsUnique();
+        model.Entity<ArcEntry>().Property(row => row.Version).IsConcurrencyToken();
+        model.Entity<ArcSeries>().HasKey(row => new { row.ArcId, row.SeriesId });
+        model.Entity<ArcSeries>().HasOne<ArcEntry>().WithMany(arc => arc.Memberships).HasForeignKey(row => row.ArcId);
+        model.Entity<ArcSeries>().HasOne<SeriesEntry>().WithMany().HasForeignKey(row => row.SeriesId).OnDelete(DeleteBehavior.Restrict);
         model.Entity<CatalogAuthor>().Property(a => a.Name).HasMaxLength(200);
         model.Entity<CatalogAuthor>().Property(a => a.NameKey).HasMaxLength(320)
             .UseCollation(Database.IsSqlite() ? "BINARY" : "Latin1_General_100_BIN2");

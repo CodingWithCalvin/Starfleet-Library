@@ -16,7 +16,7 @@ function valueFor(key, value, arcs, side) {
   if (value == null || value === '' || (key === 'pageCount' && value <= 0)) return 'Not set';
   switch (key) {
     case 'format': return escape(formats[value] || 'Unknown format');
-    case 'series': return escape(seriesNames[value] || 'Unknown series');
+    case 'series': return escape(seriesNames.get(value) || 'Unknown series');
     case 'publicationType': return escape(publicationTypes[value] || 'Unknown publication type');
     case 'publisher': return escape(value === 'DK' ? 'DK (Dorling Kindersley)' : value);
     case 'storyArcId': return escape(arcs.find(a => a.id === value)?.name || 'Unlisted story arc (' + value + ')');

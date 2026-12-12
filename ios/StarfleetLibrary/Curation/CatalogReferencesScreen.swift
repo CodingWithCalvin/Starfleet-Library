@@ -34,7 +34,7 @@ struct CatalogReferencesScreen: View {
                 }
             }
         }
-        .navigationTitle("Series And Story Arcs")
+        .navigationTitle("Series & Story Arcs")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button(tab == .series ? "Add Series" : "Add Story Arc", systemImage: "plus") {

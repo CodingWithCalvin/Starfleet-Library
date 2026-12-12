@@ -108,7 +108,10 @@ struct LibraryScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
-            .refreshable { await load() }
+            .refreshable {
+                do { try await session.refreshReferences(); await load() }
+                catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            }
         }
     }
 

@@ -18,7 +18,7 @@ export function numberedReport(entries, series, format, first, last, physicalOnl
   const inFormat = ({book}) => (format == null || book.format === format) && (!physicalOnly || book.format === 0 || book.format === 1);
   const owned = selected.filter(entry => entry.book.ownership === 0 && inFormat(entry));
   const referenceParts = arcs.find(arc => arc.id === arcId)?.parts ?? [];
-  const referenceIsbns = new Set(referenceParts.flatMap(part => part.isbns.map(arcIsbnKey)));
+  const referenceIsbns = new Set(referenceParts.flatMap(part => (part.isbns || []).map(arcIsbnKey)));
   const arcNumbers = new Set(novels.filter(n => n.series === series && referenceIsbns.has(arcIsbnKey(n.isbn))).map(n => n.number));
   const slots = Array.from({length: last - first + 1}, (_, index) => {
     const number = first + index;
@@ -30,7 +30,7 @@ export function numberedReport(entries, series, format, first, last, physicalOnl
   });
   return {slots: slots.filter(slot => !arcId || selected.some(({book}) => parseBookNumber(book.bookNumber) === slot.number) || arcNumbers.has(slot.number)), needsNumber: owned.filter(({book}) => parseBookNumber(book.bookNumber) == null), outsideRange: owned.filter(({book}) => {const number = parseBookNumber(book.bookNumber); return number != null && (number < first || number > last);})};
 }
-export const catalogLabel = book => [book.kind === 1 ? 'COMIC' : '', seriesCodes[mainSeries(book)] ?? 'OTHER'].filter(Boolean).join(' · ');
+export const catalogLabel = book => [book.kind === 1 ? 'COMIC' : '', seriesCodes.get(mainSeries(book)) ?? 'OTHER'].filter(Boolean).join(' · ');
 const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
 export const compareLabels = collator.compare;
 const searchKey = value => String(value ?? '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -53,12 +53,12 @@ export function filterBooks(entries, filters, arcs = []) {
     (filters.reading === '' || book.readingStatus === Number(filters.reading)) &&
     (matches(book.title) || matches(book.authors) || matches(book.isbn) || matches(book.isbn13) || matches(book.publisherIdentifier) ||
       (isbn && isbn === (book.isbn13 || arcIsbnKey(book.isbn))) || matches(book.bookNumber) ||
-      matches(seriesNames[mainSeries(book)]) || matches(catalogLabel(book)) || matches(arcLabel(arcs, book))));
+      matches(seriesNames.get(mainSeries(book))) || matches(catalogLabel(book)) || matches(arcLabel(arcs, book))));
   return results.sort((a, b) => {
     let order = 0;
     if (filters.sort === 'newest') order = (Date.parse(b.book.addedAt) || 0) - (Date.parse(a.book.addedAt) || 0);
     if (filters.sort === 'author') order = collator.compare(a.book.authors, b.book.authors);
-    if (filters.sort === 'series') order = collator.compare(seriesNames[mainSeries(a.book)], seriesNames[mainSeries(b.book)]) || collator.compare(a.book.bookNumber, b.book.bookNumber);
+    if (filters.sort === 'series') order = collator.compare(seriesNames.get(mainSeries(a.book)), seriesNames.get(mainSeries(b.book))) || collator.compare(a.book.bookNumber, b.book.bookNumber);
     return order || collator.compare(a.book.title, b.book.title) || (a.book.format - b.book.format) || collator.compare(a.id, b.id);
   });
 }

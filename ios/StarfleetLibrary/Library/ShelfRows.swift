@@ -87,7 +87,7 @@ struct ShelfRow: Identifiable {
         self.edition = edition
         self.copy = copy
         let m = edition["metadata"]
-        let mainSeries = m["series"].isNull ? -1 : m["series"].int
+        let mainSeries = reference.displaySeries(for: m)
         seriesName = reference.series(id: mainSeries)?.name ?? "Unknown"
         seriesCode = reference.series(id: mainSeries)?.code ?? "Unknown"
         series = mainSeries

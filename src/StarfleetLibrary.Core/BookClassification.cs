@@ -5,16 +5,14 @@ namespace StarfleetLibrary.Core;
 public static class BookClassification
 {
     // Only recognizable branding on entries still filed as Other is inferred. Saved choices win.
-    public static TrekSeries MainSeries(Book book)
+    public static TrekSeries MainSeries(Book book, CatalogReferenceData? references = null)
     {
         if (book.Series != TrekSeries.Other) return book.Series;
         var title = Regex.Replace(book.Title.ToLowerInvariant(), "[^a-z0-9]+", " ").Trim();
-        var names = new (string Name, TrekSeries Series)[] { ("department of temporal investigations", TrekSeries.TemporalInvestigations),
-            ("starfleet corps of engineers", TrekSeries.CorpsOfEngineers), ("corps of engineers", TrekSeries.CorpsOfEngineers),
-            ("new frontier", TrekSeries.NewFrontier), ("lower decks", TrekSeries.LowerDecks), ("vanguard", TrekSeries.Vanguard),
-            ("titan", TrekSeries.Titan), ("seekers", TrekSeries.Seekers), ("prodigy", TrekSeries.Prodigy), ("the animated series", TrekSeries.AnimatedSeries) };
-        foreach (var (name, series) in names)
-            if (title == name || title.StartsWith(name + " ", StringComparison.Ordinal) || title.StartsWith("star trek " + name + " ", StringComparison.Ordinal) || title == "star trek " + name) return series;
+        if (title.StartsWith("star trek ", StringComparison.Ordinal)) title = title["star trek ".Length..];
+        foreach (var series in (references ?? CatalogReferenceData.Seed).Series)
+            foreach (var prefix in series.TitlePrefixes)
+                if (title == prefix || title.StartsWith(prefix + " ", StringComparison.Ordinal)) return (TrekSeries)series.Id;
         return book.Series;
     }
 

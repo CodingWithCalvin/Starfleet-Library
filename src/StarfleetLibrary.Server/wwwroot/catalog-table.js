@@ -9,7 +9,7 @@ function editionFormat(book) {
 }
 
 function editionSeries(book) {
-  return [seriesCodes[book.series], book.bookNumber && '#' + book.bookNumber].filter(Boolean).join(' ') || '—';
+  return [seriesCodes.get(book.series), book.bookNumber && '#' + book.bookNumber].filter(Boolean).join(' ') || '—';
 }
 
 function editionRow({book, edition}, options, workId) {

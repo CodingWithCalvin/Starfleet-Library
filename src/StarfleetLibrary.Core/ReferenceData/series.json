@@ -1,0 +1,129 @@
+[
+  {
+    "id": 0,
+    "name": "The Original Series",
+    "code": "TOS",
+    "titlePrefixes": []
+  },
+  {
+    "id": 1,
+    "name": "The Next Generation",
+    "code": "TNG",
+    "titlePrefixes": []
+  },
+  {
+    "id": 2,
+    "name": "Deep Space Nine",
+    "code": "DS9",
+    "titlePrefixes": []
+  },
+  {
+    "id": 3,
+    "name": "Voyager",
+    "code": "VOY",
+    "titlePrefixes": []
+  },
+  {
+    "id": 4,
+    "name": "Enterprise",
+    "code": "ENT",
+    "titlePrefixes": []
+  },
+  {
+    "id": 5,
+    "name": "Discovery",
+    "code": "DIS",
+    "titlePrefixes": []
+  },
+  {
+    "id": 6,
+    "name": "Picard",
+    "code": "PIC",
+    "titlePrefixes": []
+  },
+  {
+    "id": 7,
+    "name": "Other / Crossover",
+    "code": "OTHER",
+    "titlePrefixes": []
+  },
+  {
+    "id": 8,
+    "name": "Strange New Worlds",
+    "code": "SNW",
+    "titlePrefixes": []
+  },
+  {
+    "id": 9,
+    "name": "Titan",
+    "code": "TITAN",
+    "titlePrefixes": [
+      "titan"
+    ]
+  },
+  {
+    "id": 10,
+    "name": "New Frontier",
+    "code": "NF",
+    "titlePrefixes": [
+      "new frontier"
+    ]
+  },
+  {
+    "id": 11,
+    "name": "Vanguard",
+    "code": "VAN",
+    "titlePrefixes": [
+      "vanguard"
+    ]
+  },
+  {
+    "id": 12,
+    "name": "Seekers",
+    "code": "SEEK",
+    "titlePrefixes": [
+      "seekers"
+    ]
+  },
+  {
+    "id": 13,
+    "name": "Starfleet Corps of Engineers",
+    "code": "SCE",
+    "titlePrefixes": [
+      "starfleet corps of engineers",
+      "corps of engineers"
+    ]
+  },
+  {
+    "id": 14,
+    "name": "Department of Temporal Investigations",
+    "code": "DTI",
+    "titlePrefixes": [
+      "department of temporal investigations"
+    ]
+  },
+  {
+    "id": 15,
+    "name": "Lower Decks",
+    "code": "LD",
+    "titlePrefixes": [
+      "lower decks"
+    ]
+  },
+  {
+    "id": 16,
+    "name": "Prodigy",
+    "code": "PRO",
+    "titlePrefixes": [
+      "prodigy"
+    ]
+  },
+  {
+    "id": 17,
+    "name": "The Animated Series",
+    "code": "TAS",
+    "titlePrefixes": [
+      "the animated series"
+    ]
+  }
+]

@@ -13,6 +13,7 @@ struct DefinitionEditor: View {
     @State private var authorPickerCredit: String?
     @State private var choosingPublisher = false
     @State private var loadingPublishers = false
+    @State private var referenceError = ""
     @State private var publisherLoadError = ""
     @State private var choosingUploadSource = false
     @State private var photoPicker = false
@@ -80,6 +81,7 @@ struct DefinitionEditor: View {
         .navigationBarTitleDisplayMode(.inline)
         .onReceive(session.$references) { draft.reference = $0 }
         .task { await loadPublishers() }
+        .task { await refreshDirectory() }
         .sheet(isPresented: Binding(get: { authorPickerCredit != nil }, set: { if !$0 { authorPickerCredit = nil } })) {
             AuthorSelectionSheet(ids: draft.authorIDs ?? [], credit: authorPickerCredit ?? draft["authors"],
                                  requireCredit: draft.readOnly("authors") && !draft["authors"].isEmpty) { authors in
@@ -268,6 +270,10 @@ struct DefinitionEditor: View {
                     }
                     ForEach(draft.reference.series) { series in Text(series.name).tag(String(series.id)) }
                 }.accessibilityIdentifier("definition-series")
+                if !referenceError.isEmpty {
+                    CurationNotice(message: referenceError)
+                    Button("Retry loading series and story arcs") { Task { await refreshDirectory() } }
+                }
                 errorLine("series")
             }.id("series")
             field("bookNumber")
@@ -305,6 +311,11 @@ struct DefinitionEditor: View {
             field("pageCount", keyboard: .numberPad)
             field("publisherIdentifier", keyboard: .asciiCapable)
         }
+    }
+
+    private func refreshDirectory() async {
+        do { try await session.refreshReferences(); referenceError = "" }
+        catch { if !Task.isCancelled { referenceError = error.localizedDescription } }
     }
 
     private func loadPublishers() async {

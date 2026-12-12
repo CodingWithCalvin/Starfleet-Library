@@ -4,7 +4,10 @@ import {readFile} from 'node:fs/promises';
 import {seriesNames, seriesCodes, mainSeries, filterBooks, numberedReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/catalog.js';
 import {inArc, arcLabel, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.js';
 import {buyingGuide, parseNumberedReference} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
-const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.json', import.meta.url)));
+import {setSeriesReferences} from '../src/StarfleetLibrary.Server/wwwroot/shared/series.js';
+const initialSeries = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/ReferenceData/series.json', import.meta.url)));
+setSeriesReferences([...initialSeries, {id:102,name:'Frontier Investigations',code:'FI',titlePrefixes:['frontier investigations']}]);
+const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/ReferenceData/story-arcs.json', import.meta.url)));
 const novels = parseNumberedReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/numbered-novels.tsv', import.meta.url), 'utf8'));
 const entry = (title, extra={}) => ({book:{title, series:1, kind:0, format:0, ownership:0, isbn:'', bookNumber:'', ...extra}});
 const assigned = (arc, part, title, extra = {}) => entry(title, {...extra, storyArcId:arc, storyArcPart:part});
@@ -23,11 +26,13 @@ test('Explicit Dominion War assignments fill the correct TNG and DS9 parts while
  assert.equal(guide(books,null,arc.id,2,false).items.length,0);
 });
 test('main series retain old IDs and recognize explicitly branded imports without overwriting saved classifications', () => {
-  assert.equal(seriesNames.length,18); assert.equal(seriesCodes[8],'SNW'); assert.equal(seriesCodes[9],'TITAN');
+  assert.equal(seriesNames.get(1),'The Next Generation'); assert.equal(seriesCodes.get(8),'SNW'); assert.equal(seriesCodes.get(9),'TITAN');
   assert.equal(mainSeries(entry('Star Trek: Titan: Taking Wing',{series:7}).book),9);
   assert.equal(mainSeries(entry('Star Trek: New Frontier',{series:7,kind:1}).book),10);
   assert.equal(mainSeries(entry('Department of Temporal Investigations: Shield of the Gods',{series:7}).book),14);
   assert.equal(mainSeries(entry('Star Trek: Titan: Taking Wing',{series:1}).book),1);
+  assert.equal(mainSeries(entry('Star Trek: Frontier Investigations: Beyond Home',{series:7}).book),102);
+  assert.equal(mainSeries(entry('Star Trek: Frontier Investigations: Beyond Home',{series:1}).book),1);
 });
 test('arc filtering and labels use saved choices and preserve unnumbered assignments', () => {
   assert.equal(inArc(arcs,entry('Rogue: Section 31').book,'section-31'),false);

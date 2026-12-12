@@ -47,6 +47,10 @@ test('ISBN lookup preserves numbering while an approved correction moves a serie
   await expect(series).toHaveValue('1');
   await expect(number).toHaveValue('');
   await expect(part).toHaveValue('2');
+  await dialog.getByRole('button', {name:'Submit for review'}).click();
+  await expect(part).toHaveAccessibleDescription(/Part 2.*does not belong to The Next Generation/);
+  await series.selectOption({label:'Deep Space Nine'});
+  await expect(part).toHaveValue('2');
   const [submission] = await Promise.all([
     page.waitForResponse(response => response.url().endsWith('/api/proposals') && response.request().method() === 'POST'),
     dialog.getByRole('button', {name:'Submit for review'}).click()
@@ -60,7 +64,7 @@ test('ISBN lookup preserves numbering while an approved correction moves a serie
   const changes = dialog.getByRole('table');
   await expect(changes.getByRole('rowheader')).toHaveText(['Series', 'Series number', 'Part number']);
   for (const [label, before, after] of [
-    ['Series', 'Other / Crossover', 'The Next Generation'],
+    ['Series', 'Other / Crossover', 'Deep Space Nine'],
     ['Series number', '#2', 'Removed'],
     ['Part number', 'Not set', 'Part 2']
   ]) {
@@ -72,13 +76,13 @@ test('ISBN lookup preserves numbering while an approved correction moves a serie
   await expect(dialog.getByRole('heading', {name:'Approved changes'})).toBeVisible();
   const edition = await page.request.get('/api/catalog/' + editionId);
   expect(edition.ok()).toBe(true);
-  expect((await edition.json()).metadata).toMatchObject({series:1, bookNumber:'', storyArcId:'day-of-honor', storyArcPart:2});
+  expect((await edition.json()).metadata).toMatchObject({series:2, bookNumber:'', storyArcId:'day-of-honor', storyArcPart:2});
 
   await page.goto('/?view=catalog');
   await page.getByRole('searchbox').fill(title);
   await row.getByRole('button', {name:'Propose correction'}).click();
   await lookup();
-  await expect(series).toHaveValue('1');
+  await expect(series).toHaveValue('2');
   await expect(number).toHaveValue('');
   await expect(part).toHaveValue('2');
   const titleInput = dialog.getByLabel('Title', {exact:true});

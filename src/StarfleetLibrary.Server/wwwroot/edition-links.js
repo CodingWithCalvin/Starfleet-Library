@@ -50,7 +50,7 @@ export function editionComparison(source, target, hasExistingLinks = false) {
   const rows = [
     ['Title', m => m.title], ['Author', m => m.authors],
     ['ISBN', m => m.isbn], ['Publisher identifier', m => m.publisherIdentifier],
-    ['Series', m => [seriesNames[m.series], m.bookNumber && '#' + m.bookNumber].filter(Boolean).join(' · ')]
+    ['Series', m => [seriesNames.get(m.series), m.bookNumber && '#' + m.bookNumber].filter(Boolean).join(' · ')]
   ];
   const visible = rows.filter(([label, get]) => {
     if (label === 'Title') return true;

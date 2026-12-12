@@ -4,7 +4,7 @@ import XCTest
 final class CatalogReferencesTests: XCTestCase {
     private func directory() throws -> ShelfReference {
         let response = """
-        {"series":[{"id":92,"name":"Zephyr","code":"ZPH","version":4},{"id":36,"name":"Academy","code":"ACA","version":2}],
+        {"series":[{"id":92,"name":"Zephyr","code":"ZPH","version":4,"titlePrefixes":["Zephyr"]},{"id":36,"name":"Academy","code":"ACA","version":2}],
          "arcs":[{"id":"crossing","name":"Crossing","version":3,"series":[92,36],"omnibusTitles":[],"omnibusIsbns":[],
          "parts":[{"number":1,"title":"First watch","series":[92],"isbns":[],"aliases":[]},
                   {"number":2,"title":"Second watch","series":[36],"label":"Finale","formats":[1],
@@ -16,6 +16,8 @@ final class CatalogReferencesTests: XCTestCase {
     func testNewSeriesUsesItsIDInLookupAndKeepsPartSpecificCredits() throws {
         let reference = try directory()
         XCTAssertEqual(reference.series.map(\.id), [36, 92])
+        XCTAssertEqual(reference.displaySeries(for: .object(["series": .number(7), "title": .string("Star Trek: Zephyr: First Watch")])), 92)
+        XCTAssertEqual(reference.displaySeries(for: .object(["series": .number(36), "title": .string("Zephyr: First Watch")])), 36)
         XCTAssertEqual(reference.arcs(for: 36).first?.parts.last?.aliases, ["The second watch"])
         XCTAssertEqual(ProposalMetadataReview.display("series", .number(92), reference: reference), "Zephyr")
         XCTAssertEqual(ProposalMetadataReview.display("storyArcId", .string("crossing"), reference: reference), "Crossing")

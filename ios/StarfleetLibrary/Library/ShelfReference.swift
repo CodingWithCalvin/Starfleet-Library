@@ -62,6 +62,24 @@ struct CatalogSeries: Decodable, Identifiable, Equatable {
     let name: String
     let code: String
     let version: Int
+    let titlePrefixes: [String]
+
+    init(id: Int, name: String, code: String, version: Int, titlePrefixes: [String] = []) {
+        self.id = id
+        self.name = name
+        self.code = code
+        self.version = version
+        self.titlePrefixes = titlePrefixes
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, code, version, titlePrefixes }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(id: values.decode(Int.self, forKey: .id), name: values.decode(String.self, forKey: .name),
+                      code: values.decode(String.self, forKey: .code), version: values.decode(Int.self, forKey: .version),
+                      titlePrefixes: values.decodeIfPresent([String].self, forKey: .titlePrefixes) ?? [])
+    }
 }
 
 struct StoryReference: Decodable, Identifiable, Equatable {
@@ -112,11 +130,15 @@ struct ShelfReference {
     let series: [CatalogSeries]
     let arcs: [StoryReference]
     private let seriesByID: [Int: CatalogSeries]
+    private let prefixes: [(words: String, series: Int)]
 
     init(series: [CatalogSeries], arcs: [StoryReference]) {
         self.series = series.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         self.arcs = arcs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         self.seriesByID = Dictionary(series.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        prefixes = series.flatMap { entry in
+            entry.titlePrefixes.map { (words: ShelfText.words($0), series: entry.id) }
+        }.filter { !$0.words.isEmpty }.sorted { $0.words.count > $1.words.count }
     }
 
     init(response: JSON) throws {
@@ -134,6 +156,15 @@ struct ShelfReference {
     }
 
     func series(id: Int) -> CatalogSeries? { seriesByID[id] }
+
+    func displaySeries(for metadata: JSON) -> Int {
+        guard !metadata["series"].isNull else { return -1 }
+        let stored = metadata["series"].int
+        guard stored == 7 else { return stored }
+        var title = ShelfText.words(metadata["title"].text)
+        if title.hasPrefix("star trek ") { title.removeFirst(10) }
+        return prefixes.first { title == $0.words || title.hasPrefix($0.words + " ") }?.series ?? stored
+    }
 
     private static let numbered = NumberedNovels(bundle: .main)
     var numbers: [String: RunBook] { Self.numbered.numbers }

@@ -73,5 +73,6 @@ public static class StoryArcs
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(CatalogSeries[]))]
 [JsonSerializable(typeof(StoryArc[]))]
 internal partial class StoryArcJson : JsonSerializerContext;

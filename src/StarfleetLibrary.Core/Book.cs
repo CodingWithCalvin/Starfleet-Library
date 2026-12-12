@@ -84,31 +84,8 @@ public sealed record Book
 
 public static class BookLabels
 {
-    public static string DisplayName(this TrekSeries value) => value switch
-    {
-        TrekSeries.OriginalSeries => "The Original Series",
-        TrekSeries.NextGeneration => "The Next Generation",
-        TrekSeries.DeepSpaceNine => "Deep Space Nine",
-        TrekSeries.Voyager => "Voyager",
-        TrekSeries.Enterprise => "Enterprise",
-        TrekSeries.Discovery => "Discovery",
-        TrekSeries.Picard => "Picard",
-        TrekSeries.StrangeNewWorlds => "Strange New Worlds",
-        TrekSeries.Titan => "Titan", TrekSeries.NewFrontier => "New Frontier", TrekSeries.Vanguard => "Vanguard", TrekSeries.Seekers => "Seekers",
-        TrekSeries.CorpsOfEngineers => "Starfleet Corps of Engineers", TrekSeries.TemporalInvestigations => "Department of Temporal Investigations",
-        TrekSeries.LowerDecks => "Lower Decks", TrekSeries.Prodigy => "Prodigy", TrekSeries.AnimatedSeries => "The Animated Series",
-        _ => "Other / Crossover"
-    };
-
-    public static string ShortName(this TrekSeries value) => value switch
-    {
-        TrekSeries.OriginalSeries => "TOS", TrekSeries.NextGeneration => "TNG",
-        TrekSeries.DeepSpaceNine => "DS9", TrekSeries.Voyager => "VOY",
-        TrekSeries.Enterprise => "ENT", TrekSeries.Discovery => "DIS",
-        TrekSeries.Picard => "PIC", TrekSeries.StrangeNewWorlds => "SNW", TrekSeries.Titan => "TITAN", TrekSeries.NewFrontier => "NF",
-        TrekSeries.Vanguard => "VAN", TrekSeries.Seekers => "SEEK", TrekSeries.CorpsOfEngineers => "SCE", TrekSeries.TemporalInvestigations => "DTI",
-        TrekSeries.LowerDecks => "LD", TrekSeries.Prodigy => "PRO", TrekSeries.AnimatedSeries => "TAS", _ => "OTHER"
-    };
+    public static string DisplayName(this TrekSeries value) => CatalogReferenceData.Seed.FindSeries(value)?.Name ?? "Unknown series";
+    public static string ShortName(this TrekSeries value) => CatalogReferenceData.Seed.FindSeries(value)?.Code ?? "";
 
     public static string DisplayName(this BookKind value) => value == BookKind.Comic ? "Comic" : "Book";
 
