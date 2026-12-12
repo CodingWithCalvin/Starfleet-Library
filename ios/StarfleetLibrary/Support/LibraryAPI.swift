@@ -142,6 +142,22 @@ final class LibrarySession: ObservableObject {
         var viewers: Set<UUID>
     }
     private var imageLoads: [String: ImageLoad] = [:]
+    @Published private(set) var references = ShelfReference.empty
+    private var referenceRequest = 0
+
+    @discardableResult func refreshReferences() async throws -> ShelfReference {
+        referenceRequest += 1
+        let request = referenceRequest
+        let result = try await get("/api/catalog/references")
+        try Task.checkCancellation()
+        let snapshot = try ShelfReference(response: result)
+        if request == referenceRequest && (references.series != snapshot.series || references.arcs != snapshot.arcs) {
+            references = snapshot
+            changed()
+        }
+        return snapshot
+    }
+
     private var authorsByID: [String: CatalogAuthor] = [:]
 
     func catalogAuthors() async throws -> [CatalogAuthor] {

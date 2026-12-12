@@ -53,6 +53,20 @@ Reviewers can inspect both editions and confirm that they represent the same boo
 
 To choose the image shown on the grouped cover, open an edition and select **Choose featured cover**. Compare the available artwork and propose the cover you prefer. You can also propose a cover while linking two editions. After review, the shared choice is used in Cover view, including on members’ shelves. Opening an individual edition still shows that edition’s own artwork.
 
+### Publication type
+
+Choose **Original novel** for a novel written as an original story, **Episode novelization** for a television adaptation, or **Film novelization** for a movie adaptation. Use **Novel** when the more specific type is uncertain. Mark **Young adult** independently, so a young adult film novelization appears in both searches. **Relaunch** identifies a book in a continuation line. Check the edition before applying either designation.
+
+Use **Novella** or **Short story** for a single shorter work. Use **Short story collection** when the contents are short stories, **Anthology** for other curated selections such as a mix of short stories and novellas, and **Omnibus** for a volume combining books. Choose part **0** only when a volume contains the entire named arc. A standalone omnibus can be cataloged without an arc.
+
+Enter a novel's published number in **Series number** and its miniseries position in **Part number**. For example, *Infection* is both The Next Generation #51 and *Double Helix* part 1. Use the **Numbered novels** filter for a numbered run and the story arc filter for the miniseries. [The Next Generation bibliography](https://en.wikipedia.org/wiki/List_of_Star_Trek:_The_Next_Generation_novels)
+
+#### Finding an edition
+
+The [overall bibliography](https://en.wikipedia.org/wiki/List_of_Star_Trek_novels) and the [Voyager](https://en.wikipedia.org/wiki/List_of_Star_Trek:_Voyager_novels), [Deep Space Nine](https://en.wikipedia.org/wiki/List_of_Star_Trek:_Deep_Space_Nine_novels), and [Enterprise](https://en.wikipedia.org/wiki/List_of_Star_Trek:_Enterprise_novels) lists help identify adaptations, crossovers, and relaunches. Verify the ISBN, format, audience and numbering against the book or publisher. A list's row order alone does not establish a series number.
+
+Simon & Schuster has series pages for [Picard](https://www.simonandschuster.com/series/Star-Trek-Picard), [Discovery](https://www.simonandschuster.com/series/Star-Trek-Discovery), [Strange New Worlds](https://www.simonandschuster.com/series/Star-Trek-Strange-New-Worlds) and [Prodigy](https://www.simonandschuster.com/series/Star-Trek-Prodigy). Check the date and contents before assigning **Strange New Worlds**. The earlier short story anthologies with that name are separate from the TV series.
+
 ### Catalog title standard
 
 Use the published title a reader would recognize on the shelf. Apply this standard to every series. Check the edition’s title page or comic publication credits, then its cover and the publisher’s listing for that ISBN or issue. Retailer and ISBN lookup headings often include series labels for discovery. Copy the words that name the publication, including a genuine subtitle. Shared wording can belong to the title itself, as it does in *A Time to Die*, *A Time to Heal* and *A Time to Love*. Keep leading articles and use normal capitalization for cover lettering printed in all capitals.
@@ -81,7 +95,7 @@ Administrators and owners can publish a pending submission with one click. In **
 
 Administrators and owners can use **Catalog status** to find pending submissions, unpublished editions, and withdrawn editions. Open an edition for its submissions and audit history. Choose **Propose correction** to submit a revision. Withdrawing or restoring an edition requires a reason. Existing owners keep their copies when an edition is withdrawn.
 
-**Administration** opens on **Members**, followed by **Reports**.
+Under **Administration → Series & Story Arcs**, administrators and owners can add a series and its short code, rename it, or edit a story arc’s participating series and numbered parts. For a crossover such as *Day of Honor*, select every participating series on the arc and the applicable series on each part. Renaming a series or arc keeps its books linked. The same directory supplies the website, iPhone app, catalog workbooks and Buying Guide.
 
 **Administration → Reports** shows reports awaiting review, oldest first. The tab shows the open count. Inspect the reported edition or submission, then choose **Resolve report** to record the outcome and remove it from the queue.
 
@@ -92,6 +106,8 @@ Administrators and owners can use **Catalog status** to find pending submissions
 Administrators and owners can download the approved, available editions from **Book Catalog → Catalog workbook** on the website or iPhone. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
 
 For new editions, enter a title, format, publisher and either an ISBN or a publisher/issue identifier. Add authors, series, story arc, and other details as available. To correct existing editions, edit the exported rows and keep their Edition ID, Work ID and Version. Blank cells preserve the current values. Enter **No story arc** to clear an assignment. Changing the arc also clears the previous part unless the row includes a new part number. If a row has gone stale, export it again before submitting the correction.
+
+The **Publication type** column accepts the names shown on the book form. Enter **Yes** or **No** in the **Young adult** and **Relaunch** columns. A blank cell preserves the existing value.
 
 The **Authors** column uses the printed byline. For new or changed credits, use names from the author directory. If a row identifies a missing author, add that name in the book-definition form and retry the import. An unchanged byline keeps its existing author links.
 

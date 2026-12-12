@@ -2,6 +2,7 @@ import Foundation
 
 struct DefinitionDraft {
     static let textKeys = ["title", "authors", "isbn", "publisherIdentifier", "publisher", "publicationYear", "edition", "bookNumber", "storyArcId", "officialSourceUrl", "eligibilityNotes"]
+    static let classificationFlags = ["isYoungAdult", "isRelaunch"]
     static let numericKeys = ["format", "publicationType", "series", "pageCount", "storyArcPart"]
     var values: [String: String] = [:]
     struct LookupSuggestion: Identifiable, Equatable {
@@ -17,6 +18,7 @@ struct DefinitionDraft {
     private var manual = Set<String>()
     private var originalSuggestions: [String: String] = [:]
     var workID = ""
+    var reference: ShelfReference
     var publishers: CatalogPublishers?
     let existing: JSON?
     let proposal: JSON?
@@ -28,23 +30,40 @@ struct DefinitionDraft {
     }
 
     var storyArcChoices: [StoryReference] {
-        guard let series = Int(self["series"]), CurationLabels.series.indices.contains(series) else { return [] }
-        return ShelfReference.shared.arcs(for: series)
+        guard let series = Int(self["series"]), reference.series(id: series) != nil else { return [] }
+        return reference.arcs(for: series)
     }
 
     var unavailableStoryArcName: String? {
         guard let id = StoryReference.assignedID(selectedStoryArc),
               !storyArcChoices.contains(where: { $0.id == id }) else { return nil }
-        return ShelfReference.shared.arcs.first(where: { $0.id == id })?.name ?? "Unlisted story arc"
+        return reference.arcs.first(where: { $0.id == id })?.name ?? "Unlisted story arc"
     }
 
     var arcSeriesIssue: String? {
         guard unavailableStoryArcName != nil else { return nil }
-        // An unrelated correction may retain the pair on the approved edition.
-        let approved = existing?["metadata"] ?? proposal?["current"]["metadata"]
-        if let approved, CurationLabels.value(approved["series"]) == self["series"],
-           approved["storyArcId"].text == selectedStoryArc { return nil }
+        if retainsApprovedAssignment { return nil }
         return "Choose a story arc for this series, choose No story arc, or change the series."
+    }
+
+    private var retainsApprovedAssignment: Bool {
+        guard let approved = existing?["metadata"] ?? proposal?["current"]["metadata"] else { return false }
+        return CurationLabels.value(approved["series"]) == self["series"]
+            && approved["storyArcId"].text == selectedStoryArc
+            && CurationLabels.value(approved["storyArcPart"]) == self["storyArcPart"]
+    }
+
+    var arcPartIssue: String? {
+        guard !retainsApprovedAssignment, let id = StoryReference.assignedID(selectedStoryArc),
+              let number = Int(self["storyArcPart"]), number > 0 else { return nil }
+        guard let arc = reference.arcs.first(where: { $0.id == id }),
+              let part = arc.parts.first(where: { $0.number == number }) else {
+            return "Choose a numbered part listed for this story arc."
+        }
+        guard (part.series ?? arc.series).contains(Int(self["series"]) ?? -1) else {
+            return "Choose a part that belongs to the selected series."
+        }
+        return nil
     }
 
     var coverSearchQuery: [String: String] {
@@ -66,7 +85,8 @@ struct DefinitionDraft {
         return query
     }
 
-    init(edition: JSON?, proposal: JSON?, related: JSON?, row: JSON?) {
+    init(edition: JSON?, proposal: JSON?, related: JSON?, row: JSON?, reference: ShelfReference) {
+        self.reference = reference
         existing = edition
         self.proposal = proposal
         self.row = row
@@ -83,10 +103,11 @@ struct DefinitionDraft {
             workID = related["workId"].text
         }
         if let row {
-            for key in Self.textKeys + Self.numericKeys where !row[key].isNull {
+            for key in Self.textKeys + Self.numericKeys + Self.classificationFlags where !row[key].isNull {
                 values[key] = CurationLabels.value(row[key])
             }
-            values["publicationType"] = row["kind"].isNull || row["kind"].int != 1 ? "" : "1"
+            if row["kind"] == .number(1) { values["publicationType"] = "1" }
+            else if row["publicationType"].isNull { values["publicationType"] = "" }
         }
         finishAuthorEntry()
     }
@@ -95,7 +116,11 @@ struct DefinitionDraft {
         let value = values[key] ?? ""
         return key == "publisher" ? publishers?.preferredName(for: value) ?? CatalogPublishers.clean(value) : value
     }
+    var publicationType: PublicationType? { Int(self["publicationType"]).flatMap(PublicationType.init(rawValue:)) }
+    func flag(_ key: String) -> Bool { self[key] == "Yes" }
+
     func readOnly(_ key: String) -> Bool {
+        if key == "isRelaunch" && publicationType?.allowsRelaunch != true { return true }
         if locked && ["format", "isbn"].contains(key) { return true }
         if key == "storyArcPart" && StoryReference.assignedID(self["storyArcId"]) == nil { return true }
         guard let row else { return false }
@@ -110,7 +135,11 @@ struct DefinitionDraft {
 
     private func conflictsWithArc(_ key: String, _ proposed: String) -> Bool {
         guard key == "series", let id = StoryReference.assignedID(selectedStoryArc) else { return false }
-        return !ShelfReference.shared.arcs.contains { $0.id == id && $0.series.contains(Int(proposed) ?? -1) }
+        guard let arc = reference.arcs.first(where: { $0.id == id }), let series = Int(proposed),
+              arc.series.contains(series) else { return true }
+        guard let number = Int(self["storyArcPart"]), number > 0,
+              let part = arc.parts.first(where: { $0.number == number }) else { return false }
+        return !(part.series ?? arc.series).contains(series)
     }
 
     mutating func clearSuggestions() {
@@ -125,6 +154,9 @@ struct DefinitionDraft {
         guard !readOnly(key) else { return }
         if key == "isbn" { clearSuggestions() } else { manual.insert(key) }
         if key == "authors" { authorIDs = nil }
+        if key == "publicationType", Int(value).flatMap(PublicationType.init(rawValue:))?.allowsRelaunch != true {
+            values["isRelaunch"] = "No"
+        }
         if key == "storyArcId" && value != selectedStoryArc { values["storyArcPart"] = "" }
         values[key] = value
     }
@@ -165,6 +197,7 @@ struct DefinitionDraft {
             let value = key == "authors" ? CurationLabels.display(key, suggested) : CurationLabels.value(suggested)
             guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   key != "pageCount" || value != "0" else { return nil }
+            if key == "series" && Int(value).flatMap({ reference.series(id: $0) }) == nil { return nil }
             return (key, value)
         }
     }
@@ -175,8 +208,8 @@ struct DefinitionDraft {
         if key == "format", let index = Int(text), CurationLabels.formats.indices.contains(index) {
             return CurationLabels.formats[index]
         }
-        if key == "series", let index = Int(text), CurationLabels.series.indices.contains(index) {
-            return CurationLabels.series[index]
+        if key == "series", let id = Int(text) {
+            return reference.series(id: id)?.name ?? "Unlisted series"
         }
         if key == "publisher" { return publishers?.displayName(for: text) ?? CatalogPublishers.clean(text) }
         if key == "authors" { return CurationLabels.authorCredit(text) }
@@ -222,10 +255,13 @@ struct DefinitionDraft {
         for (key, message) in [("title", "Enter a title."), ("format", "Choose the format of your copy."), ("publicationType", "Choose a publication type."), ("publisher", "Enter the publisher.")] where self[key].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return (key, message)
         }
+        guard publicationType != nil else { return ("publicationType", "Choose a publication type.") }
         if self["isbn"].isEmpty && self["publisherIdentifier"].isEmpty { return ("isbn", "Enter an ISBN or a publisher / issue identifier.") }
         if needsAuthorSelection { return ("authors", "Choose the credited authors from the directory, or add a missing author.") }
+        guard let series = Int(self["series"]), reference.series(id: series) != nil else { return ("series", "Choose a series from the catalog.") }
         if selectedStoryArc.isEmpty { return ("storyArcId", "Choose a story arc or No story arc.") }
         if let arcSeriesIssue { return ("storyArcId", arcSeriesIssue) }
+        if let arcPartIssue { return ("storyArcPart", arcPartIssue) }
         for key in ["pageCount", "storyArcPart"] where !self[key].isEmpty {
             if Int32(self[key]).map({ $0 >= 0 }) != true { return (key, "Enter a nonnegative whole number.") }
         }
@@ -242,7 +278,9 @@ struct DefinitionDraft {
             if let number = Int(self[key]) { fields[key] = .number(Double(number)) }
             else { fields[key] = key == "pageCount" ? .number(0) : .null }
         }
-        fields["kind"] = .number(self["publicationType"] == "1" ? 1 : 0)
+        fields["kind"] = .number(publicationType == .comic ? 1 : 0)
+        fields["isYoungAdult"] = .bool(flag("isYoungAdult"))
+        fields["isRelaunch"] = .bool(publicationType?.allowsRelaunch == true && flag("isRelaunch"))
         fields["coverAssetId"] = self["coverAssetId"].isEmpty ? .null : .string(self["coverAssetId"])
         return .object([
             "metadata": .object(fields),

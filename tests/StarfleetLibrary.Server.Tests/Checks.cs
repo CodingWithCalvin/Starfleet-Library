@@ -380,6 +380,10 @@ try
     }
     if (!browserTests)
     {
+        await using (var referenceScope = factory.Services.CreateAsyncScope())
+            await ReferenceDirectoryChecks.Run(anonymous, clients[3], clients[4],
+                referenceScope.ServiceProvider.GetRequiredService<LibraryDatabase>());
+        Pass("the series and arc directory preserves reference data and protects assignments on approved and pending editions");
         await AuthorDirectoryChecks.Run(anonymous, clients[3], clients[5]);
         await using var authorScope = factory.Services.CreateAsyncScope();
         await AuthorDirectoryChecks.Backfill(authorScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), clients[3]);

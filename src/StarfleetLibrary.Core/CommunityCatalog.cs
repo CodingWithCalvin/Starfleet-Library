@@ -1,6 +1,12 @@
 namespace StarfleetLibrary.Core;
 
-public enum PublicationType { Novel, Comic, Reference, TechnicalManual, Guide, OtherLicensedPublication }
+// Published editions and review snapshots use these numeric IDs.
+public enum PublicationType
+{
+    Novel = 0, Comic = 1, Reference = 2, TechnicalManual = 3, Guide = 4, OtherLicensedPublication = 5,
+    EpisodeNovelization = 6, FilmNovelization = 7, Omnibus = 8, Anthology = 9, OriginalNovel = 10,
+    Novella = 11, ShortStoryCollection = 12, ShortStory = 13
+}
 public enum ReviewState { Pending, Approved, Rejected, Superseded }
 public enum CopyCondition { Poor, Fair, Good, VeryGood, NearMint, Mint }
 
@@ -23,6 +29,9 @@ public sealed record EditionMetadata
     public BookFormat Format { get; init; }
     public BookKind Kind { get; init; }
     public PublicationType PublicationType { get; init; }
+    // Omitted fields from older clients preserve the reviewed edition's classification.
+    public bool? IsYoungAdult { get; init; }
+    public bool? IsRelaunch { get; init; }
     public TrekSeries Series { get; init; } = TrekSeries.Other;
     public string BookNumber { get; init; } = "";
     private string storyArcId = "none";
@@ -33,8 +42,15 @@ public sealed record EditionMetadata
     public string? OfficialSourceUrl { get; init; }
     public string? EligibilityNotes { get; init; }
 
+    private bool SupportsRelaunch => PublicationType is
+        PublicationType.Novel or PublicationType.OriginalNovel or PublicationType.EpisodeNovelization or
+        PublicationType.FilmNovelization or PublicationType.Omnibus or PublicationType.Anthology or
+        PublicationType.Novella or PublicationType.ShortStoryCollection or PublicationType.ShortStory;
+
     public EditionMetadata Normalize(EditionMetadata? previous = null) => this with
     {
+        IsYoungAdult = IsYoungAdult ?? previous?.IsYoungAdult ?? false,
+        IsRelaunch = IsRelaunch ?? (SupportsRelaunch && previous?.IsRelaunch == true),
         Title = Title.Trim(), Authors = CatalogAuthors.Standardize(Authors), Isbn = IsbnUtility.Canonical(Isbn) ?? Isbn.Trim(),
         PublisherIdentifier = PublisherIdentifier.Trim(), Publisher = PublisherNames.Standardize(Publisher), PublicationYear = PublicationYear.Trim(),
         Edition = Edition.Trim(), BookNumber = BookNumber.Trim(),
@@ -45,7 +61,7 @@ public sealed record EditionMetadata
     [System.Text.Json.Serialization.JsonIgnore]
     public string? ValidationError => Validate()?.Message;
 
-    public ValidationIssue? Validate(EditionMetadata? approved = null)
+    public ValidationIssue? Validate(EditionMetadata? approved = null, CatalogReferenceData? references = null)
     {
         var fields = new (string Name, string? Text, int MaxLength)[]
         {
@@ -66,24 +82,31 @@ public sealed record EditionMetadata
         if (EligibilityNotes?.Length > 4000) return new(tooLong, "eligibilityNotes");
         if (!Enum.IsDefined(PublicationType)) return new("Choose a publication type.", "publicationType");
         if ((PublicationType == PublicationType.Comic) != (Kind == BookKind.Comic)) return new("Comic definitions must use the comic publication type.", "publicationType");
+        if (IsRelaunch == true && !SupportsRelaunch)
+            return new("Relaunch applies only to prose fiction and its collections.", "isRelaunch");
         if (string.IsNullOrWhiteSpace(Publisher)) return new("Enter the publisher.", "publisher");
         if (string.IsNullOrWhiteSpace(Isbn) && string.IsNullOrWhiteSpace(PublisherIdentifier)) return new("Enter an ISBN or a publisher/issue identifier.", "isbn");
         if (!string.IsNullOrWhiteSpace(OfficialSourceUrl) && (!Uri.TryCreate(OfficialSourceUrl, UriKind.Absolute, out var source) ||
             source.Scheme != "https" || source.IsLoopback || source.UserInfo.Length != 0 || System.Net.IPAddress.TryParse(source.Host, out _)))
             return new("Use a public HTTPS link for the publisher or license-holder page.", "officialSourceUrl");
         if (CoverAssetId is not null && (CoverAssetId.Length != 64 || CoverAssetId.Any(c => !char.IsAsciiHexDigit(c)))) return new("Choose an uploaded cover.", "coverAssetId");
+        references ??= CatalogReferenceData.Seed;
         var bookError = new Book { Title = Title, Authors = Authors, Isbn = Isbn, Publisher = Publisher,
             PublicationYear = PublicationYear, Edition = Edition, Format = Format, Kind = Kind, Series = Series,
-            BookNumber = BookNumber, StoryArcId = StoryArcId, StoryArcPart = StoryArcPart, PageCount = PageCount }.Validate();
+            BookNumber = BookNumber, StoryArcId = StoryArcId, StoryArcPart = StoryArcPart, PageCount = PageCount }.Validate(references);
         if (bookError is not null) return bookError;
 
         // An unrelated correction can preserve an already published series and arc.
-        if (StoryArcId != "none" && (approved?.Series != Series || approved.StoryArcId != StoryArcId))
+        if (StoryArcId != "none" && (approved?.Series != Series || approved.StoryArcId != StoryArcId || approved.StoryArcPart != StoryArcPart))
         {
-            var arc = StoryArcs.Reference.FirstOrDefault(a => a.Id == StoryArcId);
+            var arc = references.FindArc(StoryArcId);
             if (arc is null) return new("Choose a listed story arc or No story arc.", "storyArcId");
+            var seriesName = references.FindSeries(Series)!.Name;
             if (!StoryArcs.IncludesSeries(arc, Series))
-                return new($"{arc.Name} does not belong to {Series.DisplayName()}. Choose an arc for this series or No story arc.", "storyArcId");
+                return new($"{arc.Name} does not belong to {seriesName}. Choose an arc for this series or No story arc.", "storyArcId");
+            if (StoryArcPart is > 0 && arc.Parts.FirstOrDefault(p => p.Number == StoryArcPart) is { } part &&
+                !StoryArcs.IncludesSeries(arc, part, Series))
+                return new($"Part {part.Number} of {arc.Name} does not belong to {seriesName}. Choose a part for this series.", "storyArcPart");
         }
         return null;
     }

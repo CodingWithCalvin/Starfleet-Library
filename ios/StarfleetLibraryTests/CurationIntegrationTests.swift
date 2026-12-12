@@ -18,7 +18,7 @@ final class CurationIntegrationTests: XCTestCase {
         XCTAssertTrue(session.isSignedIn)
         XCTAssertFalse(session.isAdmin)
 
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil, reference: try await session.refreshReferences())
         draft.edit("title", "Star Trek: Simulator Fixture")
         let author = try CatalogAuthor(await session.post("/api/catalog/authors", .object(["name": .string("Fixture Author")])))
         let matches = try CatalogAuthor.directory(await session.get("/api/catalog/authors", query: ["q": "Fixture Author"]))
@@ -79,7 +79,7 @@ final class CurationIntegrationTests: XCTestCase {
             }
         }
 
-        var revision = DefinitionDraft(edition: nil, proposal: proposal, related: nil, row: nil)
+        var revision = DefinitionDraft(edition: nil, proposal: proposal, related: nil, row: nil, reference: try await session.refreshReferences())
         revision.edit("edition", "Corrected printing")
         let replacement = try await session.post("/api/proposals", revision.submission)
         XCTAssertNotEqual(replacement["id"], created["id"])
@@ -105,7 +105,7 @@ final class CurationIntegrationTests: XCTestCase {
         try await session.refreshAccount()
         XCTAssertTrue(session.isAdmin)
 
-        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil)
+        var draft = DefinitionDraft(edition: nil, proposal: nil, related: nil, row: nil, reference: try await session.refreshReferences())
         draft.edit("title", "Star Trek: Administrator Approval Fixture")
         let author = try CatalogAuthor(await session.post("/api/catalog/authors", .object(["name": .string("Fixture Author")])))
         draft.selectAuthors([author])

@@ -1,3 +1,4 @@
+import {publicationLabel} from './shared/catalog.js';
 import {scanBarcode} from './camera.js';
 import {clearFormError, showFormError} from './form-errors.js';
 
@@ -132,7 +133,7 @@ export function bookScanner({api, escape, cover, formats, viewEdition, submitEdi
   }
   function editionResult(match, index, signedIn) {
     const m = match.edition.metadata;
-    const editionInfo = [formats[m.format], m.kind === 1 ? 'Comic' : '', m.edition, m.publisher, m.publicationYear].filter(Boolean);
+    const editionInfo = [formats[m.format], publicationLabel(m), m.edition, m.publisher, m.publicationYear].filter(Boolean);
     const identifier = m.isbn ? 'ISBN ' + m.isbn : m.publisherIdentifier;
     const related = signedIn && match.related.length ? '<h4>Other editions in your library</h4>' + relatedRows(match.related) : '';
     return `<article class="scan-edition"><div class="scan-book">

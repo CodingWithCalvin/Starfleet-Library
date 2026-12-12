@@ -1,7 +1,6 @@
 import Foundation
 
 enum ShelfText {
-    static let seriesCodes = ["TOS","TNG","DS9","VOY","ENT","DIS","PIC","OTHER","SNW","TITAN","NF","VAN","SEEK","SCE","DTI","LD","PRO","TAS"]
     static let reading = ["Unread", "Reading", "Finished"]
 
     static func label(_ values: [String], _ index: Int) -> String {
@@ -36,17 +35,6 @@ enum ShelfText {
         return result.hasPrefix("the ") ? String(result.dropFirst(4)) : result
     }
 
-    static func series(_ m: JSON) -> Int {
-        let series = m["series"].int
-        guard series == 7 else { return series }
-        var title = words(m["title"].text)
-        if title.hasPrefix("star trek ") { title.removeFirst(10) }
-        let aliases = [("department of temporal investigations",14),("starfleet corps of engineers",13),
-                       ("corps of engineers",13),("new frontier",10),("lower decks",15),("vanguard",11),
-                       ("titan",9),("seekers",12),("prodigy",16),("the animated series",17)]
-        return aliases.first { title == $0.0 || title.hasPrefix($0.0 + " ") }?.1 ?? series
-    }
-
     static func isbn(_ raw: String) -> String? {
         let source = raw.uppercased().filter { !$0.isWhitespace && $0 != "-" }
         var digits = source.compactMap { $0.isASCII ? $0.wholeNumberValue : nil }
@@ -69,7 +57,33 @@ enum ShelfText {
     }
 }
 
-struct StoryReference: Decodable {
+struct CatalogSeries: Decodable, Identifiable, Equatable {
+    let id: Int
+    let name: String
+    let code: String
+    let version: Int
+    let titlePrefixes: [String]
+
+    init(id: Int, name: String, code: String, version: Int, titlePrefixes: [String] = []) {
+        self.id = id
+        self.name = name
+        self.code = code
+        self.version = version
+        self.titlePrefixes = titlePrefixes
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, code, version, titlePrefixes }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(id: values.decode(Int.self, forKey: .id), name: values.decode(String.self, forKey: .name),
+                      code: values.decode(String.self, forKey: .code), version: values.decode(Int.self, forKey: .version),
+                      titlePrefixes: values.decodeIfPresent([String].self, forKey: .titlePrefixes) ?? [])
+    }
+}
+
+struct StoryReference: Decodable, Identifiable, Equatable {
+    let version: Int?
     static func assignedID(_ value: String) -> String? {
         value.isEmpty || value == "none" || value == "auto" ? nil : value
     }
@@ -81,7 +95,7 @@ struct StoryReference: Decodable {
     let omnibusTitles: [String]
     let omnibusIsbns: [String]
 
-    struct Part: Decodable {
+    struct Part: Decodable, Equatable {
         let number: Int
         let title: String
         let isbns: [String]
@@ -112,24 +126,66 @@ struct ArcMembership {
 }
 
 struct ShelfReference {
-    static let shared = ShelfReference(bundle: .main)
-
+    static let empty = ShelfReference(series: [], arcs: [])
+    let series: [CatalogSeries]
     let arcs: [StoryReference]
-    let numbers: [String: RunBook]
-    let numberedISBN: [String: RunBook]
-    let numberedTitle: [String: [RunBook]]
-    init(bundle: Bundle) {
-        let data = bundle.url(forResource: "story-arcs", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
-        arcs = data.flatMap { try? JSONDecoder().decode([StoryReference].self, from: $0) } ?? []
-        let tsv = bundle.url(forResource: "numbered-novels", withExtension: "tsv").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-        let novels: [RunBook] = tsv.split(whereSeparator: \.isNewline).compactMap { line in
-            let f = line.split(separator: "\t").map(String.init)
-            guard f.count == 4, let s = Int(f[0]), let n = Int(f[1]), let isbn = ShelfText.isbn(f[3]) else { return nil }
-            return RunBook(series: s, number: n, title: f[2], isbn: isbn)
+    private let seriesByID: [Int: CatalogSeries]
+    private let prefixes: [(words: String, series: Int)]
+
+    init(series: [CatalogSeries], arcs: [StoryReference]) {
+        self.series = series.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        self.arcs = arcs.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        self.seriesByID = Dictionary(series.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        prefixes = series.flatMap { entry in
+            entry.titlePrefixes.map { (words: ShelfText.words($0), series: entry.id) }
+        }.filter { !$0.words.isEmpty }.sorted { $0.words.count > $1.words.count }
+    }
+
+    init(response: JSON) throws {
+        struct Directory: Decodable {
+            let series: [CatalogSeries]
+            let arcs: [StoryReference]
         }
-        numbers = Dictionary(novels.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
-        numberedISBN = Dictionary(novels.map { ($0.isbn, $0) }, uniquingKeysWith: { $1 })
-        numberedTitle = Dictionary(grouping: novels) { "\($0.series):\(ShelfText.workTitle($0.title))" }
+        let directory = try JSONDecoder().decode(Directory.self, from: JSONEncoder().encode(response))
+        guard !directory.series.isEmpty,
+              Set(directory.series.map(\.id)).count == directory.series.count,
+              Set(directory.arcs.map(\.id)).count == directory.arcs.count else {
+            throw APIError(status: 0, message: "The series and story arc directory could not be read.", field: nil)
+        }
+        self.init(series: directory.series, arcs: directory.arcs)
+    }
+
+    func series(id: Int) -> CatalogSeries? { seriesByID[id] }
+
+    func displaySeries(for metadata: JSON) -> Int {
+        guard !metadata["series"].isNull else { return -1 }
+        let stored = metadata["series"].int
+        guard stored == 7 else { return stored }
+        var title = ShelfText.words(metadata["title"].text)
+        if title.hasPrefix("star trek ") { title.removeFirst(10) }
+        return prefixes.first { title == $0.words || title.hasPrefix($0.words + " ") }?.series ?? stored
+    }
+
+    private static let numbered = NumberedNovels(bundle: .main)
+    var numbers: [String: RunBook] { Self.numbered.numbers }
+    var numberedISBN: [String: RunBook] { Self.numbered.numberedISBN }
+    var numberedTitle: [String: [RunBook]] { Self.numbered.numberedTitle }
+
+    private struct NumberedNovels {
+        let numbers: [String: RunBook]
+        let numberedISBN: [String: RunBook]
+        let numberedTitle: [String: [RunBook]]
+        init(bundle: Bundle) {
+            let tsv = bundle.url(forResource: "numbered-novels", withExtension: "tsv").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+            let novels: [RunBook] = tsv.split(whereSeparator: \.isNewline).compactMap { line in
+                let f = line.split(separator: "\t").map(String.init)
+                guard f.count == 4, let s = Int(f[0]), let n = Int(f[1]), let isbn = ShelfText.isbn(f[3]) else { return nil }
+                return RunBook(series: s, number: n, title: f[2], isbn: isbn)
+            }
+            numbers = Dictionary(novels.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+            numberedISBN = Dictionary(novels.map { ($0.isbn, $0) }, uniquingKeysWith: { $1 })
+            numberedTitle = Dictionary(grouping: novels) { "\($0.series):\(ShelfText.workTitle($0.title))" }
+        }
     }
 
     func arcs(for series: Int) -> [StoryReference] {

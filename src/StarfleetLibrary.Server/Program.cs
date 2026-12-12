@@ -120,6 +120,7 @@ app.UseDefaultFiles(); app.UseStaticFiles();
 AccountAuthentication.Map(app);
 ProfileEndpoints.Map(app);
 CatalogEndpoints.Map(app);
+ReferenceDirectory.Map(app);
 CoverStorage.Map(app);
 ModerationEndpoints.Map(app);
 SpreadsheetImportEndpoints.Map(app);
@@ -133,6 +134,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     var db = scope.ServiceProvider.GetRequiredService<LibraryDatabase>();
     if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
         await DevelopmentDatabase.InitializeAsync(db);
+    await ReferenceDirectory.SeedAsync(db);
     await AuthorDirectory.BackfillAsync(db);
 }
 await app.RunAsync();

@@ -1,4 +1,5 @@
-import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd} from '/shared/catalog.js';
+import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, suggestedNumberEnd, publicationTypes, publicationChoices, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
+import {setSeriesReferences} from './shared/series.js';
 import {buyingGuide, parseNumberedReference} from '/shared/buying-guide.js?v=guide-reasons';
 import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
@@ -6,6 +7,7 @@ import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriend
 import {bookScanner} from './book-scanner.js';
 import {chooseFeaturedCover, featuredComparison} from './featured-covers.js';
 import {editionComparison, editionLinkDescription, linkedEditionButton, linkedEditionList, linkEditions} from './edition-links.js?v=unified-catalog';
+import {showReferenceDirectory} from './reference-directory.js';
 import {adminSections, showMembers} from './admin-members.js?v=unified-catalog';
 import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js';
 import {escape, memberIdentity} from './member-avatar.js';
@@ -14,7 +16,7 @@ import {publisherDirectory, publisherField, publisherPicker} from './publisher-p
 import {showIncompleteMetadata} from './incomplete-metadata.js';
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
 import {renderCatalogTable, toggleCatalogWork} from './catalog-table.js';
-import {publicationTypes, reviewMetadata} from './review-metadata.js';
+import {reviewMetadata} from './review-metadata.js';
 import {watchPopupForm, forgetPopupForm, mayLeavePopup, beginPopupSave, sendingPopupChanges} from './popup-edits.js';
 
 const $ = selector => document.querySelector(selector);
@@ -32,17 +34,19 @@ const titles = {catalog:'Book Catalog',collection:'Collection',wishlist:'Wishlis
 titles.import='Import Collection';
 titles.members='Members';
 titles.reports='Reports';
+titles.references='Series & Story Arcs';
 titles.friends='Friends';
 titles.shared='Shared Collection';
 titles.incomplete='Incomplete Metadata';
 const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'The next additions to your library.',guide:'A quick shopping list of wishes, numbered gaps and missing story parts.',reviews:'Verify the licensing and edition details of proposed books and corrections.',submissions:'Track your definitions and proposed corrections.',profile:''};
 descriptions.members='Find library members and review their account access.';
+descriptions.references='Manage catalog series, story arcs and their numbered parts.';
 descriptions.reports='Review problems reported on book definitions and submissions.';
 descriptions.import='Import your collection and wishlist from an Excel workbook.';
 descriptions.friends='Manage your friends and choose who can see your collection.';
 descriptions.shared='';
 descriptions.incomplete='Find approved editions with missing details and propose a correction for community review.';
-const defaults = () => ({search:'',catalogStatus:'approved',author:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title',first:1,last:97,physical:true});
+const defaults = () => ({search:'',catalogStatus:'approved',author:'',series:'',arc:'',format:'',kind:'',classification:'',reading:'',sort:'title',first:1,last:97,physical:true});
 const pageLayouts = {catalog:'table', collection:'covers', wishlist:'covers', shared:'covers'};
 const layoutValues = ['cards','covers','table'];
 for (const view of Object.keys(pageLayouts)) {
@@ -58,7 +62,7 @@ const memberMenu = accountMenu(() => passwords.login());
 const destinationKey = 'starfleet.signin.destination';
 const filters = () => state.filters[state.view] ??= defaults();
 const approvalsInFlight = new Set();
-const adminViews = ['reports','members'];
+const adminViews = ['members','references','reports'];
 const managingCatalog = () => state.view === 'catalog' && !!state.account?.member?.isAdmin;
 const approvedEdition = e => e.version > 0 && !e.withdrawn;
 function hasCatalogStatus(e, status) {
@@ -194,9 +198,18 @@ function setupFilterDisclosure() {
 }
 
 function snapshotFilters() {
-  const f=filters(); for(const name of ['search','series','arc','format','kind','reading','sort']) f[name]=$('#'+name).value;
+  const f=filters(); for(const name of ['search','series','arc','format','kind','classification','reading','sort']) f[name]=$('#'+name).value;
   if(managingCatalog()) f.catalogStatus=$('#catalog-status').value;
   f.first=Number($('#first').value);f.last=Number($('#last').value);f.physical=$('#physical').checked;
+}
+function applyReferences(directory) {
+  const selected = $('#series').value;
+  state.references = directory;
+  state.arcs = directory.arcs;
+  setSeriesReferences(directory.series);
+  $('#series').innerHTML = options(seriesNames, 'All series');
+  $('#series').value = selected;
+  refreshArcFilter($('#arc').value);
 }
 function arcChoicesForSeries(series) {
   return state.arcs.filter(arc => series === '' || arc.series.includes(Number(series))).map(arc => [arc.id, arc.name]);
@@ -208,7 +221,7 @@ function refreshArcFilter(selected) {
   field.value = choices.some(([id]) => id === selected) ? selected : '';
 }
 function restoreFilters() {
-  const f=filters();for(const name of ['search','series','format','kind','reading','sort','first','last']) $('#'+name).value=f[name];
+  const f=filters();for(const name of ['search','series','format','kind','classification','reading','sort','first','last']) $('#'+name).value=f[name];
   refreshArcFilter(f.arc);
   f.arc = $('#arc').value;
   $('#layout').value=pageLayouts[state.view] ?? 'covers';
@@ -274,11 +287,12 @@ async function navigate(view, push=true) {
   const navView=sharedRoute?.type==='friend'?'friends':adminViews.includes(view)?'members':view;
   document.querySelectorAll('nav [data-view]').forEach(b => b.setAttribute('aria-current',b.dataset.view===navView?'page':'false'));
   $('#controls').hidden=adminViews.includes(view)||['profile','reviews','submissions','import','friends','shared','incomplete'].includes(view);
-  $('#submit-book').hidden=['reports','members','profile','import','friends','shared','incomplete'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
+  $('#submit-book').hidden=adminViews.includes(view)||['profile','import','friends','shared','incomplete'].includes(view);$('#print').hidden=!['guide','wishlist'].includes(view);
   $('#share-collection').hidden=view!=='collection'||!state.account?.member;
   $('#scan-button').hidden=!['collection','wishlist','guide','catalog'].includes(view)||(view!=='catalog'&&!state.account?.member);
   $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog','shared'].includes(view);
   $('#reading').closest('label').hidden=view==='shared';
+  $('#classification').closest('label').hidden=view==='guide';
   $('#sort option[value="newest"]').hidden=view==='shared';
   restoreFilters();message('');$('#result-count').textContent='';
   if(view==='profile' && !state.account?.member){
@@ -476,11 +490,11 @@ function render() {
       return;
     }
     const showCondition=state.view==='collection'&&rows.some(r=>physicalFormat(r.book.format));
-    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${showCondition?'<th>Condition</th>':''}${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button>${catalogLinkIndicator(r.edition)}</td><td>${authorLinks(r.book)}</td><td>${seriesCodes[r.book.series]} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}${r.book.kind===1?' · COMIC':''}</td>${showCondition?`<td>${physicalFormat(r.book.format)?copyCondition(r.copy,r.book.format)||'Not graded':''}</td>`:''}${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${showCondition?'<th>Condition</th>':''}${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button>${catalogLinkIndicator(r.edition)}<small class="list-classification">${escape(publicationLabel(r.book))}</small></td><td>${authorLinks(r.book)}</td><td>${escape(seriesCodes.get(r.book.series) ?? '—')} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}</td>${showCondition?`<td>${physicalFormat(r.book.format)?copyCondition(r.copy,r.book.format)||'Not graded':''}</td>`:''}${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
   } else if(pageLayouts[state.view]==='cards') {
     $('#content').innerHTML=`<div class="card-grid">${rows.map(r=>{
       const condition=copyCondition(r.copy,r.book.format);
-      const card = `<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${cover(r.book,'thumb')}<span><small>${seriesCodes[r.book.series]??'—'} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]??'Unknown format'}${r.book.kind===1?' · COMIC':''}${admin && (!approvedEdition(r.edition)||r.edition.pendingProposalId)?' · '+catalogStatus(r.edition):''}${condition?' · '+condition:''}${shared&&r.count>1?' · '+r.count+' copies':''}</small></span></button>`;
+      const card = `<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${cover(r.book,'thumb')}<span><small>${escape(seriesCodes.get(r.book.series) ?? '—')} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]??'Unknown format'}${publicationLabel(r.book)?' · '+escape(publicationLabel(r.book)):''}${admin && (!approvedEdition(r.edition)||r.edition.pendingProposalId)?' · '+catalogStatus(r.edition):''}${condition?' · '+condition:''}${shared&&r.count>1?' · '+r.count+' copies':''}</small></span></button>`;
       const indicator = catalogLinkIndicator(r.edition);
       return indicator ? `<div class="catalog-linked-card">${card}${indicator}</div>` : card;
     }).join('')}</div>`;
@@ -519,7 +533,7 @@ function renderGuide() {
       item.formats.some(matches) || item.ownedFormats.some(matches)));
 
   $('#first').disabled = $('#last').disabled = series === null;
-  const run = series === null ? 'numbered series you’ve started' : `${seriesCodes[series]} #${f.first}–${f.last}`;
+  const run = series === null ? 'numbered series you’ve started' : `${seriesCodes.get(series)} #${f.first}–${f.last}`;
   const arc = state.arcs.find(a => a.id === f.arc);
   const scope = format !== null ? `Looking for ${formats[format].toLowerCase()} editions.` :
     f.physical ? 'Looking for paperbacks and hardcovers.' : 'Print gaps stay on the list. Other formats can add entries.';
@@ -599,7 +613,7 @@ function showSharedEdition(id,workId) {
   const item=state.shared?.editions.find(e=>e.id===id);
   if(!item)return;
   const m=item.metadata;
-  const details=[['Series',seriesNames[m.series]],['Series number',m.bookNumber],['Story / arc',arcLabel(state.arcs,m)],['Type',m.kind===1?'Comic':'Book']];
+  const details=[['Series',seriesNames.get(m.series)],['Series number',m.bookNumber],['Story / arc',arcLabel(state.arcs,m)],['Publication type',publicationLabel(m) || (m.kind===1?'Comic':'Book')]];
   const editions=workId?state.shared.editions.filter(e=>e.workId===workId):[item];
   modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<dl>${m.authors?'<dt>Author</dt><dd>'+authorLinks(m,true)+'</dd>':''}${details.filter(([,v])=>v!==undefined&&v!==null&&v!=='').map(([label,value])=>`<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join('')}</dl></div>
     <h3 class="form-section">Editions in this collection</h3><ul class="shared-editions">${editions.map(({metadata:book,count})=>`<li><strong>${escape(formats[book.format])}${count>1?' ×'+count:''}</strong> ${escape([book.publisher,book.publicationYear].filter(Boolean).join(' · '))}${book.isbn?'<small>ISBN '+escape(book.isbn)+'</small>':''}</li>`).join('')}</ul>`);
@@ -612,7 +626,7 @@ function showEdition(id,copyId,workId,management) {
   const available=!!e.version && !withdrawn;
   const admin=!!state.account.member?.isAdmin;
   const m=e.metadata, copies=activeCopies().filter(c=>{const d=edition(c.editionId);return d&&(workId?d.workId===workId:d.id===id);});
-  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${authorLinks(m,true)}</p><dl><dt>Series / number</dt><dd>${escape(seriesNames[m.series])}${m.bookNumber?' · #'+escape(m.bookNumber):''}</dd><dt>Edition</dt><dd>${escape([formats[m.format],m.publisher,m.publicationYear].filter(Boolean).join(' · ')||'Unknown')}</dd><dt>ISBN / publisher identifier</dt><dd>${escape(m.isbn||m.publisherIdentifier)}</dd><dt>Publication type</dt><dd>${escape(publicationTypes[m.publicationType]??'Unknown')}</dd></dl></div></div>
+  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${authorLinks(m,true)}</p><dl><dt>Series / number</dt><dd>${escape(seriesNames.get(m.series))}${m.bookNumber?' · #'+escape(m.bookNumber):''}</dd><dt>Edition</dt><dd>${escape([formats[m.format],m.publisher,m.publicationYear].filter(Boolean).join(' · ')||'Unknown')}</dd><dt>ISBN / publisher identifier</dt><dd>${escape(m.isbn||m.publisherIdentifier)}</dd><dt>Publication type</dt><dd>${escape(publicationLabel(m) || 'Unknown')}</dd></dl></div></div>
     ${catalogLinkIndicator(e)}
     ${withdrawn?'<p class="notice">This definition has been withdrawn. Existing owners keep their copies.</p>':''}
     <div class="actions">${state.account.member&&available?`<button class="primary" data-add="0" data-id="${e.id}">Add owned copy</button><button data-add="1" data-id="${e.id}">Add to wishlist</button><button data-correct="${e.id}">Propose correction</button><button data-related="${e.id}">Submit another format</button>`:!state.account.member?'<button data-action="signin">Sign in to add this book</button>':''}</div>
@@ -682,7 +696,8 @@ function connectStoryArc(form, metadata, approved, locked) {
     const choices = arcChoicesForSeries(series.value);
     const incompatible = hasStoryArc(selected) && !choices.some(([id]) => id === selected);
     const saved = incompatible && approved?.storyArcId === selected && approved.series === Number(series.value);
-    const name = state.arcs.find(item => item.id === selected)?.name || selected;
+    const activeArc = state.arcs.find(item => item.id === selected);
+    const name = activeArc?.name || selected;
     if (saved) choices.push([selected, name + ' (saved on this edition)']);
     choices.push(['none', 'No story arc']);
     arc.innerHTML = choiceOptions(choices, 'Choose a story arc');
@@ -690,6 +705,8 @@ function connectStoryArc(form, metadata, approved, locked) {
     arc.value = incompatible && !saved ? '' : selected;
     part.disabled = !hasStoryArc(arc.value);
     part.value = part.disabled ? '' : partValue;
+    const eligibleParts = (activeArc?.parts || []).filter(item => !item.series || item.series.includes(Number(series.value)));
+    form.querySelector('#arc-part-choices').replaceChildren(...eligibleParts.map(item => new Option(item.title,String(item.number))));
     hint.textContent = saved ? 'This edition has a saved arc outside its series. You can keep it or choose another.' :
       incompatible ? name + ' does not belong to this series. Choose a matching arc or select “No story arc”.' : '';
     hint.hidden = !hint.textContent;
@@ -960,7 +977,9 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       <small id="catalog-title-hint">${titleHint}</small>
       ${catalogTitleStandard}
     </div>
-    ${authorPickerField}<label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><div><label>Story / arc collection<select name="storyArcId" aria-describedby="arc-hint" required></select></label><small id="arc-hint" role="status" hidden></small></div><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000"></label>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
+    ${authorPickerField}<label>Format<select name="format" ${locked?'disabled':''}>${options(formats)}</select></label><div class="publication-fields"><label>Publication type<select name="publicationType">${options(publicationTypes)}</select></label>
+      <label class="check"><input type="checkbox" name="isYoungAdult">Young adult audience</label>
+      <label class="check"><input type="checkbox" name="isRelaunch">Relaunch</label></div><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><div><label>Story / arc collection<select name="storyArcId" aria-describedby="arc-hint" required></select></label><small id="arc-hint" role="status" hidden></small></div><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000" list="arc-part-choices"></label><datalist id="arc-part-choices"></datalist>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section cover-artwork"><legend>COVER ARTWORK</legend>
       <div id="cover-preview"></div>
       <label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-file-hint"></label>
@@ -1009,8 +1028,18 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   }
   for (const [key, value] of Object.entries(m)) {
     const field = form.elements[key];
-    if (field && field.type !== 'file') field.value = value ?? '';
+    if (field?.type === 'checkbox') field.checked = value === true;
+    else if (field && field.type !== 'file') field.value = value ?? '';
   }
+  const {publicationType, isRelaunch} = form.elements;
+  let relaunch = isRelaunch.checked;
+  function refreshRelaunch() {
+    isRelaunch.disabled = publicationType.value === '' || !supportsRelaunch(Number(publicationType.value));
+    isRelaunch.checked = !isRelaunch.disabled && relaunch;
+  }
+  publicationType.addEventListener('change',refreshRelaunch);
+  isRelaunch.addEventListener('change',() => { relaunch = isRelaunch.checked; });
+  refreshRelaunch();
   const refreshSeriesArcs = connectStoryArc(form, m, existing?.metadata ?? proposal?.current?.metadata, locked);
   const authorField = form.elements.authors;
   const authors = authorPicker(form, api, m, existing?.metadata ?? proposal?.current?.metadata, !!validationRow && !validationRow.isbn);
@@ -1155,6 +1184,8 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     for(const key of ['title','authors','isbn','publisherIdentifier','publicationYear','edition','bookNumber','storyArcId','officialSourceUrl','eligibilityNotes'])m[key]=form.elements[key].value;
     if (original && !original.storyArcId && m.storyArcId === 'none') m.storyArcId = '';
     for(const key of ['format','publicationType','series','pageCount'])m[key]=Number(form.elements[key].value);
+    m.isYoungAdult=form.elements.isYoungAdult.checked;
+    m.isRelaunch=form.elements.isRelaunch.checked;
     m.kind=m.publicationType===1?1:0;m.storyArcPart=form.elements.storyArcPart.value===''?null:Number(form.elements.storyArcPart.value);
     const path=validationRow?`/api/spreadsheet-imports/validation/${validationRow.id}/submit`:'/api/proposals';
     await api(path,'POST',{metadata:m,editionId:existing?.id||proposal?.editionId||null,baseVersion:existing?.version??proposal?.baseVersion??0,supersedes:proposal?.id||null,workId:form.elements.workId?.value||null});
@@ -1387,7 +1418,7 @@ function metadataDetails(m, resolvedArc = '') {
   const hasArc = hasStoryArc(m.storyArcId);
   const arcName = hasArc ? state.arcs.find(a => a.id === m.storyArcId)?.name || 'Unlisted story arc (' + m.storyArcId + ')' : 'No story arc';
   const arcRows=resolvedArc ? [['Story / arc',resolvedArc]] : [['Story / arc',arcName],['Part',hasArc ? (m.storyArcPart===0?'Omnibus':m.storyArcPart) : null]];
-  const rows=[['Title',m.title],['Authors',m.authors],['ISBN',m.isbn],['Publisher identifier',m.publisherIdentifier],['Format',formats[m.format]],['Publication type',publicationTypes[m.publicationType]],['Series',seriesNames[m.series]],['Series number',m.bookNumber],...arcRows,['Publisher',m.publisher],['Year',m.publicationYear],['Edition',m.edition],['Pages',m.pageCount||'Unknown']];
+  const rows=[['Title',m.title],['Authors',m.authors],['ISBN',m.isbn],['Publisher identifier',m.publisherIdentifier],['Format',formats[m.format]],['Publication type',publicationLabel(m)],['Series',seriesNames.get(m.series)],['Series number',m.bookNumber],...arcRows,['Publisher',m.publisher],['Year',m.publicationYear],['Edition',m.edition],['Pages',m.pageCount||'Unknown']];
   return `<dl class="metadata">${rows.filter(([,v])=>v!==null&&v!==undefined&&v!=='').map(([k,v])=>`<div><dt>${escape(k)}</dt><dd>${escape(v)}</dd></div>`).join('')}</dl>`;
 }
 async function showHistory(id) {
@@ -1471,6 +1502,20 @@ async function renderAdmin() {
   const overview=await api('/api/admin/overview');
   if(generation!==state.generation)return;
   const sections=adminSections(state.view, overview.reports);
+  if(state.view==='references') {
+    const directory=await api('/api/catalog/references');
+    if(generation!==state.generation)return;
+    applyReferences(directory);
+    const show = () => showReferenceDirectory({content:$('#content'),sections,directory:state.references,api,busy,modal,closeModal,
+      saved:(kind,updated) => {
+        const records = state.references[kind].filter(record => record.id !== updated.id);
+        applyReferences({...state.references,[kind]:[...records,updated]});
+        show();
+        message(updated.name+' saved.');
+      }});
+    show();
+    return;
+  }
   if(state.view==='reports')return renderReports(sections, overview.reports, generation);
   if(state.view==='members')return showMembers({api, member:state.account.member, sections, busy, escape, modal, closeModal, message, current:()=>state.generation===generation});
 }
@@ -1568,7 +1613,7 @@ async function start() {
     try { localStorage.setItem('starfleet.layout.' + state.view, layout); } catch {}
     if(state.account?.member||['catalog','shared'].includes(state.view)) render();
   };
-  for(const id of ['series','arc','format','kind','reading','sort','first','last','physical','catalog-status'])$('#'+id).onchange=()=>{
+  for(const id of ['series','arc','format','kind','classification','reading','sort','first','last','physical','catalog-status'])$('#'+id).onchange=()=>{
     if (id === 'series') refreshArcFilter($('#arc').value);
     if(state.view==='guide') updateGuideFilters(id);
     snapshotFilters();
@@ -1694,9 +1739,10 @@ async function loadPage() {
 }
 
 async function loadInitialView() {
-  const [account,arcs,reference]=await Promise.all([api('/api/account'),fetch('/shared/story-arcs.json').then(r=>r.json()),fetch('/shared/numbered-novels.tsv').then(r=>r.text())]);
-  applyAccount(account);state.arcs=arcs;state.novels=parseNumberedReference(reference);
-  $('#series').innerHTML=options(seriesNames,'All series');$('#format').innerHTML=options(formats,'All formats');$('#reading').innerHTML=options(readingStates,'All reading states');
+  const [account,directory,reference]=await Promise.all([api('/api/account'),api('/api/catalog/references'),fetch('/shared/numbered-novels.tsv').then(r=>r.text())]);
+  applyAccount(account);applyReferences(directory);state.novels=parseNumberedReference(reference);
+  $('#classification').innerHTML=choiceOptions(publicationChoices,'All classifications');
+  $('#format').innerHTML=options(formats,'All formats');$('#reading').innerHTML=options(readingStates,'All reading states');
   // Preserve filters separately for each view; opening and closing details never resets them.
   restoreFilters();const query=new URLSearchParams(location.search);
   await navigate(viewFromLocation(query.has('definition')?'catalog':account.member?'collection':'catalog'),false);

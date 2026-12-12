@@ -100,6 +100,19 @@ for (const device of [
         }));
         expect(widths.field, 'The Series field must fit the phone form with a long option selected').toBeLessThanOrEqual(widths.form + 1);
         expect(widths.overflow, 'The definition dialog should scroll vertically only').toBeLessThanOrEqual(1);
+
+        const publication = dialog.getByRole('combobox', {name:'Publication type',exact:true});
+        await publication.selectOption({label:'Other licensed publication'});
+        const layout = await publication.evaluate(select => {
+          // Exercise wider system font metrics even when the host's default font is narrow.
+          select.style.fontFamily = 'monospace';
+          select.style.fontSize = '18px';
+          const field = select.getBoundingClientRect(), form = select.form.getBoundingClientRect();
+          const dialog = select.closest('dialog');
+          return {right:field.right, formRight:form.right, overflow:dialog.scrollWidth-dialog.clientWidth};
+        });
+        expect(layout.right, 'The publication picker must stay within the form').toBeLessThanOrEqual(layout.formRight + 1);
+        expect(layout.overflow).toBeLessThanOrEqual(1);
       }
 
       await publisherChoice.click();

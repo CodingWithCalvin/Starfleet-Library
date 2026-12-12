@@ -94,12 +94,11 @@ struct EditionScreen: View {
                         LinkedEditionsScreen(editionID: id) { linked in CatalogBookScreen(id: linked["id"].text, edition: linked) }
                     } label: { Label(label, systemImage: "link") }
                 }
-                let row = ShelfRow(edition: edition)
-                fact("Series", ShelfText.label(CurationLabels.series, row.series))
+                let row = ShelfRow(edition: edition, reference: session.references)
+                fact("Series", row.seriesName)
                 fact("Series number", m["bookNumber"].text)
                 fact("Story / arc", row.arcLabel)
-                if !m["publicationType"].isNull { fact("Publication type", ShelfText.label(CurationLabels.types, m["publicationType"].int)) }
-                else if m["kind"].int == 1 { fact("Type", "Comic") }
+                fact("Publication type", row.classification.label)
                 fact("ISBN", m["isbn"].text)
                 fact("Publisher identifier", m["publisherIdentifier"].text)
                 fact("Publisher", m["publisher"].text)

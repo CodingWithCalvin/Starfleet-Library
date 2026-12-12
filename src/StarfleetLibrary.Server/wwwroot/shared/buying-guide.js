@@ -42,8 +42,8 @@ function shelfIndex(entries, arcs, numbers) {
   const reports = arcs.map(arc => {
     const report = storyArcReport(normalized, arcs, arc, null);
     const slots = report.slots.map(({part, owned, wishlist}) => {
-      const isbn = part.isbns.map(arcIsbnKey).find(Boolean) ?? '';
-      const number = part.isbns.map(value => numbers.byIsbn.get(arcIsbnKey(value))).find(Boolean) ??
+      const isbn = (part.isbns || []).map(arcIsbnKey).find(Boolean) ?? '';
+      const number = (part.isbns || []).map(value => numbers.byIsbn.get(arcIsbnKey(value))).find(Boolean) ??
         numbers.lookup({title:part.title, series:(part.series ?? arc.series)[0]});
       const key = number ? numberKey(number.series, number.number) : `arc:${arc.id}:${part.number}`;
       for (const {book} of [...owned, ...wishlist]) {
@@ -114,14 +114,14 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
         continue;
       }
       const started = startedSeries.has(run);
-      const context = started ? `You own other numbered ${seriesCodes[run]} books.` : `You selected the ${seriesCodes[run]} numbered range.`;
+      const context = started ? `You own other numbered ${seriesCodes.get(run)} books.` : `You selected the ${seriesCodes.get(run)} numbered range.`;
       for (let number = start; number <= end; number++) {
         const key = numberKey(run, number);
         const novel = numbers.byNumber.get(key);
         if (arcId && !selectedArcKeys.has(key)) continue;
         const held = ownership.get(key);
         if (held && [...held.individual, ...held.omnibus].some(scope.matches)) continue;
-        const label = `${seriesCodes[run]} #${number}`;
+        const label = `${seriesCodes.get(run)} #${number}`;
         addGap(key, novel?.title ?? label + ' (title unknown)', novel?.isbn ?? '', 'Missing ' + label, context, started, scope);
       }
     }

@@ -63,6 +63,7 @@ struct ShelfRow: Identifiable {
     let edition: JSON
     let copy: JSON
     let series: Int
+    let classification: PublicationClassification
     let membership: ArcMembership
     let arcLabel: String
     let searchTerms: [String]
@@ -75,17 +76,25 @@ struct ShelfRow: Identifiable {
     var format: Int { metadata["format"].isNull ? -1 : metadata["format"].int }
     var formatLabel: String { ShelfText.label(CurationLabels.formats, format) }
     var condition: CopyCondition? { CopyCondition.saved(on: copy, format: metadata["format"]) }
+    let seriesName: String
+    let seriesCode: String
     var seriesLabel: String {
         let number = metadata["bookNumber"].text
-        return ShelfText.label(ShelfText.seriesCodes, series) + (number.isEmpty ? "" : " #\(number)")
+        return seriesCode + (number.isEmpty ? "" : " #\(number)")
     }
-    var typeLabel: String { metadata["kind"].int == 1 ? "COMIC · \(seriesLabel)" : seriesLabel }
+    var typeLabel: String {
+        let publication = classification.type == .comic ? classification.label.replacingOccurrences(of: "comic", with: "COMIC", options: .caseInsensitive) : classification.label
+        return [publication, seriesLabel].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
-    init(edition: JSON, copy: JSON = .null, reference: ShelfReference = .shared) {
+    init(edition: JSON, copy: JSON = .null, reference: ShelfReference) {
         self.edition = edition
         self.copy = copy
         let m = edition["metadata"]
-        let mainSeries = m["series"].isNull ? -1 : ShelfText.series(m)
+        classification = PublicationClassification(m)
+        let mainSeries = reference.displaySeries(for: m)
+        seriesName = reference.series(id: mainSeries)?.name ?? "Unknown"
+        seriesCode = reference.series(id: mainSeries)?.code ?? "Unknown"
         series = mainSeries
         let membership = reference.memberships(m)
         self.membership = membership
@@ -104,16 +113,16 @@ struct ShelfRow: Identifiable {
             arcLabel = ""
         }
         let fields = ["title","authors","isbn","publisherIdentifier","bookNumber"].map { m[$0].text }
-        let labels = [ShelfText.label(CurationLabels.series, mainSeries), ShelfText.label(ShelfText.seriesCodes, mainSeries), m["kind"].int == 1 ? "COMIC" : "", arcLabel]
-        searchTerms = (fields + labels).map(ShelfText.searchable)
+        let labels = [seriesName, seriesCode, m["kind"].int == 1 ? "COMIC" : "", arcLabel]
+        searchTerms = (fields + labels + classification.searchLabels).map(ShelfText.searchable)
     }
 
-    static func copies(_ data: JSON, ownership: Int? = nil) -> [ShelfRow] {
+    static func copies(_ data: JSON, ownership: Int? = nil, reference: ShelfReference) -> [ShelfRow] {
         let editions = Dictionary(data["editions"].items.map { ($0["id"].text, $0) }, uniquingKeysWith: { $1 })
         return data["copies"].items.compactMap { c in
             guard !c["deleted"].flag, ownership == nil || ownership == c["ownership"].int,
                   let e = editions[c["editionId"].text] else { return nil }
-            return ShelfRow(edition: e, copy: c)
+            return ShelfRow(edition: e, copy: c, reference: reference)
         }
     }
 }
@@ -124,16 +133,15 @@ enum ShelfSort: String, CaseIterable {
 
 struct ShelfFilter: Equatable {
     var author: CatalogAuthor? = nil
-    var series = -1 {
-        didSet {
-            if series != oldValue && !arc.isEmpty && !ShelfReference.shared.arcs(for: series).contains(where: { $0.id == arc }) {
-                arc = ""
-            }
-        }
+    var series = -1
+    mutating func selectSeries(_ id: Int, reference: ShelfReference) {
+        series = id
+        if !arc.isEmpty && !reference.arcs(for: id).contains(where: { $0.id == arc }) { arc = "" }
     }
     var arc = ""
     var format = -1
     var kind = -1
+    var publication: PublicationFilter = .all
     var reading = -1
     var sort: ShelfSort = .title
 
@@ -143,6 +151,7 @@ struct ShelfFilter: Equatable {
             (author.map { (CatalogAuthor.orderedIDs(r.metadata) ?? []).contains($0.id) } ?? true)
             && (series < 0 || series == r.series) && (arc.isEmpty || r.membership.arcs.contains(arc))
             && (format < 0 || format == r.format) && (kind < 0 || kind == r.metadata["kind"].int)
+            && r.classification.matches(publication)
             && (reading < 0 || r.copy["readingStatus"].int == reading)
             && (query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!key.isEmpty && r.searchTerms.contains { $0.contains(key) }))
         }.sorted { a, b in
@@ -154,7 +163,7 @@ struct ShelfFilter: Equatable {
                 let c = a.copy["addedAt"].text.compare(b.copy["addedAt"].text)
                 if c != .orderedSame { return c == .orderedDescending }
             case .series:
-                let c = ShelfText.label(CurationLabels.series, a.series).localizedStandardCompare(ShelfText.label(CurationLabels.series, b.series))
+                let c = a.seriesName.localizedStandardCompare(b.seriesName)
                 if c != .orderedSame { return c == .orderedAscending }
                 let n = a.metadata["bookNumber"].text.localizedStandardCompare(b.metadata["bookNumber"].text)
                 if n != .orderedSame { return n == .orderedAscending }

@@ -86,8 +86,8 @@ final class EditionLinkTests: XCTestCase {
         XCTAssertTrue(sameArc.fields.isEmpty)
         XCTAssertEqual(ProposalMetadataReview.display("storyArcId", .string("none")), "No story arc")
         XCTAssertEqual(ProposalMetadataReview.display("storyArcPart", .number(0)), "Omnibus")
-        let arc = try XCTUnwrap(ShelfReference.shared.arcs.first)
-        XCTAssertEqual(ProposalMetadataReview.display("storyArcId", .string(arc.id)), arc.name)
+        let arc = try XCTUnwrap(ShelfReference.fixture.arcs.first)
+        XCTAssertEqual(ProposalMetadataReview.display("storyArcId", .string(arc.id), reference: .fixture), arc.name)
     }
 
     private func edition(id: String, work: String, version: Int, isbn: String, kind: Int = 0, cover: String = "") -> JSON {
@@ -145,7 +145,7 @@ final class EditionLinkTests: XCTestCase {
             XCTAssertNil(JSON.object(fields).linkedEditionLabel)
         }
         fields["linkedEditionCount"] = .number(2)
-        let visible = [ShelfRow(edition: .object(fields))]
+        let visible = [ShelfRow(edition: .object(fields), reference: .fixture)]
         let group = try XCTUnwrap(ShelfGroup.group(visible).first)
         XCTAssertEqual(group.representative.edition.linkedEditionLabel, "2 linked editions")
     }
@@ -154,12 +154,12 @@ final class EditionLinkTests: XCTestCase {
         let owned = edition(id: "owned", work: "work", version: 1, isbn: "9780671527037", cover: "owned-art")
         var fields = owned.fields
         fields["featuredCoverAssetId"] = .string("art-from-another-edition")
-        let row = ShelfRow(edition: .object(fields))
+        let row = ShelfRow(edition: .object(fields), reference: .fixture)
         let group = try XCTUnwrap(ShelfGroup.group([row]).first)
         XCTAssertEqual(group.coverAssetID, "art-from-another-edition")
         XCTAssertEqual(group.representative.metadata["coverAssetId"], .string("owned-art"))
         XCTAssertEqual(group.rows.count, 1)
         XCTAssertEqual(group.formatBadges, ["Paperback"])
-        XCTAssertEqual(ShelfGroup.group([ShelfRow(edition: owned)]).first?.coverAssetID, "owned-art")
+        XCTAssertEqual(ShelfGroup.group([ShelfRow(edition: owned, reference: .fixture)]).first?.coverAssetID, "owned-art")
     }
 }

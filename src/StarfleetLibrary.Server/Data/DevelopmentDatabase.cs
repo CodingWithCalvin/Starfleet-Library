@@ -22,7 +22,8 @@ internal static class DevelopmentDatabase
         {
             nameof(db.PasswordAccounts), nameof(db.EmailTickets), nameof(db.SpreadsheetCandidates), nameof(db.SpreadsheetCopies),
             nameof(db.SharingProfiles), nameof(db.Friendships), nameof(db.MemberProfiles), nameof(db.EditionWorkLinks),
-            nameof(db.WorkCoverPreferences), nameof(db.WorkCoverChoices), nameof(db.Authors), nameof(db.EditionAuthors)
+            nameof(db.WorkCoverPreferences), nameof(db.WorkCoverChoices), nameof(db.Authors), nameof(db.EditionAuthors),
+            nameof(db.Series), nameof(db.StoryArcs), nameof(db.ArcSeries)
         };
         missing.ExceptWith(tables);
         if (missing.Count != 0)

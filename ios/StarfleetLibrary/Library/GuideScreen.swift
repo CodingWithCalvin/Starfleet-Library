@@ -86,13 +86,16 @@ struct GuideScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .refreshable { await load() }
+        .refreshable {
+                do { try await session.refreshReferences(); await load() }
+                catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            }
     }
 
     private var summary: String {
         let f = filter.shelf
-        let run = f.series >= 0 ? "\(ShelfText.label(ShelfText.seriesCodes, f.series)) #\(filter.first)–\(filter.last)" : "numbered series you’ve started"
-        let arc = ShelfReference.shared.arcs.first { $0.id == f.arc }?.name ?? "story arcs you’ve started"
+        let run = f.series >= 0 ? "\(session.references.series(id: f.series)?.code ?? "Unknown") #\(filter.first)–\(filter.last)" : "numbered series you’ve started"
+        let arc = session.references.arcs.first { $0.id == f.arc }?.name ?? "story arcs you’ve started"
         let scope = f.format >= 0 ? "Looking for \(ShelfText.label(CurationLabels.formats, f.format).lowercased()) editions." : filter.printOnly ? "Looking for paperbacks and hardcovers." : "Includes print gaps and gaps in other formats."
         return "Your wishlist plus gaps in \(run) and \(arc). \(scope)"
     }
@@ -100,7 +103,7 @@ struct GuideScreen: View {
     private var filters: some View {
         NavigationStack {
             Form {
-                ShelfFilterFields(filter: $filter.shelf, showSort: false)
+                ShelfFilterFields(filter: $filter.shelf, showSort: false, showPublication: false)
                 Section("Numbered runs") {
                     Toggle("Print editions only", isOn: $filter.printOnly)
                     LabeledContent("First number") {
@@ -136,7 +139,10 @@ struct GuideScreen: View {
         error = ""
         do {
             let data = try await session.get("/api/collection")
-            let next = await Task.detached(priority: .userInitiated) { GuideProjection(rows: ShelfRow.copies(data)) }.value
+            let reference = session.references
+            let next = await Task.detached(priority: .userInitiated) {
+                GuideProjection(rows: ShelfRow.copies(data, reference: reference), reference: reference)
+            }.value
             guard !Task.isCancelled && request == requestID else { return }
             projection = next
             projectionID = UUID()

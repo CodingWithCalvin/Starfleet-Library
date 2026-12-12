@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {reviewMetadata} from '../src/StarfleetLibrary.Server/wwwroot/review-metadata.js';
+import {setSeriesReferences} from '../src/StarfleetLibrary.Server/wwwroot/shared/series.js';
+setSeriesReferences(JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/ReferenceData/series.json', import.meta.url))));
 
 const arcs = [{id:'dominion-war',name:'The Dominion War'}];
 const old = {title:'A Fury Scorned', authors:'Pamela Sargent, George Zebrowski', format:2,
