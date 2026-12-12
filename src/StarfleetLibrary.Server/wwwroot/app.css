@@ -369,6 +369,6 @@ td .linked-edition-count { display: flex; width: max-content; }
 
 .list-classification { display:block; color:var(--muted); font-size:.8rem; }
 .list-classification:empty { display:none; }
-.publication-fields { display:grid; align-content:start; gap:.4rem; }
+.publication-fields { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:.4rem; }
 .publication-fields label.check { align-items:center; }
 .publication-fields label.check input { margin:0; }
