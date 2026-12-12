@@ -1,0 +1,102 @@
+import {expect, test} from '@playwright/test';
+import {randomUUID} from 'node:crypto';
+
+async function catalog(page) {
+  const workId=randomUUID();
+  const edition = (format,isbn,cover) => ({
+    id:randomUUID(), version:2, workId, metadata:{
+      title:'The Test Run', authors:'Jo Rivera', isbn, format, publisher:'Pocket Books',
+      publicationYear:'2026', series:1, bookNumber:'2', kind:0, publicationType:10, coverAssetId:cover
+    }
+  });
+  const paperback=edition(0,'9780306406157','paper'), hardback=edition(1,'9780671687083','hard'), ebook=edition(2,'9780743421218','digital');
+  const editions=[paperback,hardback,ebook];
+  const copies=[{id:randomUUID(),editionId:ebook.id,ownership:0,notes:''}];
+  await page.route('**/api/account',route=>route.fulfill({json:{member:{id:randomUUID(),displayName:'Shopper',hasPassword:true}}}));
+  await page.route('**/api/collection', async route=>{
+    if (route.request().method()==='POST') {
+      const copy=route.request().postDataJSON();
+      copies.push(copy);
+      await route.fulfill({json:copy});
+    } else await route.fulfill({json:{copies,editions:editions.filter(e=>copies.some(c=>c.editionId===e.id)),withdrawn:[]}});
+  });
+  await page.route('**/api/catalog/shopping',route=>route.fulfill({json:{editions}}));
+  await page.route('**/api/catalog?*',route=>{
+    const query=new URL(route.request().url()).searchParams.get('q');
+    const matches=editions.filter(e=>!query||e.metadata.isbn===query||e.metadata.authors===query);
+    return route.fulfill({json:{editions:matches,total:matches.length}});
+  });
+  for (const e of editions) await page.route('**/api/catalog/'+e.id,route=>route.fulfill({json:e}));
+  await page.route('**/api/covers/*',route=>route.fulfill({contentType:'image/svg+xml',
+    body:'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="180"><rect width="120" height="180" fill="#184676"/><text x="12" y="45" fill="white">The Test Run</text></svg>'}));
+  return {paperback,hardback,ebook,copies};
+}
+
+test('Wishlist searches approved editions, saves the chosen ISBN once and displays the cover in table view', async ({page})=>{
+  const {hardback,copies}=await catalog(page);
+  await page.setViewportSize({width:360,height:840});
+  await page.goto('/?view=wishlist');
+  await page.getByRole('button',{name:'Add from catalog'}).click();
+  const picker=page.getByRole('dialog');
+  await expect(picker.getByText('In your collection')).toBeVisible();
+  await picker.getByRole('searchbox').fill(hardback.metadata.isbn);
+  await expect(picker.locator('.shopping-row')).toHaveCount(1);
+  await expect(picker.getByRole('img')).toHaveAttribute('src','/api/covers/hard');
+  await expect(picker).toContainText('Hardcover');
+  expect(await picker.evaluate(d=>d.scrollWidth<=d.clientWidth+1)).toBeTruthy();
+  await picker.getByRole('button',{name:'Add to wishlist'}).click();
+  await expect(picker.getByText('On your wishlist')).toBeVisible();
+  await expect(picker.getByRole('button',{name:'Add to wishlist'})).toHaveCount(0);
+  expect(copies).toHaveLength(2);
+  expect(copies[1]).toMatchObject({editionId:hardback.id,ownership:1});
+  await page.keyboard.press('Escape');
+  await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('table');
+  const row=page.getByRole('row').filter({hasText:hardback.metadata.isbn});
+  await expect(row.getByRole('img')).toHaveAttribute('src','/api/covers/hard');
+});
+
+test('a print gap uses its catalog edition and offers other printings without substituting the owned ebook',async({page})=>{
+  const {paperback,hardback,ebook,copies}=await catalog(page);
+  await page.goto('/?view=guide');
+  await page.getByRole('combobox',{name:'Series',exact:true}).selectOption('1');
+  const search=page.getByRole('searchbox',{name:'Search titles, authors or ISBNs'});
+  await expect(page.locator('.guide-thumbnail')).toHaveCount(1);
+  await search.fill('Jo Rivera');
+  const card=page.getByRole('article');
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText('Paperback · ISBN '+paperback.metadata.isbn);
+  await expect(card).toContainText('Already owned as E-book');
+  await expect(card).not.toContainText(ebook.metadata.isbn);
+  await expect(card.getByRole('img')).toHaveAttribute('src','/api/covers/paper');
+  await card.getByRole('button',{name:'The Test Run',exact:true}).click();
+  const dialog=page.getByRole('dialog');
+  await expect(dialog).toContainText(paperback.metadata.isbn);
+  await page.keyboard.press('Escape');
+  await card.getByRole('button',{name:'View 2 editions'}).click();
+  await expect(dialog.locator('.shopping-row')).toHaveCount(2);
+  await dialog.locator('.shopping-row').filter({hasText:hardback.metadata.isbn}).getByText('Add to wishlist').click();
+  await expect(dialog.getByText('On your wishlist')).toBeVisible();
+  expect(copies[1]).toMatchObject({editionId:hardback.id,ownership:1});
+  await page.keyboard.press('Escape');
+  await expect(card).toContainText('On your wishlist (Hardcover)');
+  await expect(card.getByRole('img')).toHaveAttribute('src','/api/covers/hard');
+  await expect(search).toHaveValue('Jo Rivera');
+  for (const width of [1440,390,320]) {
+    await page.setViewportSize({width,height:900});
+    expect(await card.evaluate(c=>c.scrollWidth<=c.clientWidth+1&&document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();
+  }
+  await page.emulateMedia({media:'print'});
+  await expect(card.locator('.guide-thumbnail')).toBeHidden();
+  await expect(card).toContainText(hardback.metadata.isbn);
+});
+
+test('a catalog outage leaves the shelf and reference gaps usable',async({page})=>{
+  const {copies,hardback}=await catalog(page);
+  copies.push({id:randomUUID(),editionId:hardback.id,ownership:1,notes:''});
+  await page.route('**/api/catalog/shopping',route=>route.fulfill({status:503,json:{}}));
+  await page.goto('/?view=guide');
+  await expect(page.getByText(/Catalog matches are unavailable/)).toBeVisible();
+  await expect(page.getByText('On your wishlist (Hardcover)')).toBeVisible();
+  await page.getByRole('combobox',{name:'Series',exact:true}).selectOption('1');
+  await expect(page.getByText(/Missing TNG #3\./)).toBeVisible();
+});

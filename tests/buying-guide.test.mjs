@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {buyingGuide, parseNumberedReference, shoppingList} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
+import {buyingGuide, parseNumberedReference, shoppingList, suggestedNumberEnd} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
 import {arcLabel, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.js';
 import {setSeriesReferences} from '../src/StarfleetLibrary.Server/wwwroot/shared/series.js';
 setSeriesReferences(JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/ReferenceData/series.json', import.meta.url))));
@@ -217,4 +217,93 @@ test('curated reference ISBNs are distinguished from the ISBN on a wished editio
   assert.equal(actual.items[0].isbn,'9780306406157');
   assert.equal(actual.items[0].isbnIsReference,false);
   assert.ok(shoppingList(actual).includes(' · ISBN 9780306406157'));
+});
+
+const edition = (id, title, fields = {}, workId = id) => ({
+  id, workId, version:1, metadata:{kind:0, format:0, series:1, title, ...fields}
+});
+const copy = (e, ownership = 0) => ({edition:e, book:{...e.metadata, editionId:e.id, workId:e.workId, ownership}});
+
+test('a withdrawn copy counts as owned but a withdrawn wish is never a shopping recommendation', () => {
+  const old = {...edition('old','Old printing',{bookNumber:'1'}),withdrawn:true};
+  const replacement = edition('new','Reprint',{bookNumber:'1'});
+  const report = entries => buyingGuide(entries,[],[],1,0,1,1,true,true,'',[replacement]);
+  assert.equal(report([copy(old)]).items.length,0);
+  const [gap] = report([copy(old,1)]).items;
+  assert.equal(gap.onWishlist,false);
+  assert.deepEqual(gap.editions,[replacement]);
+});
+
+test('approved catalog numbers supply titles, editions and exact-format ISBNs before reference fallbacks', () => {
+  const print = edition('print', 'A revised title', {bookNumber:'1',isbn:'9780306406157',coverAssetId:'cover'});
+  const digital = edition('digital', 'Digital title', {format:2,bookNumber:'1',isbn:'9780743420907'});
+  const rejected = [
+    {...print,id:'pending',version:0},
+    {...print,id:'withdrawn',withdrawn:true},
+    edition('comic','A comic',{bookNumber:'1',kind:1}),
+    edition('set','A collection',{bookNumber:'1',publicationType:8}),
+    edition('other','Another series',{bookNumber:'1',series:2}),
+    edition('guide','A guide',{bookNumber:'1',publicationType:4})
+  ];
+  const guideFor = (catalog, format = 0) => buyingGuide([],novels,[],1,format,1,1,false,true,'',catalog).items[0];
+  const paper = guideFor([...rejected,digital,print]);
+  assert.deepEqual(paper.editions,[print]);
+  assert.equal(paper.isbn,print.metadata.isbn);
+  assert.equal(paper.title,print.metadata.title);
+  assert.equal(paper.isbnIsReference,false);
+  assert.deepEqual(guideFor([print,digital],2).editions,[digital]);
+  const other = guideFor([digital]);
+  assert.equal(other.title,digital.metadata.title);
+  assert.equal(other.isbn,'');
+  assert.deepEqual(other.editions,[]);
+  const reference = guideFor(rejected);
+  assert.equal(reference.title,novels.find(n=>n.series===1&&n.number===1).title);
+  assert.equal(reference.isbnIsReference,true);
+  assert.deepEqual(reference.editions,[]);
+});
+
+test('numbered and explicit arc metadata merge catalog-only parts while preserving every wish', () => {
+  const arc = {id:'run',name:'New arc',series:[20],parts:[{number:1,title:'First part'},{number:2,title:'Second part'}]};
+  const first = edition('first','First',{series:20,bookNumber:'1',storyArcId:arc.id,storyArcPart:1});
+  const second = edition('second','Second',{series:20,bookNumber:'2',storyArcId:arc.id,storyArcPart:2,coverAssetId:'image'});
+  const audio = edition('audio','Second recording',{series:20,format:3,storyArcId:arc.id,storyArcPart:2,isbn:'9780306406157'},second.workId);
+  const catalog = [first,second,audio];
+  const before = JSON.stringify(catalog);
+  const shelf = [copy(first),copy(audio,1),copy(audio,1)];
+  const report = buyingGuide(shelf,[],[arc],null,null,1,1,false,true,'',catalog);
+  assert.equal(suggestedNumberEnd([copy(first)],20,catalog),2);
+  assert.equal(report.items.length,1);
+  const item = report.items[0];
+  assert.equal(item.key,'number:20:2');
+  assert.deepEqual(item.editions,[audio,second]);
+  assert.equal(item.title,audio.metadata.title);
+  assert.equal(item.isbn,audio.metadata.isbn);
+  assert.equal(item.reasons.length,3);
+  assert.deepEqual(item.formats,['Audiobook','Print']);
+  const filtered = buyingGuide(shelf,[],[arc],20,0,1,2,true,true,arc.id,catalog);
+  assert.deepEqual(filtered.items.map(x=>x.editions),[[second]]);
+  assert.equal(JSON.stringify(catalog),before);
+});
+
+test('a linked format can supply a shopping option without silently assigning an owned copy to an arc', () => {
+  const arc = {id:'trilogy',name:'Trilogy',series:[1],parts:[{number:1,title:'Part one'}]};
+  const ebook = edition('ebook','Title',{format:2,storyArcId:arc.id,storyArcPart:1});
+  const print = edition('paperback','Different print title',{isbn:'9780306406157'},ebook.workId);
+  const set = edition('omnibus','All three',{storyArcId:arc.id,storyArcPart:0});
+  const view = shelf => buyingGuide(shelf,[],[arc],1,0,1,1,true,true,arc.id,[set,ebook,print]);
+  assert.deepEqual(view([copy(ebook)]).items[0].editions,[print]);
+  assert.equal(view([copy(print)]).items.length,1);
+  assert.equal(view([copy(set)]).items.length,0);
+});
+
+test('wishes keep the specific catalog edition and separate unrelated works with the same title', () => {
+  const paperback = edition('paper','Same title',{isbn:'9780306406157'});
+  const other = edition('other','Same title',{isbn:'9780743420907'});
+  const hardcover = edition('hard','Changed title',{format:1},paperback.workId);
+  const stale = copy({...paperback,metadata:{...paperback.metadata,title:'Old title'}},1);
+  const result = buyingGuide([copy(other),stale,copy(hardcover,1)],[],[],null,null,1,1,true,true,'',[other,paperback,hardcover]);
+  assert.equal(result.items.length,1);
+  assert.deepEqual(result.items[0].editions,[paperback,hardcover]);
+  assert.equal(result.items[0].title,'Same title');
+  assert.equal(result.items[0].isbn,paperback.metadata.isbn);
 });

@@ -30,6 +30,29 @@ public static class CatalogEndpoints
             Results.Ok(new { publishers = await PublisherDirectory.ApprovedNamesAsync(db, ct), aliases = PublisherNames.Aliases,
                 labels = PublisherNames.PickerLabels }));
         app.MapGet("/api/catalog/incomplete", IncompleteCatalog.List).RequireAuthorization();
+        app.MapGet("/api/catalog/shopping", async (LibraryDatabase db, CancellationToken ct) =>
+        {
+            // Match an entire run across formats without fetching each page of full definitions.
+            var rows = await LinkedEditions.Available(db).OrderBy(d => d.Title).ThenBy(d => d.Id).ToArrayAsync(ct);
+            var editions = await WorkCovers.EditionsAsync(db, rows, ct);
+            return Results.Ok(new
+            {
+                editions = editions.Select(e =>
+                {
+                    var m = e.Metadata;
+                    return new
+                    {
+                        e.Id, e.WorkId, e.Version, e.FeaturedCoverAssetId,
+                        metadata = new
+                        {
+                            m.Title, m.Authors, m.AuthorIds, m.Isbn, m.PublisherIdentifier, m.Publisher, m.PublicationYear,
+                            m.Format, m.Series, m.BookNumber, m.Kind, m.PublicationType, m.IsYoungAdult, m.IsRelaunch,
+                            m.StoryArcId, m.StoryArcPart, m.CoverAssetId
+                        }
+                    };
+                })
+            });
+        }).RequireAuthorization();
         app.MapGet("/api/catalog", async (string? q, int? skip, LibraryDatabase db, CancellationToken ct) =>
         {
             var query = LinkedEditions.Available(db);

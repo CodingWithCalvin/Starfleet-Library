@@ -9,6 +9,7 @@ struct GuideScreen: View {
     @State private var showFilters = false
     @State private var report = ShoppingGuide()
     @State private var loaded = false
+    @State private var catalogUnavailable = false
     @State private var error = ""
     @State private var projectionID = UUID()
     @State private var requestID = UUID()
@@ -26,7 +27,7 @@ struct GuideScreen: View {
             else {
                 guideContent
                     .navigationTitle("Buying Guide")
-                    .searchable(text: $query, prompt: "Title, ISBN or reason")
+                    .searchable(text: $query, prompt: "Title, author, ISBN or reason")
                     .toolbar {
                         ToolbarItemGroup(placement: .topBarTrailing) {
                             Button { showFilters = true } label: { Label("Filters", systemImage: "line.3.horizontal.decrease.circle") }
@@ -66,6 +67,10 @@ struct GuideScreen: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(summary).font(.subheadline).foregroundStyle(.secondary)
+                if catalogUnavailable {
+                    Text("Catalog details are unavailable. Showing your wishes and reference gaps. Pull down to retry.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Text(items.count == 1 ? "1 title to look for" : "\(items.count) titles to look for")
                     .font(.headline).accessibilityAddTraits(.isHeader)
                 if items.isEmpty {
@@ -73,7 +78,14 @@ struct GuideScreen: View {
                 } else {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: spacing) {
                         ForEach(items) { item in
-                            GuideItemCard(item: item, reasonsBeside: !accessible && cardWidth >= twoColumnCardWidth)
+                            let card = GuideItemCard(item: item, reasonsBeside: !accessible && cardWidth >= twoColumnCardWidth)
+                            if let edition = item.edition {
+                                NavigationLink {
+                                    CatalogBookScreen(id: edition.edition["id"].text)
+                                } label: { card }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("View this edition and manage your wishlist.")
+                            } else { card }
                         }
                     }
                 }
@@ -138,12 +150,20 @@ struct GuideScreen: View {
         guard session.isSignedIn else { projection = nil; loaded = false; report = ShoppingGuide(); error = ""; return }
         error = ""
         do {
+            async let shopping = try? session.get("/api/catalog/shopping")
             let data = try await session.get("/api/collection")
+            let catalog = await shopping
             let reference = session.references
             let next = await Task.detached(priority: .userInitiated) {
-                GuideProjection(rows: ShelfRow.copies(data, reference: reference), reference: reference)
+                let withdrawn = Set(data["withdrawn"].items.map(\.text))
+                let rows = ShelfRow.copies(data, reference: reference).filter {
+                    $0.copy["ownership"].int == 0 || !withdrawn.contains($0.edition["id"].text)
+                }
+                let editions = catalog?["editions"].items.map { ShelfRow(edition: $0, reference: reference) } ?? []
+                return GuideProjection(rows: rows, reference: reference, catalog: editions)
             }.value
             guard !Task.isCancelled && request == requestID else { return }
+            catalogUnavailable = catalog == nil
             projection = next
             projectionID = UUID()
         } catch {
@@ -164,6 +184,7 @@ struct GuideScreen: View {
 private struct GuideItemCard: View {
     let item: GuideItem
     let reasonsBeside: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Group {
@@ -189,12 +210,26 @@ private struct GuideItemCard: View {
     }
 
     private var identity: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(item.title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text("Look for: " + item.formats.joined(separator: ", ")).font(.subheadline.weight(.medium))
-            if !item.isbn.isEmpty {
-                Text((item.referenceISBN ? "Reference ISBN " : "ISBN ") + item.isbn)
-                    .font(.caption.monospacedDigit()).textSelection(.enabled)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        return layout {
+            if let edition = item.edition {
+                CoverImage(assetID: edition.shoppingCover, title: item.title)
+                    .frame(width: reasonsBeside ? 48 : 62).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title).font(.headline).accessibilityAddTraits(.isHeader)
+                if let edition = item.edition, !edition.authors.isEmpty {
+                    Text(edition.authors).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Text("Look for: " + item.formats.joined(separator: ", ")).font(.subheadline.weight(.medium))
+                if !item.isbn.isEmpty {
+                    Text(item.isbnLabel).font(.caption.monospacedDigit())
+                }
+                if item.edition != nil {
+                    Label("View edition", systemImage: "book").font(.caption.weight(.medium)).foregroundStyle(.tint)
+                }
             }
         }
     }

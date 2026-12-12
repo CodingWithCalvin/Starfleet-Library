@@ -129,6 +129,76 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertEqual(ShelfGroup.group([draft, existing], separateUnavailable: true).count, 2)
     }
 
+    private func guideEdition(_ id: String, format: Int = 0, number: String = "", part: Int? = nil,
+                              version: Int = 1, withdrawn: Bool = false) -> ShelfRow {
+        var metadata: [String: JSON] = [
+            "series": .number(1), "title": .string("Catalog \(id)"), "authors": .string("Test Author"),
+            "format": .number(Double(format)), "bookNumber": .string(number), "coverAssetId": .string("art-\(id)"),
+            "isbn": .string(format == 2 ? "9780743421218" : "9780671527037")
+        ]
+        if let part {
+            metadata["storyArcId"] = .string("double-helix")
+            metadata["storyArcPart"] = .number(Double(part))
+        }
+        return ShelfRow(edition: .object(["id": .string(id), "workId": .string("linked"), "version": .number(Double(version)),
+                                          "withdrawn": .bool(withdrawn), "metadata": .object(metadata)]), reference: .fixture)
+    }
+
+    func testGuideUsesCatalogNumberAndLinkedWorkAcrossFormats() throws {
+        let print = guideEdition("print", number: "100")
+        let ebook = guideEdition("digital", format: 2)
+        let digitalCopy = ShelfRow(edition: ebook.edition, copy: .object(["ownership": .number(0)]), reference: .fixture)
+        let guide = GuideProjection(rows: [digitalCopy], reference: .fixture, catalog: [print, ebook])
+        XCTAssertEqual(guide.suggestedLast(1), 100)
+        var filter = GuideFilter()
+        filter.shelf.series = 1
+        filter.first = 100
+        filter.last = 100
+        let gap = try XCTUnwrap(guide.report(filter).items.first)
+        XCTAssertEqual(gap.title, "Catalog print")
+        XCTAssertEqual(gap.edition?.shoppingCover, "art-print")
+        XCTAssertEqual(gap.isbnLabel, "Paperback ISBN 9780671527037")
+        XCTAssertTrue(gap.matches("Test author", kind: -1))
+        XCTAssertEqual(gap.held, ["E-book"])
+        filter.shelf.format = 2
+        XCTAssertTrue(guide.report(filter).items.isEmpty)
+    }
+
+    func testGuideArcUsesApprovedMatchingFormatAndSkipsOmnibuses() throws {
+        let digital = guideEdition("digital", format: 2, part: 1)
+        let catalog = [digital, guideEdition("draft", part: 1, version: 0),
+                       guideEdition("old", part: 1, withdrawn: true), guideEdition("set", part: 0)]
+        let guide = GuideProjection(rows: [], reference: .fixture, catalog: catalog)
+        var filter = GuideFilter()
+        filter.shelf.arc = "double-helix"
+        let printGap = try XCTUnwrap(guide.report(filter).items.first { $0.title == "Catalog digital" })
+        XCTAssertNil(printGap.edition)
+        XCTAssertTrue(printGap.isbn.isEmpty)
+        filter.printOnly = false
+        let broadGap = try XCTUnwrap(guide.report(filter).items.first { $0.id == printGap.id })
+        XCTAssertEqual(broadGap.formats, ["Print"])
+        XCTAssertNil(broadGap.edition)
+        XCTAssertTrue(broadGap.isbn.isEmpty)
+        filter.shelf.format = 2
+        let ebookGap = try XCTUnwrap(guide.report(filter).items.first { $0.title == "Catalog digital" })
+        XCTAssertEqual(ebookGap.edition?.id, "digital")
+        XCTAssertEqual(ebookGap.isbn, "9780743421218")
+    }
+
+    func testGuideUsesWishedEditionEvenWhenANumberedAlternativeHasArtwork() throws {
+        let wish = row("My chosen edition", wish: true, isbn: "0671687085")
+        var filter = GuideFilter()
+        filter.shelf.series = 1
+        filter.first = 9
+        filter.last = 9
+        let guide = GuideProjection(rows: [wish], reference: .fixture, catalog: [guideEdition("alternative", number: "9")])
+        let item = try XCTUnwrap(guide.report(filter).items.first)
+        XCTAssertEqual(item.edition?.edition["id"], wish.edition["id"])
+        XCTAssertEqual(item.isbn, "9780671687083")
+        XCTAssertFalse(item.referenceISBN)
+        XCTAssertEqual(guide.report(filter).items.count, 1)
+    }
+
     func testDoubleHelixCombinesMissingPartNumberAndWishlist() throws {
         let arc = try XCTUnwrap(ShelfReference.fixture.arcs.first { $0.id == "double-helix" })
         let shelf = arc.parts.map { p in row(p.title, wish: p.number == 6, isbn: p.isbns[0], arc: arc.id, part: p.number) }
