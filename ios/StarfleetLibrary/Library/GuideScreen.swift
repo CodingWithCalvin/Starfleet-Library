@@ -103,7 +103,7 @@ struct GuideScreen: View {
     private var filters: some View {
         NavigationStack {
             Form {
-                ShelfFilterFields(filter: $filter.shelf, showSort: false)
+                ShelfFilterFields(filter: $filter.shelf, showSort: false, showPublication: false)
                 Section("Numbered runs") {
                     Toggle("Print editions only", isOn: $filter.printOnly)
                     LabeledContent("First number") {

@@ -263,6 +263,8 @@ struct DefinitionEditor: View {
             }.id("authors")
             picker("format", CurationLabels.formats)
             picker("publicationType", CurationLabels.types)
+            classificationToggle("isYoungAdult")
+            if draft.publicationType?.allowsRelaunch == true { classificationToggle("isRelaunch") }
             VStack(alignment: .leading) {
                 Picker("Series", selection: binding("series")) {
                     if Int(draft["series"]).flatMap({ draft.reference.series(id: $0) }) == nil {
@@ -424,6 +426,15 @@ struct DefinitionEditor: View {
         }
         .accessibilityElement(children: .contain)
         .id(key)
+    }
+
+    private func classificationToggle(_ key: String) -> some View {
+        VStack(alignment: .leading) {
+            Toggle(CurationLabels.labels[key] ?? key, isOn: Binding(get: { draft.flag(key) }, set: { selected in
+                binding(key).wrappedValue = selected ? "Yes" : "No"
+            }))
+            errorLine(key)
+        }.id(key)
     }
 
     private func picker(_ key: String, _ names: [String]) -> some View {

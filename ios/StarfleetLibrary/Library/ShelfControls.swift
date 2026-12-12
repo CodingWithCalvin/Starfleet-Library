@@ -22,6 +22,7 @@ struct ShelfFilterFields: View {
     @Binding var filter: ShelfFilter
     var includeReading = false
     var showSort = true
+    var showPublication = true
     var body: some View {
         Section("Filters") {
             Picker("Series", selection: Binding(get: { filter.series }, set: { filter.selectSeries($0, reference: session.references) })) {
@@ -36,6 +37,11 @@ struct ShelfFilterFields: View {
             }
             ShelfPicker(title: "Format", choices: CurationLabels.formats, selection: $filter.format)
             ShelfPicker(title: "Type", choices: ["Book", "Comic"], selection: $filter.kind)
+            if showPublication {
+                Picker("Publication classification", selection: $filter.publication) {
+                    ForEach(PublicationFilter.choices, id: \.self) { choice in Text(choice.label).tag(choice) }
+                }
+            }
             if includeReading { ShelfPicker(title: "Reading status", choices: ShelfText.reading, selection: $filter.reading) }
             if showSort {
                 Picker("Sort by", selection: $filter.sort) {

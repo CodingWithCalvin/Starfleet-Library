@@ -117,6 +117,27 @@ internal static class SpreadsheetChecks
             row.Version != 12 || !row.HasFormat || row.Number != 2)
             throw new Exception("Export/import changed catalog metadata or interpreted a title as a formula.");
 
+        var adaptation = book with { Kind = BookKind.Book, PublicationType = PublicationType.FilmNovelization,
+            IsYoungAdult = true, IsRelaunch = false };
+        var next = adaptation with { PublicationType = PublicationType.OriginalNovel, IsYoungAdult = false, IsRelaunch = true };
+        EditionMetadata[] types = [adaptation, next, next with { PublicationType = PublicationType.Novella },
+            next with { PublicationType = PublicationType.ShortStoryCollection }, next with { PublicationType = PublicationType.ShortStory }];
+        using var classified = new MemoryStream(CatalogWorkbook.Write(types.Select(m => edition with { Metadata = m }).ToArray()));
+        var classifiedRows = await CatalogWorkbook.ReadAsync(classified);
+        for (var i = 0; i < types.Length; i++) Check.Equal(types[i], classifiedRows[i].Metadata);
+        var olderClient = next with { IsRelaunch = null };
+        Check.True(olderClient.Normalize(next).IsRelaunch == true);
+        Check.True((olderClient with { PublicationType = PublicationType.Guide }).Normalize(next).IsRelaunch == false);
+        using var flags = Workbook(Row(Text("ISBN"), Text("Young adult"), Text("Relaunch"), Text("Publication type")) +
+            Row(Text(book.Isbn), Text("No")) + Row(Text(book.Isbn), Text("maybe")) +
+            Row(Text(book.Isbn), Text("Yes"), Text("No"), Text("Episode novelization")));
+        var edited = await CatalogWorkbook.ReadAsync(flags);
+        Check.Equal(adaptation with { IsYoungAdult = false }, edited[0].ApplyTo(adaptation));
+        Check.Equal(next, edited[0].ApplyTo(next));
+        Check.True(edited[1].Error != null);
+        Check.Equal(adaptation with { PublicationType = PublicationType.EpisodeNovelization }, edited[2].ApplyTo(adaptation));
+        Check.Equal("isRelaunch", (next with { PublicationType = PublicationType.Guide }).Validate()?.Field);
+        Check.Equal("publicationType", (next with { PublicationType = (PublicationType)99 }).Validate()?.Field);
         using var template = new MemoryStream(CatalogWorkbook.Write([]));
         if ((await CatalogWorkbook.ReadAsync(template)).Count != 0) throw new Exception("Template contains edition records.");
         using var input = Workbook(Row(Text("ISBN-10"), Text("Series"), Text("Author"), Text("Page count")) +

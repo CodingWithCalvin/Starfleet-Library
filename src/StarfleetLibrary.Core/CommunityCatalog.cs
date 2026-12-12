@@ -1,6 +1,12 @@
 namespace StarfleetLibrary.Core;
 
-public enum PublicationType { Novel, Comic, Reference, TechnicalManual, Guide, OtherLicensedPublication }
+// Published editions and review snapshots use these numeric IDs.
+public enum PublicationType
+{
+    Novel = 0, Comic = 1, Reference = 2, TechnicalManual = 3, Guide = 4, OtherLicensedPublication = 5,
+    EpisodeNovelization = 6, FilmNovelization = 7, Omnibus = 8, Anthology = 9, OriginalNovel = 10,
+    Novella = 11, ShortStoryCollection = 12, ShortStory = 13
+}
 public enum ReviewState { Pending, Approved, Rejected, Superseded }
 public enum CopyCondition { Poor, Fair, Good, VeryGood, NearMint, Mint }
 
@@ -23,6 +29,9 @@ public sealed record EditionMetadata
     public BookFormat Format { get; init; }
     public BookKind Kind { get; init; }
     public PublicationType PublicationType { get; init; }
+    // Omitted fields from older clients preserve the reviewed edition's classification.
+    public bool? IsYoungAdult { get; init; }
+    public bool? IsRelaunch { get; init; }
     public TrekSeries Series { get; init; } = TrekSeries.Other;
     public string BookNumber { get; init; } = "";
     private string storyArcId = "none";
@@ -33,8 +42,15 @@ public sealed record EditionMetadata
     public string? OfficialSourceUrl { get; init; }
     public string? EligibilityNotes { get; init; }
 
+    private bool SupportsRelaunch => PublicationType is
+        PublicationType.Novel or PublicationType.OriginalNovel or PublicationType.EpisodeNovelization or
+        PublicationType.FilmNovelization or PublicationType.Omnibus or PublicationType.Anthology or
+        PublicationType.Novella or PublicationType.ShortStoryCollection or PublicationType.ShortStory;
+
     public EditionMetadata Normalize(EditionMetadata? previous = null) => this with
     {
+        IsYoungAdult = IsYoungAdult ?? previous?.IsYoungAdult ?? false,
+        IsRelaunch = IsRelaunch ?? (SupportsRelaunch && previous?.IsRelaunch == true),
         Title = Title.Trim(), Authors = CatalogAuthors.Standardize(Authors), Isbn = IsbnUtility.Canonical(Isbn) ?? Isbn.Trim(),
         PublisherIdentifier = PublisherIdentifier.Trim(), Publisher = PublisherNames.Standardize(Publisher), PublicationYear = PublicationYear.Trim(),
         Edition = Edition.Trim(), BookNumber = BookNumber.Trim(),
@@ -66,6 +82,8 @@ public sealed record EditionMetadata
         if (EligibilityNotes?.Length > 4000) return new(tooLong, "eligibilityNotes");
         if (!Enum.IsDefined(PublicationType)) return new("Choose a publication type.", "publicationType");
         if ((PublicationType == PublicationType.Comic) != (Kind == BookKind.Comic)) return new("Comic definitions must use the comic publication type.", "publicationType");
+        if (IsRelaunch == true && !SupportsRelaunch)
+            return new("Relaunch applies only to prose fiction and its collections.", "isRelaunch");
         if (string.IsNullOrWhiteSpace(Publisher)) return new("Enter the publisher.", "publisher");
         if (string.IsNullOrWhiteSpace(Isbn) && string.IsNullOrWhiteSpace(PublisherIdentifier)) return new("Enter an ISBN or a publisher/issue identifier.", "isbn");
         if (!string.IsNullOrWhiteSpace(OfficialSourceUrl) && (!Uri.TryCreate(OfficialSourceUrl, UriKind.Absolute, out var source) ||

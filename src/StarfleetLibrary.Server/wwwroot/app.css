@@ -366,3 +366,9 @@ td .linked-edition-count { display: flex; width: max-content; }
 .reference-part-fields { display:grid; grid-template-columns:minmax(5rem,1fr) minmax(0,4fr); gap:10px; }
 .reference-part details { margin:10px 0; }
 .reference-part p { margin:0 0 8px; }
+
+.list-classification { display:block; color:var(--muted); font-size:.8rem; }
+.list-classification:empty { display:none; }
+.publication-fields { display:grid; align-content:start; gap:.4rem; }
+.publication-fields label.check { align-items:center; }
+.publication-fields label.check input { margin:0; }

@@ -59,6 +59,17 @@ public sealed class CatalogWorkbookRow
         throw new FormatException($"Unknown {key} value '{value}'.");
     }
 
+    private bool? Flag(string key, string label, bool? fallback)
+    {
+        if (!values.TryGetValue(key, out var raw)) return fallback;
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "yes" or "true" or "1" => true,
+            "no" or "false" or "0" => false,
+            _ => throw new FormatException($"Enter Yes or No for {label}.")
+        };
+    }
+
     private TrekSeries Series(TrekSeries fallback)
     {
         if (!values.TryGetValue("series", out var value)) return fallback;
@@ -93,6 +104,8 @@ public sealed class CatalogWorkbookRow
             PublicationYear = values.GetValueOrDefault("publicationyear", b.PublicationYear),
             Edition = values.GetValueOrDefault("edition", b.Edition), Format = Choice("format", b.Format),
             Kind = kind, PublicationType = publicationType,
+            IsYoungAdult = Flag("youngadult", "Young adult", b.IsYoungAdult),
+            IsRelaunch = Flag("relaunch", "Relaunch", b.IsRelaunch),
             Series = Series(b.Series),
             BookNumber = values.GetValueOrDefault("booknumber", b.BookNumber),
             StoryArcId = arc, StoryArcPart = Integer("storyarcpart", "Story arc part", arc == b.StoryArcId ? b.StoryArcPart : null),
@@ -107,6 +120,7 @@ public sealed class CatalogWorkbookRow
 /// <summary>Public edition metadata and identifiers for exchanging the shared catalog.</summary>
 public static class CatalogWorkbook
 {
+    private static string? FlagText(bool? value) => value switch { true => "Yes", false => "No", null => null };
     private sealed record Column(string Header, int Width, Func<CatalogEdition, string?> Value);
     private static Column[] Columns(CatalogReferenceData references) =>
     [
@@ -118,8 +132,15 @@ public static class CatalogWorkbook
         new("Publication type", 26, e => e.Metadata.PublicationType switch
         {
             PublicationType.TechnicalManual => "Technical manual", PublicationType.OtherLicensedPublication => "Other licensed publication",
+            PublicationType.EpisodeNovelization => "Episode novelization",
+            PublicationType.FilmNovelization => "Film novelization",
+            PublicationType.OriginalNovel => "Original novel",
+            PublicationType.ShortStoryCollection => "Short story collection",
+            PublicationType.ShortStory => "Short story",
             _ => e.Metadata.PublicationType.ToString()
         }),
+        new("Young adult", 16, e => FlagText(e.Metadata.IsYoungAdult)),
+        new("Relaunch", 14, e => FlagText(e.Metadata.IsRelaunch)),
         new("Publication year", 18, e => e.Metadata.PublicationYear), new("Edition", 24, e => e.Metadata.Edition),
         new("Story arc ID", 26, e => e.Metadata.StoryArcId),
         new("Story arc part", 16, e => e.Metadata.StoryArcPart?.ToString(CultureInfo.InvariantCulture)),

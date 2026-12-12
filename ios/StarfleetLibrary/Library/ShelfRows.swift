@@ -63,6 +63,7 @@ struct ShelfRow: Identifiable {
     let edition: JSON
     let copy: JSON
     let series: Int
+    let classification: PublicationClassification
     let membership: ArcMembership
     let arcLabel: String
     let searchTerms: [String]
@@ -81,12 +82,16 @@ struct ShelfRow: Identifiable {
         let number = metadata["bookNumber"].text
         return seriesCode + (number.isEmpty ? "" : " #\(number)")
     }
-    var typeLabel: String { metadata["kind"].int == 1 ? "COMIC · \(seriesLabel)" : seriesLabel }
+    var typeLabel: String {
+        let publication = classification.type == .comic ? classification.label.replacingOccurrences(of: "comic", with: "COMIC", options: .caseInsensitive) : classification.label
+        return [publication, seriesLabel].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 
     init(edition: JSON, copy: JSON = .null, reference: ShelfReference) {
         self.edition = edition
         self.copy = copy
         let m = edition["metadata"]
+        classification = PublicationClassification(m)
         let mainSeries = reference.displaySeries(for: m)
         seriesName = reference.series(id: mainSeries)?.name ?? "Unknown"
         seriesCode = reference.series(id: mainSeries)?.code ?? "Unknown"
@@ -109,7 +114,7 @@ struct ShelfRow: Identifiable {
         }
         let fields = ["title","authors","isbn","publisherIdentifier","bookNumber"].map { m[$0].text }
         let labels = [seriesName, seriesCode, m["kind"].int == 1 ? "COMIC" : "", arcLabel]
-        searchTerms = (fields + labels).map(ShelfText.searchable)
+        searchTerms = (fields + labels + classification.searchLabels).map(ShelfText.searchable)
     }
 
     static func copies(_ data: JSON, ownership: Int? = nil, reference: ShelfReference) -> [ShelfRow] {
@@ -136,6 +141,7 @@ struct ShelfFilter: Equatable {
     var arc = ""
     var format = -1
     var kind = -1
+    var publication: PublicationFilter = .all
     var reading = -1
     var sort: ShelfSort = .title
 
@@ -145,6 +151,7 @@ struct ShelfFilter: Equatable {
             (author.map { (CatalogAuthor.orderedIDs(r.metadata) ?? []).contains($0.id) } ?? true)
             && (series < 0 || series == r.series) && (arc.isEmpty || r.membership.arcs.contains(arc))
             && (format < 0 || format == r.format) && (kind < 0 || kind == r.metadata["kind"].int)
+            && r.classification.matches(publication)
             && (reading < 0 || r.copy["readingStatus"].int == reading)
             && (query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (!key.isEmpty && r.searchTerms.contains { $0.contains(key) }))
         }.sorted { a, b in

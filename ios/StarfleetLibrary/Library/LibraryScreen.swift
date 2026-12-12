@@ -235,7 +235,7 @@ struct LibraryScreen: View {
     private func table(_ rows: [ShelfRow]) -> some View {
         ScrollView(.horizontal) {
             LazyVStack(alignment: .leading, spacing: 0) {
-                let headers = ["Title", "Author", "Series / #", "Format", "ISBN", kind == .catalog ? "Editions" : "Copies"]
+                let headers = ["Title", "Author", "Series / #", "Publication", "Format", "ISBN", kind == .catalog ? "Editions" : "Copies"]
                 tableRow(headers + (kind == .collection ? ["Condition"] : []) + (managesCatalog ? ["Status"] : [])).font(.subheadline.bold())
                 if kind == .catalog {
                     ForEach(ShelfGroup.group(rows, separateUnavailable: true)) { group in
@@ -259,7 +259,7 @@ struct LibraryScreen: View {
     @ViewBuilder private func catalogWorkRow(_ group: ShelfGroup) -> some View {
         let row = group.representative
         let expanded = expandedWorks.contains(group.id)
-        let values = [row.title, row.authors, row.typeLabel, group.formatBadges.joined(separator: ", "), "", String(group.rows.count)]
+        let values = [row.title, row.authors, row.seriesLabel, row.classification.label, group.formatBadges.joined(separator: ", "), "", String(group.rows.count)]
         Button {
             if expanded { expandedWorks.remove(group.id) }
             else { expandedWorks.insert(group.id) }
@@ -278,7 +278,7 @@ struct LibraryScreen: View {
     }
 
     private func editionTableRow(_ row: ShelfRow, nested: Bool = false) -> some View {
-        let values = [row.title, row.authors, row.typeLabel, row.formatLabel, row.metadata["isbn"].text, String(row.count)]
+        let values = [row.title, row.authors, row.seriesLabel, row.classification.label, row.formatLabel, row.metadata["isbn"].text, String(row.count)]
         return NavigationLink { destination(row) } label: {
             tableRow(values + (kind == .collection ? [row.condition?.label ?? ""] : []) + (managesCatalog ? [CatalogStatus.label(for: row.edition)] : []),
                      linkedEditionLabel: kind == .catalog && !nested ? row.edition.linkedEditionLabel : nil, nested: nested)
@@ -286,7 +286,7 @@ struct LibraryScreen: View {
     }
 
     private func tableRow(_ values: [String], linkedEditionLabel: String? = nil, disclosure: Bool? = nil, nested: Bool = false) -> some View {
-        let widths: [CGFloat] = [184, 138, 95, 85, 125, 55, managesCatalog ? 170 : 90]
+        let widths: [CGFloat] = [184, 138, 95, 160, 85, 125, 55, managesCatalog ? 170 : 90]
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             ForEach(values.indices, id: \.self) { index in
                 VStack(alignment: .leading, spacing: 3) {

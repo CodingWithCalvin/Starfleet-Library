@@ -2,6 +2,7 @@ import Foundation
 
 struct DefinitionDraft {
     static let textKeys = ["title", "authors", "isbn", "publisherIdentifier", "publisher", "publicationYear", "edition", "bookNumber", "storyArcId", "officialSourceUrl", "eligibilityNotes"]
+    static let classificationFlags = ["isYoungAdult", "isRelaunch"]
     static let numericKeys = ["format", "publicationType", "series", "pageCount", "storyArcPart"]
     var values: [String: String] = [:]
     struct LookupSuggestion: Identifiable, Equatable {
@@ -102,10 +103,11 @@ struct DefinitionDraft {
             workID = related["workId"].text
         }
         if let row {
-            for key in Self.textKeys + Self.numericKeys where !row[key].isNull {
+            for key in Self.textKeys + Self.numericKeys + Self.classificationFlags where !row[key].isNull {
                 values[key] = CurationLabels.value(row[key])
             }
-            values["publicationType"] = row["kind"].isNull || row["kind"].int != 1 ? "" : "1"
+            if row["kind"] == .number(1) { values["publicationType"] = "1" }
+            else if row["publicationType"].isNull { values["publicationType"] = "" }
         }
         finishAuthorEntry()
     }
@@ -114,7 +116,11 @@ struct DefinitionDraft {
         let value = values[key] ?? ""
         return key == "publisher" ? publishers?.preferredName(for: value) ?? CatalogPublishers.clean(value) : value
     }
+    var publicationType: PublicationType? { Int(self["publicationType"]).flatMap(PublicationType.init(rawValue:)) }
+    func flag(_ key: String) -> Bool { self[key] == "Yes" }
+
     func readOnly(_ key: String) -> Bool {
+        if key == "isRelaunch" && publicationType?.allowsRelaunch != true { return true }
         if locked && ["format", "isbn"].contains(key) { return true }
         if key == "storyArcPart" && StoryReference.assignedID(self["storyArcId"]) == nil { return true }
         guard let row else { return false }
@@ -148,6 +154,9 @@ struct DefinitionDraft {
         guard !readOnly(key) else { return }
         if key == "isbn" { clearSuggestions() } else { manual.insert(key) }
         if key == "authors" { authorIDs = nil }
+        if key == "publicationType", Int(value).flatMap(PublicationType.init(rawValue:))?.allowsRelaunch != true {
+            values["isRelaunch"] = "No"
+        }
         if key == "storyArcId" && value != selectedStoryArc { values["storyArcPart"] = "" }
         values[key] = value
     }
@@ -246,6 +255,7 @@ struct DefinitionDraft {
         for (key, message) in [("title", "Enter a title."), ("format", "Choose the format of your copy."), ("publicationType", "Choose a publication type."), ("publisher", "Enter the publisher.")] where self[key].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return (key, message)
         }
+        guard publicationType != nil else { return ("publicationType", "Choose a publication type.") }
         if self["isbn"].isEmpty && self["publisherIdentifier"].isEmpty { return ("isbn", "Enter an ISBN or a publisher / issue identifier.") }
         if needsAuthorSelection { return ("authors", "Choose the credited authors from the directory, or add a missing author.") }
         guard let series = Int(self["series"]), reference.series(id: series) != nil else { return ("series", "Choose a series from the catalog.") }
@@ -268,7 +278,9 @@ struct DefinitionDraft {
             if let number = Int(self[key]) { fields[key] = .number(Double(number)) }
             else { fields[key] = key == "pageCount" ? .number(0) : .null }
         }
-        fields["kind"] = .number(self["publicationType"] == "1" ? 1 : 0)
+        fields["kind"] = .number(publicationType == .comic ? 1 : 0)
+        fields["isYoungAdult"] = .bool(flag("isYoungAdult"))
+        fields["isRelaunch"] = .bool(publicationType?.allowsRelaunch == true && flag("isRelaunch"))
         fields["coverAssetId"] = self["coverAssetId"].isEmpty ? .null : .string(self["coverAssetId"])
         return .object([
             "metadata": .object(fields),

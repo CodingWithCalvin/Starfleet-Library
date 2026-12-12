@@ -127,7 +127,7 @@ struct ProposalMetadataReview {
             fields = []
             return
         }
-        let keys = ["title", "authors", "format", "isbn", "publisherIdentifier", "publicationType",
+        let keys = ["title", "authors", "format", "isbn", "publisherIdentifier", "publicationType", "isYoungAdult", "isRelaunch",
                     "series", "bookNumber", "storyArcId", "storyArcPart", "publisher", "publicationYear", "edition",
                     "pageCount", "coverAssetId", "officialSourceUrl", "eligibilityNotes"]
         fields = keys.compactMap { key in
@@ -143,12 +143,13 @@ struct ProposalMetadataReview {
                                  after: .string(new.isEmpty ? "Unlinked credit" : "Linked: " + after.text))
                 }
                 guard before != after else { return nil }
-            } else if after.isNull { return nil }
+            } else if after.isNull || (DefinitionDraft.classificationFlags.contains(key) && !after.flag) { return nil }
             return Field(id: key, label: label, before: before, after: after)
         }
     }
 
     private static func value(_ key: String, _ json: JSON) -> JSON {
+        if DefinitionDraft.classificationFlags.contains(key) { return .bool(json.flag) }
         if key == "pageCount" && json.int == 0 { return .null }
         if case let .string(value) = json {
             let text = value.trimmingCharacters(in: .whitespacesAndNewlines)

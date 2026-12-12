@@ -6,11 +6,11 @@ extension JSON {
 
 enum CurationLabels {
     static let formats = ["Paperback", "Hardcover", "E-book", "Audiobook"]
-    static let types = ["Novel", "Comic", "Reference book", "Technical manual", "Guide", "Other licensed publication"]
+    static let types = PublicationType.allCases.map(\.label)
     static let states = ["Pending", "Approved", "Rejected", "Superseded"]
     static let labels = [
         "title": "Title", "authors": "Authors", "isbn": "ISBN", "publisherIdentifier": "Publisher / issue identifier",
-        "format": "Format", "publicationType": "Publication type", "kind": "Kind", "series": "Series",
+        "format": "Format", "publicationType": "Publication type", "isYoungAdult": "Young adult audience", "isRelaunch": "Relaunch", "kind": "Kind", "series": "Series",
         "bookNumber": "Series number", "storyArcId": "Story / arc collection", "storyArcPart": "Part number",
         "publisher": "Publisher", "publicationYear": "Publication year", "edition": "Edition description",
         "pageCount": "Pages", "officialSourceUrl": "Publisher or license-holder page",
@@ -41,6 +41,8 @@ enum CurationLabels {
     static func display(_ field: String, _ json: JSON, reference: ShelfReference = .empty) -> String {
         switch field {
         case "authors": return authorCredit(json.text)
+        case "isYoungAdult": return json.flag ? "Young adult" : "Unmarked"
+        case "isRelaunch": return json.flag ? "Relaunch" : "Unmarked"
         case "kind": return choice(["Book", "Comic"], json)
         case "format": return choice(formats, json)
         case "publicationType": return choice(types, json)
@@ -152,7 +154,8 @@ struct MetadataRows: View {
                 .frame(width: 90, height: 140)
         }
         ForEach(["title", "authors", "format", "isbn", "publisherIdentifier", "publicationType", "series", "bookNumber", "storyArcId", "storyArcPart", "publisher", "publicationYear", "edition", "pageCount", "eligibilityNotes"], id: \.self) { key in
-            let value = CurationLabels.display(key, metadata[key], reference: session.references)
+            let value = key == "publicationType" ? PublicationClassification(metadata).label
+                : CurationLabels.display(key, metadata[key], reference: session.references)
             if !value.isEmpty {
                 LabeledContent(CurationLabels.labels[key] ?? key, value: value)
             }
