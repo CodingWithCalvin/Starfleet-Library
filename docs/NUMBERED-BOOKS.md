@@ -1,6 +1,10 @@
 # Numbered books and missing volumes
 
-## Buying guide
+## Wishlist and Buying Guide
+
+On the website, open **Wishlist** and choose **Add from catalog**. On iPhone, tap **+**. Search for a title, author or ISBN, check the format and add the edition you want. Each wish stays linked to the approved catalog edition, so corrections to its details and cover appear on your wishlist.
+
+The guide looks up missing volumes in the approved Book Catalog. A saved wish takes priority over other printings. Tap a matching title or cover to open the book. On the website, **View editions** lists other matches for that gap. If a matching edition is still missing from the catalog, the gap stays visible. A **Reference ISBN** comes from the numbered list or arc directory and may identify a different format. Printed guide cards omit the artwork to save space.
 
 **Buying guide** tells you why each title appears. A wishlist reason identifies a format you requested. A numbered gap identifies the series and missing number. A story-arc gap identifies the missing installment. A title can have several reasons and still appears only once. Wishlist entries come first. Choose **Print this list** for a checklist to take shopping.
 

@@ -9,7 +9,8 @@ struct GuideFilter: Equatable {
 
 struct GuideItem: Identifiable {
     let id: String
-    let title: String
+    var title: String
+    var edition: ShelfRow?
     var kind = 0
     var isbn = ""
     var referenceISBN = true
@@ -38,8 +39,21 @@ struct GuideItem: Identifiable {
 
     var identityLines: [String] {
         var lines = ["Look for: " + formats.joined(separator: ", ")]
-        if !isbn.isEmpty { lines.append((referenceISBN ? "Reference ISBN " : "ISBN ") + isbn) }
+        if let edition, !edition.authors.isEmpty { lines.append(edition.authors) }
+        if !isbn.isEmpty { lines.append(isbnLabel) }
         return lines
+    }
+
+    var isbnLabel: String {
+        if let edition { return "\(edition.formatLabel) ISBN \(isbn)" }
+        return (referenceISBN ? "Reference ISBN " : "ISBN ") + isbn
+    }
+
+    mutating func use(_ row: ShelfRow) {
+        edition = row
+        title = row.title
+        isbn = ShelfText.isbn(row.metadata["isbn"].text) ?? ""
+        referenceISBN = false
     }
 
     var explanationLines: [String] {
@@ -56,7 +70,9 @@ struct GuideItem: Identifiable {
         guard kind < 0 || self.kind == kind else { return false }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return true }
         let key = ShelfText.searchable(text)
-        return !key.isEmpty && ([title, isbn] + explanationLines + formats).contains { ShelfText.searchable($0).contains(key) }
+        guard !key.isEmpty else { return false }
+        if edition?.searchTerms.contains(where: { $0.contains(key) }) == true { return true }
+        return ([title, isbn] + explanationLines + formats).contains { ShelfText.searchable($0).contains(key) }
     }
 }
 
@@ -70,6 +86,68 @@ private struct GuideScope {
     // -2 covers both print formats; -1 covers every format.
     func contains(_ f: Int) -> Bool { format == -1 || (format == -2 && (f == 0 || f == 1)) || f == format }
     var label: String { format == -2 ? "Print" : format == -1 ? "Any format" : ShelfText.label(CurationLabels.formats, format) }
+}
+
+// Build once per refresh. A catalog slot can have several editions with different ISBNs.
+private struct GuideCatalog {
+    var editions = [String: [ShelfRow]]()
+    var runs = [String: RunBook]()
+    var numberedParts = [PartID: RunBook]()
+    var ends = [Int: Int]()
+
+    init(_ catalog: [ShelfRow], reference: ShelfReference) {
+        let approved = catalog.filter {
+            CatalogStatus.approved.includes($0.edition) && !$0.classification.isOmnibus &&
+                $0.metadata["kind"].int == 0 && !$0.title.isEmpty
+        }
+        var conflicts = Set<PartID>()
+        for group in Dictionary(grouping: approved, by: \.work).values {
+            // A linked edition may omit its number. Share it only when the work is unambiguous.
+            var direct = [String: RunBook]()
+            for row in group where row.classification.type?.isNovel != false {
+                let isbn = ShelfText.isbn(row.metadata["isbn"].text) ?? ""
+                if let n = ShelfText.number(row.metadata["bookNumber"].text) {
+                    direct[row.id] = RunBook(series: row.series, number: n, title: row.title, isbn: isbn)
+                } else if let known = reference.numberedISBN[isbn], known.series == row.series {
+                    direct[row.id] = known
+                }
+            }
+            let common = Set(direct.values.map(\.id)).count == 1 ? direct.values.first : nil
+            let parts = Set(group.flatMap { $0.membership.parts })
+            for row in group {
+                if row.classification.type?.isNovel != false, let run = direct[row.id] ?? common, run.series == row.series {
+                    runs[row.id] = run
+                    ends[run.series] = max(ends[run.series] ?? 0, run.number)
+                    editions[run.id, default: []].append(row)
+                    for part in row.membership.parts {
+                        if let existing = numberedParts[part], existing.id != run.id { conflicts.insert(part) }
+                        numberedParts[part] = run
+                    }
+                }
+                // Only an explicit assignment can establish a part. A linked edition
+                // can supply another format without changing its owner's arc membership.
+                let candidates = row.membership.arcs.isEmpty && parts.count == 1 ? parts : row.membership.parts
+                for part in candidates {
+                    editions["arc:\(part.arc):\(part.number)", default: []].append(row)
+                }
+            }
+        }
+        for part in conflicts { numberedParts.removeValue(forKey: part) }
+    }
+
+    func match(key: String, part: PartID?, scope: GuideScope, formats: [Int]?, series: Int) -> (row: ShelfRow, exact: Bool)? {
+        let slot = part.map { "arc:\($0.arc):\($0.number)" } ?? key
+        guard let options = editions[slot] else { return nil }
+        let rows = options.filter { series < 0 || $0.series == series }
+        let matches = rows.filter { scope.contains($0.format) && (formats?.contains($0.format) ?? true) }
+        let preferred = (matches.isEmpty ? rows : matches).min { lhs, rhs in
+            if lhs.format != rhs.format { return lhs.format < rhs.format }
+            let left = lhs.metadata["coverAssetId"].text.isEmpty, right = rhs.metadata["coverAssetId"].text.isEmpty
+            if left != right { return !left }
+            return lhs.id < rhs.id
+        }
+        return preferred.map { ($0, !matches.isEmpty) }
+    }
 }
 
 struct GuideProjection {
@@ -91,17 +169,20 @@ struct GuideProjection {
     private var slots = [PartID: Slot]()
     private let reference: ShelfReference
     private let rows: [ShelfRow]
+    private let catalog: GuideCatalog
 
-    init(rows: [ShelfRow], reference: ShelfReference) {
+    init(rows: [ShelfRow], reference: ShelfReference, catalog editions: [ShelfRow] = []) {
         self.rows = rows
         self.reference = reference
+        let catalog = GuideCatalog(editions, reference: reference)
+        self.catalog = catalog
         for arc in reference.arcs {
             for part in arc.parts {
                 let isbns = part.isbns.compactMap(ShelfText.isbn)
                 let s = (part.series ?? arc.series).first ?? 7
                 let titles = reference.numberedTitle["\(s):\(ShelfText.workTitle(part.title))"] ?? []
-                let number = isbns.compactMap { reference.numberedISBN[$0] }.first ?? (titles.count == 1 ? titles.first : nil)
                 let pid = PartID(arc: arc.id, number: part.number)
+                let number = catalog.numberedParts[pid] ?? isbns.compactMap { reference.numberedISBN[$0] }.first ?? (titles.count == 1 ? titles.first : nil)
                 slots[pid] = Slot(id: number?.id ?? "arc:\(arc.id):\(part.number)", isbn: isbns.first ?? "", number: number)
             }
         }
@@ -125,16 +206,18 @@ struct GuideProjection {
                     }
                 }
             }
-            let number = reference.runBook(row.metadata, series: row.series) ?? firstSlot?.number
-            let id = number?.id ?? firstSlot?.id ?? "title:\(row.metadata["kind"].int):\(row.series):\(ShelfText.workTitle(row.title))"
+            let isNovel = row.classification.type?.isNovel != false && !row.classification.isOmnibus
+            let number = isNovel ? catalog.runs[row.edition["id"].text] ?? reference.runBook(row.metadata, series: row.series) ?? firstSlot?.number : nil
+            let id = number?.id ?? firstSlot?.id ?? "work:" + row.work
             entries.append(Entry(row: row, id: id, numbered: number))
             if ownedCopy { owned[id, default: Owned()].individual.insert(row.format) }
         }
     }
 
     func suggestedLast(_ series: Int) -> Int {
-        let start = reference.numbers.values.filter { $0.series == series }.map(\.number).max() ?? 0
-        return rows.filter { $0.series == series && $0.metadata["kind"].int == 0 }
+        let lastReference = reference.numbers.values.filter { $0.series == series }.map(\.number).max() ?? 0
+        let start = max(lastReference, catalog.ends[series] ?? 0)
+        return rows.filter { $0.series == series && $0.classification.type?.isNovel != false && !$0.classification.isOmnibus }
             .compactMap { ShelfText.number($0.metadata["bookNumber"].text) }.reduce(start, max)
     }
 
@@ -158,7 +241,19 @@ struct GuideProjection {
             }
             var item = results[key] ?? GuideItem(id: key, title: title)
             if scope.format == -2 { item.hasPrintGap = true }
-            if item.isbn.isEmpty { item.isbn = isbn }
+            if item.edition == nil {
+                // The all-format pass can add reasons, but must preserve an existing print target.
+                let target = item.hasPrintGap && scope.format == -1 ? GuideScope(format: -2) : scope
+                if let match = catalog.match(key: key, part: part, scope: target, formats: formats, series: series) {
+                    if match.exact {
+                        item.use(match.row)
+                    } else {
+                        // An ebook can identify the title but cannot supply the print ISBN.
+                        item.title = match.row.title
+                        item.isbn = ""
+                    }
+                } else if item.isbn.isEmpty { item.isbn = isbn }
+            }
             if !item.reasons.contains(reason) { item.reasons.append(reason) }
             if started || item.gapContexts[reason] == nil { item.gapContexts[reason] = context }
             if let formats, !formats.isEmpty {
@@ -171,10 +266,9 @@ struct GuideProjection {
             if owned[e.id]?.individual.contains(e.row.format) == true { continue }
             var item = results[e.id] ?? GuideItem(id: e.id, title: e.row.title, kind: e.row.metadata["kind"].int)
             item.wishes.insert(e.row.format)
-            if let isbn = ShelfText.isbn(e.row.metadata["isbn"].text), item.referenceISBN {
-                item.isbn = isbn
-                item.referenceISBN = false
-            } else if item.isbn.isEmpty { item.isbn = e.numbered?.isbn ?? "" }
+            if e.row.format < (item.edition?.format ?? Int.max) {
+                item.use(e.row)
+            }
             results[e.id] = item
         }
         let collection = entries.filter { $0.row.copy["ownership"].int == 0 }

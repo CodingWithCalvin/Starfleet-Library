@@ -73,6 +73,10 @@ struct ShelfRow: Identifiable {
     var work: String { edition["workId"].text.isEmpty ? edition["id"].text : edition["workId"].text }
     var title: String { metadata["title"].text }
     var authors: String { metadata["authors"].text }
+    var shoppingCover: String {
+        let cover = metadata["coverAssetId"].text
+        return cover.isEmpty ? edition["featuredCoverAssetId"].text : cover
+    }
     var format: Int { metadata["format"].isNull ? -1 : metadata["format"].int }
     var formatLabel: String { ShelfText.label(CurationLabels.formats, format) }
     var condition: CopyCondition? { CopyCondition.saved(on: copy, format: metadata["format"]) }

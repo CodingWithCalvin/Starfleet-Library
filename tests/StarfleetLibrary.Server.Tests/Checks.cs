@@ -388,6 +388,9 @@ try
         await using var authorScope = factory.Services.CreateAsyncScope();
         await AuthorDirectoryChecks.Backfill(authorScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), clients[3]);
         Pass("author selection reuses identities and publishes ordered credits to catalog search only after review");
+        await using var shoppingScope = factory.Services.CreateAsyncScope();
+        await ShoppingCatalogChecks.Run(shoppingScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[3], members[3].Id, coverId);
+        Pass("the shopping catalog includes every approved edition with reviewed covers and omits drafts and withdrawals");
     }
     Console.WriteLine($"{checks}/{checks} server checks passed.");
     if (browserTests)

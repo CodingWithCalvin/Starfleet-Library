@@ -8,6 +8,7 @@ struct SharedLibraryScreen: View {
 struct LibraryScreen: View {
     let kind: LibraryKind
     let path: String?
+    private let approvedOnly: Bool
     @EnvironmentObject private var session: LibrarySession
     @AppStorage private var layout: String
     @State private var snapshot = ShelfSnapshot.empty
@@ -22,12 +23,13 @@ struct LibraryScreen: View {
     @State private var expandedWorks = Set<String>()
     @State private var loadedAudience = ""
 
-    private var managesCatalog: Bool { kind == .catalog && session.isAdmin }
+    private var managesCatalog: Bool { kind == .catalog && session.isAdmin && !approvedOnly }
     private var catalogAudience: String { managesCatalog ? "admin/" + session.member["id"].text : "public" }
 
-    init(kind: LibraryKind, path: String? = nil, author: CatalogAuthor? = nil) {
+    init(kind: LibraryKind, path: String? = nil, author: CatalogAuthor? = nil, approvedOnly: Bool = false) {
         self.kind = kind
         self.path = path
+        self.approvedOnly = approvedOnly
         _filter = State(initialValue: ShelfFilter(author: author))
         _layout = AppStorage(wrappedValue: kind == .catalog ? "Table" : "Covers", "starfleet.layout.\(kind.rawValue)")
     }
@@ -98,7 +100,7 @@ struct LibraryScreen: View {
                         } else {
                             ContentUnavailableView("No books yet", systemImage: "books.vertical")
                             if kind == .collection || kind == .wishlist {
-                                NavigationLink("Browse Book Catalog") { LibraryScreen(kind: .catalog) }
+                                NavigationLink("Browse Book Catalog") { LibraryScreen(kind: .catalog, approvedOnly: kind == .wishlist) }
                             }
                         }
                     } else if layout == "Covers" { coverGrid(rows) }
@@ -117,6 +119,11 @@ struct LibraryScreen: View {
 
     @ToolbarContentBuilder private var libraryToolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if kind == .wishlist {
+                NavigationLink { LibraryScreen(kind: .catalog, approvedOnly: true) } label: {
+                    Label("Add from Book Catalog", systemImage: "plus")
+                }
+            }
             Button { showFilters = true } label: {
                 Label("Filters", systemImage: filter == ShelfFilter() ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
             }
@@ -213,7 +220,7 @@ struct LibraryScreen: View {
             ForEach(rows) { row in
                 NavigationLink { destination(row) } label: {
                     HStack(spacing: 12) {
-                        CoverImage(assetID: row.metadata["coverAssetId"].text, title: row.title).frame(width: 52)
+                        CoverImage(assetID: row.shoppingCover, title: row.title).frame(width: 52)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.typeLabel).font(.caption.bold()).foregroundStyle(.secondary)
                             Text(row.title).font(.headline)
