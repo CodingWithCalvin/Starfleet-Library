@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {groupCovers, sameCoverGroup} from '../src/StarfleetLibrary.Server/wwwroot/shared/catalog.js';
 import {coverFormatCounts} from '../src/StarfleetLibrary.Server/wwwroot/shared/cover-groups.js';
-const arcs=JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.json',import.meta.url)));
+const arcs=JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/ReferenceData/story-arcs.json',import.meta.url)));
 const entry=(title,extra={})=>({book:{title,isbn:'',series:1,kind:0,format:2,ownership:0,bookNumber:'',...extra}});
 test('cover grouping handles franchise labels, punctuation, ISBN equivalents and explicit story arc parts',()=>{
  for(const [a,b] of [['Before Dishonor','Star Trek: The Next Generation: Before Dishonor'],["The Devil's Heart",'The Devil’s Heart (Star Trek: The Next Generation)'],['Strike Zone','Strike Zone (Star Trek: The Next Generation, Book 5)'],['Q-Squared','Q Squared'],['Café','Cafe'],['Voyager: Spirit Walk: Old Wounds','Star Trek: Voyager: Spirit Walk: Old Wounds']])assert.equal(sameCoverGroup(entry(a).book,entry(b).book,arcs),true,a);

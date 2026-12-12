@@ -117,6 +117,27 @@ internal static class SpreadsheetChecks
             row.Version != 12 || !row.HasFormat || row.Number != 2)
             throw new Exception("Export/import changed catalog metadata or interpreted a title as a formula.");
 
+        var adaptation = book with { Kind = BookKind.Book, PublicationType = PublicationType.FilmNovelization,
+            IsYoungAdult = true, IsRelaunch = false };
+        var next = adaptation with { PublicationType = PublicationType.OriginalNovel, IsYoungAdult = false, IsRelaunch = true };
+        EditionMetadata[] types = [adaptation, next, next with { PublicationType = PublicationType.Novella },
+            next with { PublicationType = PublicationType.ShortStoryCollection }, next with { PublicationType = PublicationType.ShortStory }];
+        using var classified = new MemoryStream(CatalogWorkbook.Write(types.Select(m => edition with { Metadata = m }).ToArray()));
+        var classifiedRows = await CatalogWorkbook.ReadAsync(classified);
+        for (var i = 0; i < types.Length; i++) Check.Equal(types[i], classifiedRows[i].Metadata);
+        var olderClient = next with { IsRelaunch = null };
+        Check.True(olderClient.Normalize(next).IsRelaunch == true);
+        Check.True((olderClient with { PublicationType = PublicationType.Guide }).Normalize(next).IsRelaunch == false);
+        using var flags = Workbook(Row(Text("ISBN"), Text("Young adult"), Text("Relaunch"), Text("Publication type")) +
+            Row(Text(book.Isbn), Text("No")) + Row(Text(book.Isbn), Text("maybe")) +
+            Row(Text(book.Isbn), Text("Yes"), Text("No"), Text("Episode novelization")));
+        var edited = await CatalogWorkbook.ReadAsync(flags);
+        Check.Equal(adaptation with { IsYoungAdult = false }, edited[0].ApplyTo(adaptation));
+        Check.Equal(next, edited[0].ApplyTo(next));
+        Check.True(edited[1].Error != null);
+        Check.Equal(adaptation with { PublicationType = PublicationType.EpisodeNovelization }, edited[2].ApplyTo(adaptation));
+        Check.Equal("isRelaunch", (next with { PublicationType = PublicationType.Guide }).Validate()?.Field);
+        Check.Equal("publicationType", (next with { PublicationType = (PublicationType)99 }).Validate()?.Field);
         using var template = new MemoryStream(CatalogWorkbook.Write([]));
         if ((await CatalogWorkbook.ReadAsync(template)).Count != 0) throw new Exception("Template contains edition records.");
         using var input = Workbook(Row(Text("ISBN-10"), Text("Series"), Text("Author"), Text("Page count")) +
@@ -138,6 +159,24 @@ internal static class SpreadsheetChecks
         Check.Equal(assigned with { StoryArcId = "the-left-hand-of-destiny", StoryArcPart = null }, arcRows[1].ApplyTo(assigned));
         Check.Equal(book, arcRows[2].ApplyTo(assigned));
         Check.True(arcRows[3].ApplyTo(assigned).ValidationError != null);
+        var directory = new CatalogReferenceData([new(42, "New catalog series", "NEW")],
+            [new("new-arc", "New catalog arc", [(TrekSeries)42], [new(1, "New part", [], [])], [], [], [])]);
+        using var customWorkbook = Workbook(Row(Text("ISBN"), Text("Series"), Text("Story arc"), Text("Story arc part")) +
+            Row(Text(book.Isbn), Text("NEW"), Text("New catalog arc"), Text("1")));
+        var custom = (await CatalogWorkbook.ReadAsync(customWorkbook, references: directory)).Single();
+        Check.True(custom.Error is null);
+        var customEdition = custom.ApplyTo(book);
+        Check.Equal((TrekSeries)42, customEdition.Series);
+        Check.Equal("new-arc", customEdition.StoryArcId);
+        Check.True(customEdition.Validate(references: directory) is null);
+        var crossover = new CatalogReferenceData([..directory.Series, new(43, "Another series", "SECOND")],
+            [directory.Arcs[0] with { Series = [(TrekSeries)42, (TrekSeries)43],
+                Parts = [directory.Arcs[0].Parts[0] with { Series = [(TrekSeries)42] }] }]);
+        var wrongPart = customEdition with { Series = (TrekSeries)43 };
+        Check.Equal("storyArcPart", wrongPart.Validate(references: crossover)?.Field);
+        Check.True((wrongPart with { Title = "Corrected title" }).Validate(wrongPart, crossover) is null);
+        using var customExport = new MemoryStream(CatalogWorkbook.Write([edition with { Metadata = customEdition }], directory));
+        Check.Equal(customEdition, (await CatalogWorkbook.ReadAsync(customExport, references: directory)).Single().Metadata);
         // Check deserialization of saved API records, including the original automatic marker.
         foreach (var stored in new[] { "{}", """{"storyArcId":null}""", """{"storyArcId":""}""", """{"storyArcId":"auto"}""" })
             Check.Equal("none", System.Text.Json.JsonSerializer.Deserialize<EditionMetadata>(stored, System.Text.Json.JsonSerializerOptions.Web)!.StoryArcId);

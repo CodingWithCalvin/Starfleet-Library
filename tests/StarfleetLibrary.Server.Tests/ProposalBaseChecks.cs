@@ -37,15 +37,23 @@ internal static class ProposalBaseChecks
             originalDetail.GetProperty("current").GetProperty("metadata").GetProperty("publisher").GetString() == first.Publisher,
             "The fixture must distinguish the proposed publisher from the approved spelling.");
 
-        var second = first with { Title = "Second revision", Publisher = "Pocket Books" };
+        var second = first with { Title = "Second revision", Publisher = "Pocket Books",
+            PublicationType = PublicationType.FilmNovelization, IsYoungAdult = true };
         var revision = await service.SubmitAsync(author, second, original.EditionId, 1);
         var secondProposal = await Detail(revision);
         Check(secondProposal.GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json)!.SameContent(first), "A new revision must capture all approved fields at submission.");
+        Check(secondProposal.GetProperty("metadata").GetProperty("isYoungAdult").GetBoolean() &&
+            !secondProposal.GetProperty("current").GetProperty("metadata").GetProperty("isYoungAdult").GetBoolean(),
+            "A pending classification must be visible in review and leave the published edition alone.");
         await Publish(revision);
         var third = second with { Title = "Third revision", PageCount = 305 };
-        var latest = await service.SubmitAsync(author, third, original.EditionId, 2);
+        // Clients predating the classification fields can still correct another field safely.
+        var latest = await service.SubmitAsync(author, third with { IsYoungAdult = null, IsRelaunch = null }, original.EditionId, 2);
         await Publish(latest);
 
+        var published = await guest.GetFromJsonAsync<CatalogEdition>($"/api/catalog/{original.EditionId}");
+        Check(published!.Metadata.PublicationType == PublicationType.FilmNovelization && published.Metadata.IsYoungAdult == true,
+            "A subsequent edit lost the reviewed young adult film classification.");
         var historical = await Detail(revision);
         Check(historical.GetProperty("current").GetProperty("version").GetInt32() == 3 &&
             historical.GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json)!.SameContent(first),
@@ -55,7 +63,9 @@ internal static class ProposalBaseChecks
         var publicHistory = await guest.GetFromJsonAsync<JsonElement>($"/api/catalog/{original.EditionId}/history");
         Check(publicHistory.EnumerateArray().All(row => !row.TryGetProperty("baseMetadata", out _)), "The snapshots are for signed-in reviews.");
 
-        var pending = await service.SubmitAsync(author, third with { PageCount = 307 }, original.EditionId, 3);
+        var pending = await service.SubmitAsync(author, third with { PageCount = 307, IsYoungAdult = false }, original.EditionId, 3);
+        Check(!(await Detail(pending)).GetProperty("metadata").GetProperty("isYoungAdult").GetBoolean(),
+            "Explicitly clearing the audience must be distinguishable from an omitted field.");
         pending.BaseMetadata = revision.BaseMetadata = latest.BaseMetadata = null;
         await db.SaveChangesAsync();
         Check((await Detail(pending)).GetProperty("baseMetadata").Deserialize<EditionMetadata>(CatalogService.Json)!.SameContent(third),

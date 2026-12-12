@@ -5,7 +5,7 @@ namespace StarfleetLibrary.Core;
 public sealed record ValidationIssue([property: JsonPropertyName("error")] string Message,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Field = null);
 
-// Append new values so published catalog records retain their series IDs.
+// Stable IDs for the original catalog. The database assigns IDs to additional series.
 public enum TrekSeries { OriginalSeries, NextGeneration, DeepSpaceNine, Voyager, Enterprise, Discovery, Picard, Other, StrangeNewWorlds, Titan, NewFrontier, Vanguard, Seekers, CorpsOfEngineers, TemporalInvestigations, LowerDecks, Prodigy, AnimatedSeries }
 public enum BookKind { Book, Comic }
 public enum BookFormat { Paperback, Hardcover, Ebook, Audiobook }
@@ -52,7 +52,7 @@ public sealed record Book
     [JsonIgnore]
     public string? ValidationError => Validate()?.Message;
 
-    public ValidationIssue? Validate()
+    public ValidationIssue? Validate(CatalogReferenceData? references = null)
     {
         if (Id == Guid.Empty) return new("The book identifier cannot be empty.");
         if (Title is null || Authors is null || BookNumber is null || Isbn is null || Publisher is null ||
@@ -62,9 +62,10 @@ public sealed record Book
         if (StoryArcId is null || StoryArcId.Length > 100 || StoryArcId.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')) return new("Choose a valid story arc.", "storyArcId");
         if (StoryArcPart is < 0 or > 1000) return new("Choose a story arc before setting its part.", "storyArcPart");
         if (StoryArcPart is not null && StoryArcs.CanonicalId(StoryArcId) == "none") return new("Choose a story arc before setting its part.", "storyArcId");
-        if (StoryArcPart is > 0 && StoryArcs.Reference.FirstOrDefault(a => a.Id == StoryArcId) is { } arc && !arc.Parts.Any(p => p.Number == StoryArcPart)) return new("Choose a part from this story arc.", "storyArcPart");
+        references ??= CatalogReferenceData.Seed;
+        if (StoryArcPart is > 0 && references.FindArc(StoryArcId) is { } arc && !arc.Parts.Any(p => p.Number == StoryArcPart)) return new("Choose a part from this story arc.", "storyArcPart");
         const string invalidSelection = "Choose a recognized series, format, ownership, and reading status.";
-        if (!Enum.IsDefined(Series)) return new(invalidSelection, "series");
+        if (references.FindSeries(Series) is null) return new(invalidSelection, "series");
         if (!Enum.IsDefined(Format)) return new(invalidSelection, "format");
         if (!Enum.IsDefined(Kind)) return new(invalidSelection, "publicationType");
         if (!Enum.IsDefined(Ownership)) return new(invalidSelection, "ownership");
@@ -83,31 +84,8 @@ public sealed record Book
 
 public static class BookLabels
 {
-    public static string DisplayName(this TrekSeries value) => value switch
-    {
-        TrekSeries.OriginalSeries => "The Original Series",
-        TrekSeries.NextGeneration => "The Next Generation",
-        TrekSeries.DeepSpaceNine => "Deep Space Nine",
-        TrekSeries.Voyager => "Voyager",
-        TrekSeries.Enterprise => "Enterprise",
-        TrekSeries.Discovery => "Discovery",
-        TrekSeries.Picard => "Picard",
-        TrekSeries.StrangeNewWorlds => "Strange New Worlds",
-        TrekSeries.Titan => "Titan", TrekSeries.NewFrontier => "New Frontier", TrekSeries.Vanguard => "Vanguard", TrekSeries.Seekers => "Seekers",
-        TrekSeries.CorpsOfEngineers => "Starfleet Corps of Engineers", TrekSeries.TemporalInvestigations => "Department of Temporal Investigations",
-        TrekSeries.LowerDecks => "Lower Decks", TrekSeries.Prodigy => "Prodigy", TrekSeries.AnimatedSeries => "The Animated Series",
-        _ => "Other / Crossover"
-    };
-
-    public static string ShortName(this TrekSeries value) => value switch
-    {
-        TrekSeries.OriginalSeries => "TOS", TrekSeries.NextGeneration => "TNG",
-        TrekSeries.DeepSpaceNine => "DS9", TrekSeries.Voyager => "VOY",
-        TrekSeries.Enterprise => "ENT", TrekSeries.Discovery => "DIS",
-        TrekSeries.Picard => "PIC", TrekSeries.StrangeNewWorlds => "SNW", TrekSeries.Titan => "TITAN", TrekSeries.NewFrontier => "NF",
-        TrekSeries.Vanguard => "VAN", TrekSeries.Seekers => "SEEK", TrekSeries.CorpsOfEngineers => "SCE", TrekSeries.TemporalInvestigations => "DTI",
-        TrekSeries.LowerDecks => "LD", TrekSeries.Prodigy => "PRO", TrekSeries.AnimatedSeries => "TAS", _ => "OTHER"
-    };
+    public static string DisplayName(this TrekSeries value) => CatalogReferenceData.Seed.FindSeries(value)?.Name ?? "Unknown series";
+    public static string ShortName(this TrekSeries value) => CatalogReferenceData.Seed.FindSeries(value)?.Code ?? "";
 
     public static string DisplayName(this BookKind value) => value == BookKind.Comic ? "Comic" : "Book";
 

@@ -74,6 +74,7 @@ private struct LibraryTabs: View {
                     let previous = session.member["id"]
                     do {
                         try await session.refreshAccount()
+                        try await session.refreshReferences()
                         if previous == session.member["id"] { session.changed() }
                     } catch { /* The visible shelf can still be refreshed manually. */ }
                 }
@@ -90,6 +91,7 @@ private struct LibraryTabs: View {
         startupError = nil
         do {
             try await session.refreshAccount()
+            try await session.refreshReferences()
             selected = session.isSignedIn ? "collection" : "catalog"
             started = true
         } catch { startupError = error.localizedDescription }

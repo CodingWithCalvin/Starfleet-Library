@@ -38,14 +38,15 @@ public sealed class CatalogService(LibraryDatabase db)
     }
 
     internal async Task<Proposal> AddProposalAsync(Guid memberId, EditionMetadata metadata, Guid? editionId,
-        long baseVersion, Guid? workId, Guid? supersedes, CancellationToken ct)
+        long baseVersion, Guid? workId, Guid? supersedes, CancellationToken ct, CatalogReferenceData? references = null)
     {
         await MemberAsync(memberId, ct);
         var definition = editionId is { } id
             ? await db.Definitions.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new CatalogException("Edition not found.", 404)
             : null;
         var approved = definition?.ApprovedMetadata is { } stored ? JsonSerializer.Deserialize<EditionMetadata>(stored, Json) : null;
-        if (metadata.Validate(approved) is { } error) throw new CatalogException(error);
+        references ??= await ReferenceDirectory.ReadAsync(db, ct);
+        if (metadata.Validate(approved, references) is { } error) throw new CatalogException(error);
         var isbn = IsbnUtility.Canonical(metadata.Isbn);
         var previous = approved;
         if (metadata.CoverAssetId is { } asset && !await CoverStorage.CanUseAsync(db, asset, memberId, ct))
@@ -369,7 +370,7 @@ public sealed class CatalogService(LibraryDatabase db)
         catch (JsonException) { throw new CatalogException("The submission contains invalid edition metadata."); }
         if (metadata is null) throw new CatalogException("Edition metadata is required.");
         var approved = definition.ApprovedMetadata is { } stored ? JsonSerializer.Deserialize<EditionMetadata>(stored, Json) : null;
-        if (metadata.Validate(approved) is { } error) throw new CatalogException(error);
+        if (metadata.Validate(approved, await ReferenceDirectory.ReadAsync(db, ct)) is { } error) throw new CatalogException(error);
         var publisher = PublisherDirectory.Resolve(metadata.Publisher, await PublisherDirectory.ApprovedNamesAsync(db, ct));
         var published = await AuthorDirectory.ResolveAsync(db, metadata, approved, ct, historical: metadata.AuthorIds is null or { Length: 0 });
         await AuthorDirectory.PublishCreditsAsync(db, definition.Id, published.AuthorIds!, ct);

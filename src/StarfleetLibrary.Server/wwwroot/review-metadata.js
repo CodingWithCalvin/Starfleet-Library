@@ -1,11 +1,10 @@
-import {formats, seriesNames} from './shared/catalog.js';
+import {formats, seriesNames, publicationTypes} from './shared/catalog.js';
 import {escape} from './shared/html.js';
 import {hasStoryArc} from './shared/story-arcs.js';
 
-export const publicationTypes = ['Novel','Comic','Reference book','Technical manual','Guide','Other licensed publication'];
 const labels = {
   title:'Title', authors:'Authors', isbn:'ISBN', publisherIdentifier:'Publisher / issue identifier',
-  format:'Format', publicationType:'Publication type', series:'Series', bookNumber:'Series number',
+  format:'Format', publicationType:'Publication type', isYoungAdult:'Young adult audience', isRelaunch:'Relaunch', series:'Series', bookNumber:'Series number',
   storyArcId:'Story arc', storyArcPart:'Part number', publisher:'Publisher',
   publicationYear:'Publication year', edition:'Edition description', pageCount:'Page count',
   coverAssetId:'Cover artwork', officialSourceUrl:'Publisher or license-holder page', eligibilityNotes:'Source note'
@@ -15,8 +14,10 @@ function valueFor(key, value, arcs, side) {
   if (key === 'storyArcId' && !hasStoryArc(value)) return 'No story arc';
   if (value == null || value === '' || (key === 'pageCount' && value <= 0)) return 'Not set';
   switch (key) {
+    case 'isYoungAdult': return value ? 'Young adult' : 'Unmarked';
+    case 'isRelaunch': return value ? 'Relaunch' : 'Unmarked';
     case 'format': return escape(formats[value] || 'Unknown format');
-    case 'series': return escape(seriesNames[value] || 'Unknown series');
+    case 'series': return escape(seriesNames.get(value) || 'Unknown series');
     case 'publicationType': return escape(publicationTypes[value] || 'Unknown publication type');
     case 'publisher': return escape(value === 'DK' ? 'DK (Dorling Kindersley)' : value);
     case 'storyArcId': return escape(arcs.find(a => a.id === value)?.name || 'Unlisted story arc (' + value + ')');
@@ -43,7 +44,9 @@ export function reviewMetadata(proposal, current, arcs = []) {
   const after = proposal.metadata;
   const rows = [];
   for (const [key,label] of Object.entries(labels)) {
-    const oldValue = before?.[key] ?? '', newValue = after[key] ?? '';
+    const flag = key === 'isYoungAdult' || key === 'isRelaunch';
+    const oldValue = before?.[key] ?? (flag ? false : ''), newValue = after[key] ?? (flag ? false : '');
+    if (first && flag && !newValue) continue;
     const linkedCreditsChanged = !first && key === 'authors' && JSON.stringify(before.authorIds || []) !== JSON.stringify(after.authorIds || []);
     if (linkedCreditsChanged && oldValue === newValue) {
       const credit = (value,ids) => escape(value || 'Not set') + (ids?.length ? ' (linked to the author directory)' : ' (printed credit only)');

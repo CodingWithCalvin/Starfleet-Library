@@ -61,8 +61,8 @@ struct ProfileScreen: View {
                         TextField("Favorite Star Trek series", text: $draft.series)
                             .onChange(of: draft.series) { feedback.clear("favoriteSeries") }
                         Menu {
-                            ForEach(CurationLabels.series.sorted(), id: \.self) { series in
-                                Button(series) { draft.series = series }
+                            ForEach(session.references.series) { series in
+                                Button(series.name) { draft.series = series.name }
                             }
                         } label: { Label("Choose a series", systemImage: "chevron.up.chevron.down").labelStyle(.iconOnly) }
                     }

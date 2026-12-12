@@ -172,7 +172,7 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
   const details = content.querySelector('#profile-details');
   const avatar = content.querySelector('#profile-avatar');
   const picture = avatar.querySelector('.profile-avatar');
-  for (const value of [...seriesNames].sort(compareLabels)) content.querySelector('datalist').append(new Option(value));
+  for (const value of [...seriesNames.values()].sort(compareLabels)) content.querySelector('datalist').append(new Option(value));
   for (const name of ['displayName','bio','location','favoriteSeries']) details.elements[name].value = profile[name] ?? '';
   const visibilityInputs = [...details.querySelectorAll('.collection-visibility input')];
   for (const input of visibilityInputs) input.checked = profile.collectionVisibility?.[input.value] === true;

@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../StarfleetLibrary.Server/wwwroot/shared/numbered-novels.tsv" LogicalName="StarfleetLibrary.NumberedNovels.tsv" />
-    <EmbeddedResource Include="../StarfleetLibrary.Server/wwwroot/shared/story-arcs.json" LogicalName="StarfleetLibrary.StoryArcs.json" />
+    <EmbeddedResource Include="ReferenceData/series.json" LogicalName="StarfleetLibrary.Series.json" />
+    <EmbeddedResource Include="ReferenceData/story-arcs.json" LogicalName="StarfleetLibrary.StoryArcs.json" />
   </ItemGroup>
 </Project>

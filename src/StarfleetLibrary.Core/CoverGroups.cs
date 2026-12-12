@@ -27,20 +27,20 @@ public static class CoverGroups
     }
 
     private sealed record Work(string Title, string? Isbn, TrekSeries Series, BookKind Kind, int? Number, string? Reference, string? ReferenceTitle, Guid? Id);
-    private static Work Describe(Book book)
+    private static Work Describe(Book book, CatalogReferenceData references)
     {
         string? reference = null, referenceTitle = null;
         if (book.Kind == BookKind.Book)
         {
-            var omnibus = StoryArcs.Reference.FirstOrDefault(arc => StoryArcs.IsOmnibus(arc, book));
+            var omnibus = references.Arcs.FirstOrDefault(arc => StoryArcs.IsOmnibus(arc, book));
             if (omnibus is not null) reference = "omnibus:" + omnibus.Id;
             else
             {
-                var parts = StoryArcs.Reference.SelectMany(arc => arc.Parts.Where(part => StoryArcs.Matches(arc, part, book)).Select(part => (arc, part))).Take(2).ToArray();
+                var parts = references.Arcs.SelectMany(arc => arc.Parts.Where(part => StoryArcs.Matches(arc, part, book)).Select(part => (arc, part))).Take(2).ToArray();
                 if (parts.Length == 1) { reference = $"arc:{parts[0].arc.Id}:{parts[0].part.Number}"; referenceTitle = TitleKey(parts[0].part.Title); }
             }
         }
-        return new(TitleKey(book.Title), IsbnUtility.Canonical(book.Isbn), BookClassification.MainSeries(book), book.Kind, NumberedBooks.ParseNumber(book.BookNumber), reference, referenceTitle, book.WorkId);
+        return new(TitleKey(book.Title), IsbnUtility.Canonical(book.Isbn), BookClassification.MainSeries(book, references), book.Kind, NumberedBooks.ParseNumber(book.BookNumber), reference, referenceTitle, book.WorkId);
     }
     private static bool SameWork(Work first, Work second)
     {
@@ -61,7 +61,11 @@ public static class CoverGroups
         return first.Series != second.Series ||
             first.Number is not null && second.Number is not null && first.Number != second.Number;
     }
-    public static bool SameWork(Book first, Book second) => SameWork(Describe(first), Describe(second));
+    public static bool SameWork(Book first, Book second, CatalogReferenceData? references = null)
+    {
+        references ??= CatalogReferenceData.Seed;
+        return SameWork(Describe(first, references), Describe(second, references));
+    }
 
     public static bool SameGroup(Book first, Book second) => first.Ownership == second.Ownership && SameWork(first, second);
 
@@ -69,7 +73,7 @@ public static class CoverGroups
     // first matching copy determines each tile's place in the current sort order.
     public static Book[][] Group(IEnumerable<Book> books)
     {
-        var rows = books.ToArray(); var works = rows.Select(Describe).ToArray();
+        var rows = books.ToArray(); var works = rows.Select(book => Describe(book, CatalogReferenceData.Seed)).ToArray();
         var parents = Enumerable.Range(0, rows.Length).ToArray();
         int Root(int index) { while (parents[index] != index) { parents[index] = parents[parents[index]]; index = parents[index]; } return index; }
         for (var i = 0; i < rows.Length; i++)

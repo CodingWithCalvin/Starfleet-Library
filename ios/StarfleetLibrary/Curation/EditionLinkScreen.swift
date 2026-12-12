@@ -31,12 +31,13 @@ struct EditionLinkSelection {
 }
 
 struct EditionLinkFacts: View {
+    @EnvironmentObject private var session: LibrarySession
     let metadata: JSON
 
     var body: some View {
         Text(metadata["title"].text).font(.headline)
         ForEach(["authors", "series", "format", "isbn"], id: \.self) { field in
-            let value = CurationLabels.display(field, metadata[field])
+            let value = CurationLabels.display(field, metadata[field], reference: session.references)
             LabeledContent(CurationLabels.labels[field] ?? field, value: value.isEmpty ? "Unspecified" : value)
         }
         if !metadata["publisherIdentifier"].text.isEmpty {

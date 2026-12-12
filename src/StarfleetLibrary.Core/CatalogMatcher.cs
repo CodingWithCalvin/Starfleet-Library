@@ -12,7 +12,7 @@ public static class CatalogMatcher
     }
 
     /// <summary>Conservative hints, never proof two records are the same work.</summary>
-    public static IReadOnlyList<Book> PossibleOtherEditions(Book candidate, IEnumerable<Book> books, bool lookupMayOmitSeries = false)
+    public static IReadOnlyList<Book> PossibleOtherEditions(Book candidate, IEnumerable<Book> books, bool lookupMayOmitSeries = false, CatalogReferenceData? references = null)
     {
         var title = ComparisonText(candidate.Title);
         var authors = ComparisonText(candidate.Authors);
@@ -20,13 +20,13 @@ public static class CatalogMatcher
         var candidateIsbn = IsbnUtility.Canonical(candidate.Isbn);
         // External ISBN records often omit the series. For hints, an equal title and author
         // can still identify a candidate. Preserve the normal series checks for curated records.
-        var unknownSeries = lookupMayOmitSeries && BookClassification.MainSeries(candidate) == TrekSeries.Other;
+        var unknownSeries = lookupMayOmitSeries && BookClassification.MainSeries(candidate, references) == TrekSeries.Other;
         var titleKey = unknownSeries ? CoverGroups.TitleKey(candidate.Title) : "";
         bool MatchesWork(Book book)
         {
             if (unknownSeries && titleKey.Length != 0 && titleKey == CoverGroups.TitleKey(book.Title))
-                return CoverGroups.SameWork(candidate with { Series = book.Series }, book);
-            return CoverGroups.SameWork(candidate, book);
+                return CoverGroups.SameWork(candidate with { Series = book.Series }, book, references);
+            return CoverGroups.SameWork(candidate, book, references);
         }
         return books.Where(book => book.Id != candidate.Id &&
             (candidateIsbn is null || IsbnUtility.Canonical(book.Isbn) != candidateIsbn) &&

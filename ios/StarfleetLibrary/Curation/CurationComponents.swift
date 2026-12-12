@@ -6,12 +6,11 @@ extension JSON {
 
 enum CurationLabels {
     static let formats = ["Paperback", "Hardcover", "E-book", "Audiobook"]
-    static let types = ["Novel", "Comic", "Reference book", "Technical manual", "Guide", "Other licensed publication"]
-    static let series = ["The Original Series", "The Next Generation", "Deep Space Nine", "Voyager", "Enterprise", "Discovery", "Picard", "Other / Crossover", "Strange New Worlds", "Titan", "New Frontier", "Vanguard", "Seekers", "Starfleet Corps of Engineers", "Department of Temporal Investigations", "Lower Decks", "Prodigy", "The Animated Series"]
+    static let types = PublicationType.allCases.map(\.label)
     static let states = ["Pending", "Approved", "Rejected", "Superseded"]
     static let labels = [
         "title": "Title", "authors": "Authors", "isbn": "ISBN", "publisherIdentifier": "Publisher / issue identifier",
-        "format": "Format", "publicationType": "Publication type", "kind": "Kind", "series": "Series",
+        "format": "Format", "publicationType": "Publication type", "isYoungAdult": "Young adult audience", "isRelaunch": "Relaunch", "kind": "Kind", "series": "Series",
         "bookNumber": "Series number", "storyArcId": "Story / arc collection", "storyArcPart": "Part number",
         "publisher": "Publisher", "publicationYear": "Publication year", "edition": "Edition description",
         "pageCount": "Pages", "officialSourceUrl": "Publisher or license-holder page",
@@ -39,17 +38,19 @@ enum CurationLabels {
             .joined(separator: ", ")
     }
 
-    static func display(_ field: String, _ json: JSON) -> String {
+    static func display(_ field: String, _ json: JSON, reference: ShelfReference = .empty) -> String {
         switch field {
         case "authors": return authorCredit(json.text)
+        case "isYoungAdult": return json.flag ? "Young adult" : "Unmarked"
+        case "isRelaunch": return json.flag ? "Relaunch" : "Unmarked"
         case "kind": return choice(["Book", "Comic"], json)
         case "format": return choice(formats, json)
         case "publicationType": return choice(types, json)
-        case "series": return choice(series, json)
+        case "series": return json.isNull ? "Unspecified" : reference.series(id: json.int)?.name ?? "Unlisted series"
         case "storyArcPart" where !json.isNull && json.int == 0: return "Omnibus"
         case "storyArcId":
             guard let id = StoryReference.assignedID(json.text) else { return "No story arc" }
-            return ShelfReference.shared.arcs.first { $0.id == id }?.name ?? "Unlisted story arc"
+            return reference.arcs.first { $0.id == id }?.name ?? "Unlisted story arc"
         default: return value(json)
         }
     }
@@ -145,6 +146,7 @@ struct CurationPerson: View {
 }
 
 struct MetadataRows: View {
+    @EnvironmentObject private var session: LibrarySession
     let metadata: JSON
     var body: some View {
         if !metadata["coverAssetId"].text.isEmpty {
@@ -152,7 +154,8 @@ struct MetadataRows: View {
                 .frame(width: 90, height: 140)
         }
         ForEach(["title", "authors", "format", "isbn", "publisherIdentifier", "publicationType", "series", "bookNumber", "storyArcId", "storyArcPart", "publisher", "publicationYear", "edition", "pageCount", "eligibilityNotes"], id: \.self) { key in
-            let value = CurationLabels.display(key, metadata[key])
+            let value = key == "publicationType" ? PublicationClassification(metadata).label
+                : CurationLabels.display(key, metadata[key], reference: session.references)
             if !value.isEmpty {
                 LabeledContent(CurationLabels.labels[key] ?? key, value: value)
             }

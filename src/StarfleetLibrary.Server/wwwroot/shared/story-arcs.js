@@ -23,7 +23,7 @@ export function inArc(reference, book, arcId) {
 export function arcLabel(reference, book) {
   const arc = reference.find(arc => arc.id === book.storyArcId);
   if (!arc) return '';
-  if (isArcOmnibus(arc, book)) return arc.name + ' · Omnibus';
+  if (book.storyArcPart === 0) return arc.name + ' · Omnibus';
   const part = arc.parts.find(part => arcMatches(reference, arc, part, book));
   return part ? arc.name + ' · ' + partLabel(part) : arc.name;
 }

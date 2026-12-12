@@ -13,6 +13,7 @@ struct DefinitionEditor: View {
     @State private var authorPickerCredit: String?
     @State private var choosingPublisher = false
     @State private var loadingPublishers = false
+    @State private var referenceError = ""
     @State private var publisherLoadError = ""
     @State private var choosingUploadSource = false
     @State private var photoPicker = false
@@ -44,7 +45,7 @@ struct DefinitionEditor: View {
 
     init(edition: JSON? = nil, scannedCode: ScanCode? = nil, related: JSON? = nil, proposal: JSON? = nil, validationRow: JSON? = nil) {
         self.scannedCode = scannedCode
-        let initial = DefinitionDraft(edition: edition, proposal: proposal, related: related, row: validationRow)
+        let initial = DefinitionDraft(edition: edition, proposal: proposal, related: related, row: validationRow, reference: .empty)
         _draft = State(initialValue: initial)
         _workQuery = State(initialValue: initial["title"])
         _titleQuery = State(initialValue: initial["title"])
@@ -78,7 +79,9 @@ struct DefinitionEditor: View {
         }
         .navigationTitle(draft.locked ? "Revise Definition" : "Submit A Book")
         .navigationBarTitleDisplayMode(.inline)
+        .onReceive(session.$references) { draft.reference = $0 }
         .task { await loadPublishers() }
+        .task { await refreshDirectory() }
         .sheet(isPresented: Binding(get: { authorPickerCredit != nil }, set: { if !$0 { authorPickerCredit = nil } })) {
             AuthorSelectionSheet(ids: draft.authorIDs ?? [], credit: authorPickerCredit ?? draft["authors"],
                                  requireCredit: draft.readOnly("authors") && !draft["authors"].isEmpty) { authors in
@@ -260,7 +263,21 @@ struct DefinitionEditor: View {
             }.id("authors")
             picker("format", CurationLabels.formats)
             picker("publicationType", CurationLabels.types)
-            picker("series", CurationLabels.series)
+            classificationToggle("isYoungAdult")
+            if draft.publicationType?.allowsRelaunch == true { classificationToggle("isRelaunch") }
+            VStack(alignment: .leading) {
+                Picker("Series", selection: binding("series")) {
+                    if Int(draft["series"]).flatMap({ draft.reference.series(id: $0) }) == nil {
+                        Text("Choose a series").tag(draft["series"])
+                    }
+                    ForEach(draft.reference.series) { series in Text(series.name).tag(String(series.id)) }
+                }.accessibilityIdentifier("definition-series")
+                if !referenceError.isEmpty {
+                    CurationNotice(message: referenceError)
+                    Button("Retry loading series and story arcs") { Task { await refreshDirectory() } }
+                }
+                errorLine("series")
+            }.id("series")
             field("bookNumber")
             VStack(alignment: .leading) {
                 Picker("Story / arc collection", selection: Binding(get: { draft.selectedStoryArc }, set: { binding("storyArcId").wrappedValue = $0 })) {
@@ -296,6 +313,11 @@ struct DefinitionEditor: View {
             field("pageCount", keyboard: .numberPad)
             field("publisherIdentifier", keyboard: .asciiCapable)
         }
+    }
+
+    private func refreshDirectory() async {
+        do { try await session.refreshReferences(); referenceError = "" }
+        catch { if !Task.isCancelled { referenceError = error.localizedDescription } }
     }
 
     private func loadPublishers() async {
@@ -404,6 +426,15 @@ struct DefinitionEditor: View {
         }
         .accessibilityElement(children: .contain)
         .id(key)
+    }
+
+    private func classificationToggle(_ key: String) -> some View {
+        VStack(alignment: .leading) {
+            Toggle(CurationLabels.labels[key] ?? key, isOn: Binding(get: { draft.flag(key) }, set: { selected in
+                binding(key).wrappedValue = selected ? "Yes" : "No"
+            }))
+            errorLine(key)
+        }.id(key)
     }
 
     private func picker(_ key: String, _ names: [String]) -> some View {
@@ -624,6 +655,8 @@ struct DefinitionEditor: View {
         if let (key, problem) = draft.issue { setError(key, problem); return }
         endCoverLookup()
         await run("submit") {
+            draft.reference = try await session.refreshReferences()
+            if let (key, problem) = draft.issue { setError(key, problem); return }
             let path = draft.row.map { "/api/spreadsheet-imports/validation/" + $0["id"].text + "/submit" } ?? "/api/proposals"
             _ = try await session.post(path, draft.submission)
             session.changed()

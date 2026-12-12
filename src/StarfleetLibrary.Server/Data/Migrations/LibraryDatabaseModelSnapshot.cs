@@ -22,6 +22,56 @@ namespace StarfleetLibrary.Server.Data.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.ArcEntry", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("ReadingList")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameKey")
+                        .IsUnique();
+
+                    b.ToTable("StoryArcs");
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.ArcSeries", b =>
+                {
+                    b.Property<string>("ArcId")
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("SeriesId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.HasKey("ArcId", "SeriesId");
+
+                    b.HasIndex("SeriesId");
+
+                    b.ToTable("ArcSeries");
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.AuditEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -594,6 +644,45 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.ToTable("Reviews");
                 });
 
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.SeriesEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("TitlePrefixes")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("NameKey")
+                        .IsUnique();
+
+                    b.ToTable("Series");
+                });
+
             modelBuilder.Entity("StarfleetLibrary.Server.Data.SharingProfile", b =>
                 {
                     b.Property<Guid>("MemberId")
@@ -783,6 +872,21 @@ namespace StarfleetLibrary.Server.Data.Migrations
                     b.HasIndex("EditionId");
 
                     b.ToTable("WorkCoverPreferences");
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.ArcSeries", b =>
+                {
+                    b.HasOne("StarfleetLibrary.Server.Data.ArcEntry", null)
+                        .WithMany("Memberships")
+                        .HasForeignKey("ArcId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("StarfleetLibrary.Server.Data.SeriesEntry", null)
+                        .WithMany()
+                        .HasForeignKey("SeriesId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("StarfleetLibrary.Server.Data.CatalogReport", b =>
@@ -1031,6 +1135,11 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .HasForeignKey("StarfleetLibrary.Server.Data.WorkCoverPreference", "WorkId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("StarfleetLibrary.Server.Data.ArcEntry", b =>
+                {
+                    b.Navigation("Memberships");
                 });
 
             modelBuilder.Entity("StarfleetLibrary.Server.Data.Proposal", b =>

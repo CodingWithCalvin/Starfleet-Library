@@ -23,7 +23,7 @@ test('library choices sort by label and keep their defaults and saved copy value
   await expect(page.locator('#layout')).toHaveValue('covers');
   await expect(page.locator('#sort')).toHaveValue('title');
   for (const [id, prompt] of [['series','All series'], ['arc','All story / arc collections'], ['format','All formats'],
-    ['kind','All types'], ['reading','All reading states']]) {
+    ['kind','All types'], ['classification','All classifications'], ['reading','All reading states']]) {
     await expectOrdered(page.locator('#' + id), prompt);
     await expect(page.locator('#' + id)).toHaveValue('');
   }

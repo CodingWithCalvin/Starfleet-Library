@@ -92,7 +92,7 @@ struct GuideProjection {
     private let reference: ShelfReference
     private let rows: [ShelfRow]
 
-    init(rows: [ShelfRow], reference: ShelfReference = .shared) {
+    init(rows: [ShelfRow], reference: ShelfReference) {
         self.rows = rows
         self.reference = reference
         for arc in reference.arcs {
@@ -133,8 +133,7 @@ struct GuideProjection {
     }
 
     func suggestedLast(_ series: Int) -> Int {
-        let defaults = [97, 63, 27, 21]
-        let start = defaults.indices.contains(series) ? defaults[series] : 0
+        let start = reference.numbers.values.filter { $0.series == series }.map(\.number).max() ?? 0
         return rows.filter { $0.series == series && $0.metadata["kind"].int == 0 }
             .compactMap { ShelfText.number($0.metadata["bookNumber"].text) }.reduce(start, max)
     }
@@ -183,7 +182,7 @@ struct GuideProjection {
             let startedRuns = Set(collection.filter { scope.contains($0.row.format) }.compactMap { $0.numbered?.series })
             let runs: Set<Int> = series < 0 ? startedRuns : [series]
             for run in runs.sorted() {
-                let code = ShelfText.label(ShelfText.seriesCodes, run)
+                let code = reference.series(id: run)?.code ?? "Unknown"
                 let started = startedRuns.contains(run)
                 let context = started ? "You own other numbered \(code) books." : "You selected the \(code) numbered range."
                 let from = series < 0 ? 1 : f.first, to = series < 0 ? suggestedLast(run) : f.last
