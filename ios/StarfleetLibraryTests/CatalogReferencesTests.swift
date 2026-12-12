@@ -8,7 +8,7 @@ final class CatalogReferencesTests: XCTestCase {
          "arcs":[{"id":"crossing","name":"Crossing","version":3,"series":[92,36],"omnibusTitles":[],"omnibusIsbns":[],
          "parts":[{"number":1,"title":"First watch","series":[92],"isbns":[],"aliases":[]},
                   {"number":2,"title":"Second watch","series":[36],"label":"Finale","formats":[1],
-                   "isbns":["9780743467662"],"aliases":["The second watch"]}]}]}
+                   "isbns":["9780743467662","9780743467667"],"aliases":["The second watch"]}]}]}
         """
         return try ShelfReference(response: JSONDecoder().decode(JSON.self, from: Data(response.utf8)))
     }
@@ -57,7 +57,7 @@ final class CatalogReferencesTests: XCTestCase {
         filter.shelf.format = 1
         let guide = GuideProjection(rows: [row], reference: reference).report(filter)
         let missing = try XCTUnwrap(guide.items.first { $0.title == "Second watch" })
-        XCTAssertEqual(missing.isbn, "9780743467662")
+        XCTAssertEqual(missing.isbn, "9780743467667", "The guide should skip the invalid check digit and use the next ISBN.")
         XCTAssertTrue(missing.reasons.contains { $0.contains("Finale") })
         XCTAssertFalse(guide.items.contains { $0.title == "First watch" })
     }

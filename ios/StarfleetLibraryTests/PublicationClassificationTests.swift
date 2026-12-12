@@ -60,7 +60,7 @@ final class PublicationClassificationTests: XCTestCase {
         XCTAssertFalse(row.classification.matches(.relaunch))
         let manual = PublicationClassification(metadata(["publicationType": .number(3), "bookNumber": .string("12")]))
         XCTAssertFalse(manual.matches(.numberedNovels))
-        let missing = PublicationClassification(metadata(["publicationType": .null, "isbn": .string("9780743467662")]))
+        let missing = PublicationClassification(metadata(["publicationType": .null, "isbn": .string("9780743467667")]))
         XCTAssertFalse(missing.matches(.allNovels))
     }
 
