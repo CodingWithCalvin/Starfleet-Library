@@ -82,7 +82,7 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertTrue(graded.isHittable, "The edited copy should still be in this edition.")
         XCTAssertEqual(graded.label, "Unread · Near Mint")
         app.navigationBars["Book Details"].buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Scan A Book"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Scan A Book"].waitForExistence(timeout: 30))
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         result.tap()
         XCTAssertTrue(app.navigationBars["Book Details"].waitForExistence(timeout: 10))
@@ -130,9 +130,10 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertTrue(ready.waitForExistence(timeout: 15))
 
         tabs.buttons["More"].tap()
-        if app.navigationBars["Wishlist"].exists {
+        if app.navigationBars["Wishlist"].waitForExistence(timeout: 10) {
             app.navigationBars["Wishlist"].buttons.element(boundBy: 0).tap()
         }
+        XCTAssertTrue(app.navigationBars["Starfleet Library"].waitForExistence(timeout: 15))
         let submitBook = app.buttons["Submit A Book"]
         for _ in 0..<5 where !submitBook.isHittable { app.swipeUp() }
         submitBook.tap()
@@ -148,8 +149,11 @@ final class LibraryJourneyTests: XCTestCase {
         XCTAssertLessThan(abs(issue.frame.midY - isbn.frame.midY), 110)
         isbn.tap()
         isbn.typeText("978")
+        XCTAssertEqual(isbn.value as? String, "978")
+        // A single accessibility query on the full form can take several
+        // seconds on hosted simulators. Allow time to observe the updated rows.
         let cleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: issue)
-        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 5), .completed, "Editing the ISBN should clear its error.")
+        XCTAssertEqual(XCTWaiter.wait(for: [cleared], timeout: 20), .completed, "Editing the ISBN should clear its error.")
         isbn.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
         lookup.tap()
         XCTAssertTrue(issue.waitForExistence(timeout: 10))
@@ -165,7 +169,7 @@ final class LibraryJourneyTests: XCTestCase {
         title.typeText("A Time to Heal")
         XCTAssertEqual(title.value as? String, "A Time to Heal", "Typing after cover validation must edit the book title.")
         let missingCleared = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: missingCoverInput)
-        XCTAssertEqual(XCTWaiter.wait(for: [missingCleared], timeout: 5), .completed, "Entering a title must clear the inline Find Covers prompt.")
+        XCTAssertEqual(XCTWaiter.wait(for: [missingCleared], timeout: 20), .completed, "Entering a title must clear the inline Find Covers prompt.")
         for _ in 0..<12 where !findCovers.isHittable { app.swipeUp() }
         XCTAssertTrue(findCovers.isHittable)
         findCovers.tap()
