@@ -1,7 +1,7 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationChoices, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
 import {setSeriesReferences} from './shared/series.js';
-import {buyingGuide, parseNumberedReference, suggestedNumberEnd} from '/shared/buying-guide.js?v=catalog-shopping';
-import {guideCard, shoppingPicker, shoppingCover} from './shopping.js';
+import {buyingGuide, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-publishers';
+import {guideCard, shoppingPicker, shoppingCover} from './shopping.js?v=guide-publishers';
 import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
@@ -10,7 +10,7 @@ import {chooseFeaturedCover, featuredComparison} from './featured-covers.js';
 import {editionComparison, editionLinkDescription, linkedEditionButton, linkedEditionList, linkEditions} from './edition-links.js?v=unified-catalog';
 import {showReferenceDirectory} from './reference-directory.js';
 import {adminSections, showMembers} from './admin-members.js?v=unified-catalog';
-import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js';
+import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js?v=guide-publishers';
 import {escape, memberIdentity} from './member-avatar.js';
 import {authorField as authorPickerField, authorPicker, authorLinks, authorOptions, loadAuthors} from './author-picker.js';
 import {publisherDirectory, publisherField, publisherPicker} from './publisher-picker.js';
@@ -236,19 +236,70 @@ async function loadCollection() {
   if(state.account?.member?.id!==memberId)return;
   state.copies=data.copies;state.ownEditions=data.editions;state.withdrawn=data.withdrawn??[];
 }
+let savingGuide;
+async function readProfile() {
+  // A quick navigation between Profile and the guide should see the last save.
+  await savingGuide;
+  return api('/api/account/profile');
+}
+function guidePreferences(parent, initial, generation, onSaved) {
+  const template = document.createElement('template');
+  template.innerHTML = `<label class="guide-pref">Numbering<select name="numbering">
+      <option value="pocket">Pocket Books (US)</option><option value="titan">Titan Books (UK)</option></select></label>
+    <label class="guide-pref">Count copies from<select name="matching">
+      <option value="any">Any publisher</option><option value="preferred">Preferred publisher only</option></select></label>`;
+  const [numbering, matching] = template.content.querySelectorAll('select');
+  parent.insertBefore(template.content, parent.querySelector('#first')?.closest('label') ?? null);
+  let saved = initial;
+  function restore() {
+    numbering.value = saved?.numbering ?? 'pocket';
+    matching.value = saved?.preferredPublisherOnly ? 'preferred' : 'any';
+  }
+  restore();
+  numbering.onchange = matching.onchange = event => {
+    const field = event.target;
+    clearFormError(numbering);
+    clearFormError(matching);
+    const update = {numbering:numbering.value, preferredPublisherOnly:matching.value === 'preferred'};
+    numbering.disabled = matching.disabled = true;
+    savingGuide = api('/api/account/profile/guide', 'PUT', update).then(settings => {
+      if (generation !== state.generation) return;
+      saved = settings;
+      onSaved?.(settings);
+    }, error => {
+      if (generation !== state.generation) return;
+      restore();
+      showFormError(field, 'Could not save Buying Guide settings. ' + error.message);
+    }).finally(() => { numbering.disabled = matching.disabled = false; });
+  };
+}
+async function readNumbers(file, parse) {
+  const response = await fetch('/shared/' + file);
+  if (!response.ok) throw new Error('Numbered reference unavailable');
+  return parse(await response.text());
+}
 // The catalog supplies shoppable editions. Reference data only fills gaps
 // while the catalog is incomplete and must not block unrelated pages.
 async function loadShopping(generation) {
   state.shopping = [];
-  const [catalog, reference] = await Promise.allSettled([
+  const [catalog, reference, titan, profile] = await Promise.allSettled([
     api('/api/catalog/shopping'),
-    fetch('/shared/numbered-novels.tsv').then(async response => {
-      if (!response.ok) throw new Error('Numbered reference unavailable');
-      return parseNumberedReference(await response.text());
-    })
+    readNumbers('numbered-novels.tsv', parseNumberedReference),
+    readNumbers('titan-novels.tsv', parseTitanReference),
+    readProfile()
   ]);
   if (generation !== state.generation) return;
   if (reference.status === 'fulfilled') state.novels = reference.value;
+  if (titan.status === 'fulfilled') state.titanNovels = titan.value;
+  if (profile.status === 'rejected') message('Could not load your Buying Guide settings. Showing the defaults.');
+  if (!state.titanNovels) message('The UK numbering reference is unavailable. Reopen the Buying Guide to try again.');
+  const settings = profile.value?.guidePreferences ?? {numbering:'pocket',preferredPublisherOnly:false};
+  state.guide = {...settings, titanNovels:state.titanNovels};
+  guidePreferences($('#filters'), settings, generation, saved => {
+    Object.assign(state.guide, saved);
+    refreshGuideRange();
+    render();
+  });
   if (catalog.status === 'fulfilled') state.shopping = catalog.value.editions.filter(approvedEdition);
   else message('Catalog matches are unavailable. Showing your saved wishes and gaps. Reopen the Buying Guide to try again.');
 }
@@ -295,6 +346,10 @@ async function navigate(view, push=true) {
   $('#catalog-status-field').hidden=!managingCatalog();
   $('#catalog-admin-tools').hidden=true;
   $('#catalog-admin-tools').replaceChildren();
+  document.querySelectorAll('#filters .guide-pref').forEach(label => {
+    clearFormError(label.querySelector('select'));
+    label.remove();
+  });
   if(push) history.pushState({libraryIndex:++historyIndex},'','/?view='+view);
   state.shared=null;
   clearCollectionProfile();
@@ -325,7 +380,7 @@ async function navigate(view, push=true) {
   try {
     if(view==='profile'){
       const member=state.account.member;
-      const profile=await api('/api/account/profile');
+      const profile=await readProfile();
       if(generation!==state.generation)return;
       showProfile({content:$('#content'), member, profile, api, busy, modal, closeModal, message,
         current:()=>generation===state.generation,
@@ -340,6 +395,7 @@ async function navigate(view, push=true) {
           await refreshAccount();
           message('Your account has been deleted.');
         }});
+      guidePreferences($('#profile-guide'), profile.guidePreferences, generation);
       return;
     }
     if(view==='friends'){
@@ -368,7 +424,10 @@ async function navigate(view, push=true) {
         });
       }
     }
-    if(view==='guide')await Promise.all([loadCollection(),loadShopping(generation)]);
+    if(view==='guide'){
+      await Promise.all([loadCollection(),loadShopping(generation)]);
+      if(generation===state.generation) refreshGuideRange();
+    }
     if(['collection','wishlist','import'].includes(view))await loadCollection();
     if(view==='collection' && generation===state.generation && state.account?.member) {
       const member = state.account.member;
@@ -425,6 +484,7 @@ function applyAccount(account) {
     state.catalogDefinitions=[];
     state.editions=[];
     state.shopping=[];
+    state.guide=undefined;
   }
   state.account=account;
   memberMenu.update(account.member);
@@ -547,25 +607,43 @@ function render() {
     }).join('')}</div>`;
   }
 }
+function refreshGuideRange() {
+  const f = filters();
+  const numbering = state.guide?.numbering ?? 'pocket';
+  if (f.numbering !== numbering && f.series !== '' && classicRun(Number(f.series))) {
+    f.first = 1;
+    f.last = suggestedNumberEnd(entries(), Number(f.series), state.shopping, state.guide) || 1;
+    $('#first').value = f.first;
+    $('#last').value = f.last;
+  }
+  f.numbering = numbering;
+}
 function renderGuide() {
   const f = filters();
   $('#author-filter').closest('label').hidden = true;
   const series = f.series === '' ? null : Number(f.series);
   const format = f.format === '' ? null : Number(f.format);
-  const report = buyingGuide(entries(), state.novels, state.arcs, series, format, f.first, f.last, f.physical, true, f.arc, state.shopping);
+  const report = buyingGuide(entries(), state.novels, state.arcs, series, format, f.first, f.last, f.physical, true, f.arc, state.shopping, state.guide);
   const matches = bookSearch(f.search);
   const rows = report.items.filter(item =>
     (f.kind === '' || item.kind === Number(f.kind)) &&
-    (matches(item.title) || matches(item.isbn) ||
+    (matches(item.title) || matches(item.isbn) || matches(item.numbering) || matches(item.preferredISBN) ||
       item.editions.some(({metadata:m}) => matches(m.authors) || matches(m.title) || matches(m.isbn) || matches(m.publisherIdentifier)) || item.reasons.some(matches) || matches(item.formatReason) ||
       item.formats.some(matches) || item.ownedFormats.some(matches)));
 
-  $('#first').disabled = $('#last').disabled = series === null;
+  const uk = state.guide?.numbering === 'titan';
+  const ukRange = uk && classicRun(series);
+  const last = ukRange ? suggestedNumberEnd([], series, [], state.guide) : 1000;
+  $('#first').disabled = $('#last').disabled = series === null || !last;
+  $('#first').max = $('#last').max = last || 1000;
   const run = series === null ? 'numbered series you’ve started' : `${seriesCodes.get(series)} #${f.first}–${f.last}`;
   const arc = state.arcs.find(a => a.id === f.arc);
   const scope = format !== null ? `Looking for ${formats[format].toLowerCase()} editions.` :
     f.physical ? 'Looking for paperbacks and hardcovers.' : 'Print gaps stay on the list. Other formats can add entries.';
-  $('#page-description').textContent = `Your wishlist plus gaps in ${run} and ${arc?.name ?? 'story arcs you’ve started'}. ${scope}`;
+  const publisher = uk ? 'Titan Books' : 'Pocket Books';
+  const numbering = series === null || classicRun(series) ?
+    ` ${publisher} numbering${uk ? ' (TOS and TNG)' : ''}. ${state.guide?.preferredPublisherOnly ? 'Only ' + publisher + ' editions count toward these runs.' : 'Any publisher counts.'}` : '';
+  $('#page-description').textContent = `Your wishlist plus gaps in ${last ? run + ' and ' : ''}${arc?.name ?? 'story arcs you’ve started'}. ${scope}${numbering}`;
   $('#result-count').textContent = `${rows.length} ${rows.length === 1 ? 'title' : 'titles'} to look for`;
   const items = rows.map((item, index) => guideCard(item, index, cover)).join('');
   $('#content').innerHTML = (items ? `<div class="guide-grid">${items}</div>` : '<p class="empty">No titles match this selection.</p>') +
@@ -580,8 +658,10 @@ function updateGuideFilters(changed) {
   const digital = format.value === '2' || format.value === '3';
   if (changed === 'format' && digital) printOnly.checked = false;
   if (changed === 'physical' && printOnly.checked && digital) format.value = '';
-  if (changed === 'series' && $('#series').value !== '')
-    $('#last').value = suggestedNumberEnd(entries(), Number($('#series').value), state.shopping) || 1;
+  if (changed === 'series' && $('#series').value !== '') {
+    $('#last').value = suggestedNumberEnd(entries(), Number($('#series').value), state.shopping, state.guide) || 1;
+    if (Number($('#first').value) > Number($('#last').value)) $('#first').value = 1;
+  }
 }
 let reviewsRequest = 0;
 async function loadReviews(view, generation) {

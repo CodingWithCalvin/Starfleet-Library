@@ -8,6 +8,7 @@ public static class ProfileEndpoints
 {
     private const string Path = "/api/account/profile";
     public sealed record CollectionVisibility(bool Bio, bool Location, bool FavoriteSeries, bool Avatar);
+    public sealed record GuidePreferences(string Numbering, bool PreferredPublisherOnly);
     public sealed record EditProfile(string? DisplayName, string? Bio, string? Location, string? FavoriteSeries,
         CollectionVisibility? CollectionVisibility = null);
 
@@ -17,6 +18,7 @@ public static class ProfileEndpoints
         routes.MapGet("", (HttpContext context, LibraryDatabase db, CancellationToken ct) =>
             ReadProfile(db, AccountAuthentication.UserId(context.User), ct));
         routes.MapPut("", Update).RequireRateLimiting("write");
+        routes.MapPut("/guide", UpdateGuide).RequireRateLimiting("write");
         routes.MapGet("/avatar", ReadAvatar);
         routes.MapPut("/avatar", UploadAvatar).RequireRateLimiting("write");
         routes.MapPost("/gravatar", UseGravatar).RequireRateLimiting("write");
@@ -61,10 +63,25 @@ public static class ProfileEndpoints
                          where member.Id == id
                          select new { member.DisplayName, profile.Bio, profile.Location, profile.FavoriteSeries,
                              profile.AvatarSource, profile.AvatarVersion,
+                             guidePreferences = new GuidePreferences(profile != null && profile.UseTitanNumbering ? "titan" : "pocket",
+                                 profile != null && profile.PreferredPublisherOnly),
                              collectionVisibility = new CollectionVisibility(profile != null && profile.ShareBio,
                                  profile != null && profile.ShareLocation, profile != null && profile.ShareFavoriteSeries, profile != null && profile.ShareAvatar) }).SingleAsync(ct);
         return Results.Ok(new { row.DisplayName, bio = row.Bio ?? "", location = row.Location ?? "",
-            favoriteSeries = row.FavoriteSeries ?? "", avatarSource = row.AvatarSource ?? "initials", avatarUrl = AvatarUrl(row.AvatarVersion), row.collectionVisibility });
+            favoriteSeries = row.FavoriteSeries ?? "", avatarSource = row.AvatarSource ?? "initials", avatarUrl = AvatarUrl(row.AvatarVersion),
+            row.collectionVisibility, row.guidePreferences });
+    }
+
+    private static async Task<IResult> UpdateGuide(GuidePreferences input, HttpContext context, LibraryDatabase db, CancellationToken ct)
+    {
+        if (input.Numbering is not ("pocket" or "titan"))
+            return Results.BadRequest(new { field = "numbering", error = "Choose Pocket Books (US) or Titan Books (UK)." });
+        var profile = await GetOrCreate(db, AccountAuthentication.UserId(context.User), ct);
+        profile.UseTitanNumbering = input.Numbering == "titan";
+        profile.PreferredPublisherOnly = input.PreferredPublisherOnly;
+        profile.Revision = Guid.NewGuid();
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(input);
     }
 
     private static async Task<MemberProfile> GetOrCreate(LibraryDatabase db, Guid id, CancellationToken ct)

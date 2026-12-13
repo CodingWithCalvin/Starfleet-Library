@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {buyingGuide, parseNumberedReference, shoppingList, suggestedNumberEnd} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
+import {buyingGuide, parseNumberedReference, parseTitanReference, shoppingList, suggestedNumberEnd} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
 import {arcLabel, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.js';
 import {setSeriesReferences} from '../src/StarfleetLibrary.Server/wwwroot/shared/series.js';
 setSeriesReferences(JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/ReferenceData/series.json', import.meta.url))));
@@ -223,6 +223,187 @@ const edition = (id, title, fields = {}, workId = id) => ({
   id, workId, version:1, metadata:{kind:0, format:0, series:1, title, ...fields}
 });
 const copy = (e, ownership = 0) => ({edition:e, book:{...e.metadata, editionId:e.id, workId:e.workId, ownership}});
+
+const titanNovels = parseTitanReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/titan-novels.tsv', import.meta.url), 'utf8'));
+const titanGuide = {numbering:'titan', titanNovels};
+const pocketGuide = {numbering:'pocket', titanNovels};
+
+test('Titan entries cover TOS 1–62 and TNG 1–28 and map to distinct Pocket works', () => {
+  assert.equal(titanNovels.length,90);
+  assert.equal(new Set([...novels,...titanNovels].map(row => row.isbn)).size,novels.length + titanNovels.length);
+  const title = name => name.split(' (')[0].replace(/^The /,'').replace('Honour','Honor').toLowerCase().replace(/[^a-z0-9]/g,'');
+  for (const [series,limit] of [[0,62],[1,28]]) {
+    const run = titanNovels.filter(row => row.series === series);
+    assert.deepEqual(run.map(row => row.number).sort((a,b) => a-b),Array.from({length:limit},(_,i) => i+1));
+    assert.equal(suggestedNumberEnd([],series,[],titanGuide),limit);
+    for (const row of run) {
+      const us = novels.find(n => n.series === series && n.number === row.pocketNumber);
+      assert.ok(us, row.title);
+      assert.equal(title(row.title),title(us.title),row.title);
+      if (series === 1) assert.equal(row.pocketNumber,row.number);
+    }
+  }
+  const first = '0\t1\tChain of Attack\t9780907610854\t32';
+  assert.throws(() => parseTitanReference(first+'\n0\t1\tDeep Domain\t9780907610861\t33'));
+  assert.throws(() => parseTitanReference(first+'\n0\t2\tDeep Domain\t9780907610861\t32'));
+});
+
+const usFlag = edition('us','A Flag Full of Stars',{series:0,publisher:'Pocket Books',bookNumber:'54',isbn:'9780671739188'});
+const ukFlag = edition('uk','A Flag Full of Stars',{series:0,publisher:'Titan Books',bookNumber:'46',isbn:'9781852863548'});
+const flagGuide = (shelf, settings, catalog = [usFlag,ukFlag], format = 0) => {
+  const n = settings.numbering === 'titan' ? 46 : 54;
+  return buyingGuide(shelf, novels, [], 0, format, n, n, true, true, '', catalog, settings);
+};
+
+test('changing publisher renumbers one gap, prioritizes that printing and accepts either edition', () => {
+  for (const [settings,first,second,n] of [[titanGuide,ukFlag,usFlag,46],[pocketGuide,usFlag,ukFlag,54]]) {
+    const report = flagGuide([],settings);
+    assert.equal(report.items.length,1);
+    const [flag] = report.items;
+    assert.deepEqual(flag.editions,[first,second]);
+    assert.equal(flag.isbn,first.metadata.isbn);
+    assert.ok(flag.reasons[0].startsWith('Missing TOS #'+n+'.'));
+    const label = [first,second].map(e => e.metadata.publisher+' #'+e.metadata.bookNumber).join(' · ');
+    assert.equal(flag.numbering,label);
+    assert.ok(shoppingList(report).includes(label));
+    assert.deepEqual(flagGuide([copy(second)],settings).items,[]);
+  }
+  const cry = edition('cry','The Cry of the Onlies',{series:0,publisher:'Pocket Books',bookNumber:'46',isbn:'9780671681678'});
+  assert.deepEqual(flagGuide([copy(cry)],titanGuide).items[0].editions,[ukFlag,usFlag]);
+  assert.equal(buyingGuide([copy(cry)],novels,[],0,0,28,28,true,true,'',[cry],titanGuide).items.length,0);
+});
+
+test('strict numbering starts runs with other publishers but requires the preferred printing to fill gaps', () => {
+  const third = edition('third','A Flag Full of Stars',{series:0,publisher:'Other Press',bookNumber:'1'});
+  for (const [prefs,preferred,other,count] of [[titanGuide,ukFlag,usFlag,62],[pocketGuide,usFlag,ukFlag,97]]) {
+    const strict = {...prefs,preferredPublisherOnly:true};
+    const automatic = buyingGuide([copy(third)],novels,[],null,null,1,1,true,true,'',[usFlag,ukFlag,third],strict);
+    assert.equal(automatic.items.length,count);
+    const [gap] = flagGuide([copy(other)],strict,[other,preferred,third]).items;
+    assert.deepEqual(gap.editions,[preferred]);
+    assert.ok(gap.reasons[0].includes(preferred.metadata.publisher));
+    assert.deepEqual(gap.ownedFormats,['Paperback']);
+    assert.deepEqual(flagGuide([copy(preferred)],strict).items,[]);
+    const [wish] = flagGuide([copy(preferred),copy(other,1)],strict).items;
+    assert.equal(wish.onWishlist,true);
+    assert.deepEqual(wish.editions,[other]);
+    assert.equal(wish.isbn,other.metadata.isbn);
+    assert.deepEqual(wish.gapFormats,[]);
+    const [both] = flagGuide([copy(other,1)],strict).items;
+    assert.deepEqual(both.editions,[other,preferred]);
+    assert.equal(both.isbn,other.metadata.isbn);
+    assert.equal(both.reasons.length,2);
+  }
+});
+
+test('publisher filtering also applies where the TNG spine numbers are identical', () => {
+  const us = edition('us','Ghost Ship',{publisher:'Pocket Books',bookNumber:'1',isbn:'0671665790'});
+  const uk = edition('uk','Ghost Ship',{publisher:'Titan Books',bookNumber:'1',isbn:'1852860677'});
+  const gaps = preferredPublisherOnly => buyingGuide([copy(us)],novels,[],1,0,1,1,true,true,'',[us,uk],
+    {...titanGuide,preferredPublisherOnly}).items;
+  assert.deepEqual(gaps(false),[]);
+  assert.deepEqual(gaps(true).map(item => item.editions),[[uk]]);
+});
+
+test('Titan gaps without a matching catalog edition carry only a verified UK paperback reference', () => {
+  const strict = {...titanGuide,preferredPublisherOnly:true};
+  const report = flagGuide([],strict,[usFlag,{...ukFlag,version:0}]);
+  const [gap] = report.items;
+  assert.deepEqual(gap.editions,[]);
+  assert.equal(gap.isbn,ukFlag.metadata.isbn);
+  assert.equal(gap.isbnIsReference,true);
+  assert.match(shoppingList(report),/Reference ISBN 9781852863548/);
+  const fallback = flagGuide([],titanGuide,[usFlag]);
+  assert.equal(fallback.items[0].isbn,usFlag.metadata.isbn);
+  assert.equal(fallback.items[0].preferredISBN,'Titan Books ISBN 9781852863548');
+  assert.match(shoppingList(fallback),/Titan Books ISBN 9781852863548/);
+  assert.equal(flagGuide([],strict,[],1).items[0].isbn,'');
+  const renamed = entry('Alternate title',{series:0,publisher:'Titan Books',isbn:'1-85286-354-4'});
+  assert.deepEqual(flagGuide([renamed],pocketGuide,[]).items,[]);
+});
+
+test('Titan omits unsupported numbers and runs while retaining wishlist, story arcs and custom series', () => {
+  for (const series of [2,3]) {
+    assert.equal(suggestedNumberEnd([],series,[],titanGuide),0);
+    const wish = entry('My wishlist title',{series,ownership:1});
+    const report = buyingGuide([wish],novels,[],series,0,1,20,true,true,'',[],titanGuide);
+    assert.deepEqual(report.items.map(item => item.title),[wish.book.title]);
+    assert.ok(report.warnings.some(w => w.includes('Titan Books')));
+  }
+  const first = assigned('avatar',1,'Avatar, Book One',{series:2});
+  const avatar = buyingGuide([first],novels,arcs,2,0,1,27,true,true,'avatar',[],titanGuide);
+  assert.deepEqual(avatar.items.map(item => item.title),['Avatar, Book Two']);
+  assert.deepEqual(buyingGuide([],novels,[],1,0,29,63,true,true,'',[],titanGuide).items,[]);
+  const custom = edition('other','Custom series',{series:20,bookNumber:'5',publisher:'Other Press'});
+  const report = buyingGuide([],novels,[],20,0,5,5,true,true,'',[custom],{...titanGuide,preferredPublisherOnly:true});
+  assert.deepEqual(report.items[0].editions,[custom]);
+});
+
+test('a Titan reprint fills the Pocket slot without changing its own number, ISBN or wishlist choice', () => {
+  const fields = {series:0, authors:'Brad Ferguson', publisher:'Pocket Books'};
+  const us = edition('us','A Flag Full of Stars',{...fields,bookNumber:'54',isbn:'9780671739188'});
+  const uk = edition('uk',us.metadata.title,{...fields,publisher:'Titan Books',bookNumber:'46',isbn:'9781852863548',coverAssetId:'cover'});
+  const cry = edition('cry','The Cry of the Onlies',{...fields,authors:'Judy Klass',bookNumber:'46',isbn:'9780671681678'});
+  const catalog = [uk,cry,us], before = structuredClone(catalog);
+  const gaps = (shelf,list=catalog,reference=novels) =>
+    buyingGuide(shelf,reference,[],0,0,46,54,true,true,'',list).items.filter(i=>['number:0:46','number:0:54'].includes(i.key));
+  const [flag,onlies] = gaps([]);
+  assert.deepEqual([flag.key,flag.editions,flag.isbn],['number:0:54',[us,uk],us.metadata.isbn]);
+  assert.deepEqual([onlies.key,onlies.editions],['number:0:46',[cry]]);
+  assert.deepEqual(gaps([copy(uk)]).map(i=>i.title),[cry.metadata.title]);
+  assert.deepEqual(gaps([copy(cry)]).map(i=>i.title),[us.metadata.title]);
+  const wish = gaps([copy(uk,1)])[0];
+  assert.equal(wish.key,'number:0:54');
+  assert.equal(wish.isbn,uk.metadata.isbn);
+  assert.deepEqual(wish.editions,[uk,us]);
+  assert.equal(wish.reasons.length,2);
+  // Either the shipped bibliography or the Pocket catalog is enough on its own.
+  assert.deepEqual(gaps([copy(uk)],[]).map(i=>i.key),['number:0:46']);
+  assert.deepEqual(gaps([copy(uk)],catalog,[]).map(i=>i.key),['number:0:46']);
+  assert.deepEqual(catalog,before);
+});
+
+test('unmatched local numbers do not start, extend or fill Pocket runs', () => {
+  const local = edition('bantam','Star Trek 1',{series:0,bookNumber:'1',publisher:'Bantam Books'});
+  const high = edition('reprint','Unknown reprint',{series:0,bookNumber:'920',publisher:'Other Press'});
+  const shelf = [copy(local),copy(high)];
+  assert.equal(suggestedNumberEnd(shelf,0,[high]),97);
+  assert.equal(buyingGuide(shelf,novels,[],null,null,1,97,true,true,'',[local,high]).items.length,0);
+  const one = buyingGuide(shelf,novels,[],0,0,1,1,true,true,'',[local,high]).items[0];
+  assert.match(one.title,/Motion Picture/);
+  assert.deepEqual(one.editions,[]);
+  const wish = buyingGuide([copy(local,1)],novels,[],0,0,1,1,true,true,'',[local]).items;
+  assert.deepEqual(wish.map(i=>i.key),['work:bantam','number:0:1']);
+  const outside = edition('other','Another numbered series',{publisher:'Other Press',series:20,bookNumber:'5'});
+  assert.equal(suggestedNumberEnd([copy(outside)],20),5);
+  assert.equal(buyingGuide([copy(outside)],novels,[],20,0,5,5,true,true,'',[outside]).items.length,0);
+});
+
+test('only unambiguous matches can translate an alternate printing to a Pocket number', () => {
+  const pocket = edition('p','The IDIC Epidemic',{series:0,bookNumber:'38',publisher:'Pocket Books',authors:'Writer A, Writer B'});
+  const foreign = (id,fields,work) => edition(id,'The I.D.I.C. Epidemic',{series:0,publisher:'Titan Books',authors:'Writer B, Writer A',...fields},work);
+  const unnumbered = foreign('uk',{});
+  const unrelated = foreign('other',{authors:'Different Writer',bookNumber:'38'});
+  const linked = foreign('linked',{title:'Alternate title',bookNumber:'46'},pocket.workId);
+  const differentSeries = foreign('elsewhere',{series:1});
+  const at38 = catalog => buyingGuide([],novels,[],0,0,38,38,true,true,'',catalog).items[0].editions;
+  assert.deepEqual(at38([unrelated,unnumbered,pocket,differentSeries,linked]),[pocket,linked,unnumbered]);
+  const ambiguous = edition('second',pocket.metadata.title,{...pocket.metadata,bookNumber:'39'});
+  assert.deepEqual(at38([pocket,unnumbered,ambiguous]),[pocket]);
+  const conflicting = {...ambiguous,workId:pocket.workId};
+  assert.deepEqual(at38([pocket,linked,conflicting]),[pocket]);
+});
+
+test('a reprint with a Pocket reference ISBN uses that slot, including for merged arc and number gaps', () => {
+  const arc = {id:'run',name:'Example',series:[0],parts:[{number:1,title:'Different printing'}]};
+  const printing = edition('print','Different printing',{series:0,publisher:'Titan Books',bookNumber:'46',
+    isbn:'0-671-73918-2',storyArcId:'run',storyArcPart:1});
+  const items = buyingGuide([],novels,[arc],0,0,46,54,true,true,arc.id,[printing]).items;
+  assert.equal(items.length,1);
+  assert.equal(items[0].key,'number:0:54');
+  assert.equal(items[0].reasons.length,2);
+  assert.deepEqual(items[0].editions,[printing]);
+});
 
 test('a withdrawn copy counts as owned but a withdrawn wish is never a shopping recommendation', () => {
   const old = {...edition('old','Old printing',{bookNumber:'1'}),withdrawn:true};

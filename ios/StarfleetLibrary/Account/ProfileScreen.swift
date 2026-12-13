@@ -87,6 +87,7 @@ struct ProfileScreen: View {
                     }
                     feedback.feedback("save")
                 }
+                GuidePreferenceFields()
                 avatarSection
             } else {
                 Section {
@@ -193,7 +194,7 @@ struct ProfileScreen: View {
         }
     }
     private func load() {
-        feedback.run("load") { updateProfile(try await session.get("/api/account/profile")) }
+        feedback.run("load") { updateProfile(try await session.loadProfile()) }
     }
     private func updateProfile(_ profile: JSON) {
         draft = ProfileDraft(profile)

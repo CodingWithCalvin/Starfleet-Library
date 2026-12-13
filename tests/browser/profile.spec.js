@@ -59,6 +59,42 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await expect(page.getByLabel('Appearance')).toHaveValue('dark');
   });
 
+  await test.step('share numbered-run preferences between Profile and the Buying Guide', async () => {
+    const numbering = page.getByRole('combobox',{name:'Numbering',exact:true});
+    const matching = page.getByRole('combobox',{name:'Count copies from'});
+    await expect(numbering).toHaveValue('pocket');
+    await expect(matching).toHaveValue('any');
+    await numbering.selectOption('titan');
+    await matching.selectOption('preferred');
+    await expect.poll(async () => (await currentProfile()).guidePreferences)
+      .toEqual({numbering:'titan',preferredPublisherOnly:true});
+    await page.goto('/?view=guide');
+    const filters = page.getByRole('button',{name:'Filters',exact:true});
+    if (browserName === 'webkit') await filters.click();
+    await expect(numbering).toHaveValue('titan');
+    await expect(matching).toHaveValue('preferred');
+    const series = page.getByRole('combobox',{name:'Series',exact:true});
+    await series.selectOption('0');
+    await expect(page.getByLabel('Last number')).toHaveValue('62');
+    await expect(page.getByRole('article')).toHaveCount(62);
+    await series.selectOption('1');
+    await expect(page.getByLabel('Last number')).toHaveValue('28');
+    await expect(page.getByRole('article')).toHaveCount(28);
+    await series.selectOption('2');
+    await expect(page.getByLabel('Last number')).toBeDisabled();
+    await expect(page.getByText(/No verified Titan Books numbered run for DS9/)).toBeVisible();
+    await expect(page.getByRole('article')).toHaveCount(0);
+    await numbering.selectOption('pocket');
+    await expect(page.getByLabel('Last number')).toHaveValue('27');
+    await matching.selectOption('any');
+    await expect.poll(async () => (await currentProfile()).guidePreferences)
+      .toEqual({numbering:'pocket',preferredPublisherOnly:false});
+    await page.goto('/?view=profile');
+    await expect(numbering).toHaveValue('pocket');
+    await expect(matching).toHaveValue('any');
+    await expect(bio).toHaveValue('I collect Voyager paperbacks.');
+  });
+
   await test.step('use a local avatar or an optional Gravatar and restore initials', async () => {
     const avatar = memberMenu.locator('img');
     await expect(avatar).toHaveCount(0);

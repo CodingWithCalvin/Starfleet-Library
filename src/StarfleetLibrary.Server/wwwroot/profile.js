@@ -153,6 +153,11 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
       <p id="avatar-gravatar" class="muted" hidden>Choosing Use Gravatar sends a hash of your account email address to Gravatar to look up your picture.</p>
       <div class="actions"><button type="submit"></button></div></form>
     </section>
+    <section class="profile-card"><h2>Buying Guide</h2>
+      <p class="muted">Choose how to check numbered runs across your devices. Titan Books covers The Original Series and The Next Generation. Wishlist and story arc checks stay independent.</p>
+      <div id="profile-guide" class="form-grid"></div>
+      <small class="muted">Changes save automatically.</small>
+    </section>
     <section class="profile-card" id="profile-security"><h2>Sign-in and security</h2>
       <p class="member-email"></p>
       <div class="actions">${member.hasPassword ? '<button data-action="forgot-password">Reset password</button>' : '<button data-action="enroll">Set up email sign-in</button>'}

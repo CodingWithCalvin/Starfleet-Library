@@ -25,8 +25,11 @@ export function guideCard(item, index, cover) {
         <div class="guide-summary">
           <h3>${title}</h3>
           ${m?.authors ? `<p class="guide-author">${escape(m.authors)}</p>` : ''}
+          ${item.numbering ? `<p class="guide-numbers">${escape(item.numbering)}</p>` : ''}
           <p class="guide-identifiers"><span>Look for: ${escape(item.formats.join(', '))}</span>
+            ${item.numbering && m?.publisher ? `<span>${escape(m.publisher)}</span>` : ''}
             ${identifier ? `<span>${match && !item.isbnIsReference ? formats[m.format]+' · ' : ''}${escape(identifier)}</span>` : ''}
+            ${item.preferredISBN ? `<span>${escape(item.preferredISBN)}</span>` : ''}
           </p>
           ${choices}
         </div>

@@ -495,6 +495,9 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
 
+                    b.Property<bool>("PreferredPublisherOnly")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
@@ -509,6 +512,9 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .HasColumnType("bit");
 
                     b.Property<bool>("ShareLocation")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("UseTitanNumbering")
                         .HasColumnType("bit");
 
                     b.HasKey("MemberId");

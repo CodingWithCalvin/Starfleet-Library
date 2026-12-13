@@ -14,11 +14,12 @@ enum ShelfText {
 
     static func searchable(_ text: String) -> String { words(text).replacingOccurrences(of: " ", with: "") }
 
-    static func workTitle(_ text: String) -> String {
-        // The guide uses the title only when neither a numbered entry nor a story part identifies the work.
+    static func guideTitle(_ text: String, series: Int) -> String {
         let brands = #"(?:the )?(?:next generation|original series|animated series)|deep space (?:nine|9)|voyager|enterprise|discovery|picard|strange new worlds|titan|new frontier|vanguard|seekers|(?:starfleet )?corps of engineers|department of temporal investigations|lower decks|prodigy"#
         var original = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
         original = original.replacingOccurrences(of: #"['’]"#, with: "", options: .regularExpression)
+        // Some Pocket titles include an annotation such as "(The Lost Years, Book 2)".
+        original = original.replacingOccurrences(of: #"\s*\((?:[^()]+, book \d+|novelization)\)\s*$"#, with: "", options: .regularExpression)
         if let suffix = original.range(of: #"\s*[\[(]([^\[\]()]+)[\])]\s*$"#, options: .regularExpression) {
             let label = words(String(original[suffix]))
             if label.range(of: "^(?:star trek(?: (?:\(brands)))?|(?:\(brands)))(?: (?:book )?[0-9]+)?$", options: .regularExpression) != nil {
@@ -32,7 +33,8 @@ enum ShelfText {
         } else if original.range(of: "^\\s*(?:\(brands))\\s*[:—–-]\\s*\\S", options: .regularExpression) != nil {
             result = result.replacingOccurrences(of: "^(?:\(brands)) ", with: "", options: .regularExpression)
         }
-        return result.hasPrefix("the ") ? String(result.dropFirst(4)) : result
+        if result.hasPrefix("the ") { result = String(result.dropFirst(4)) }
+        return "\(series):" + result.replacingOccurrences(of: " ", with: "")
     }
 
     static func isbn(_ raw: String) -> String? {
@@ -107,11 +109,17 @@ struct StoryReference: Decodable, Identifiable, Equatable {
 }
 
 struct RunBook {
+    static func classic(_ series: Int) -> Bool { (0...3).contains(series) }
     let series: Int
     let number: Int
     let title: String
     let isbn: String
     var id: String { "number:\(series):\(number)" }
+}
+
+struct TitanNumber {
+    let edition: RunBook
+    let work: RunBook
 }
 
 struct PartID: Hashable {
@@ -170,21 +178,45 @@ struct ShelfReference {
     var numbers: [String: RunBook] { Self.numbered.numbers }
     var numberedISBN: [String: RunBook] { Self.numbered.numberedISBN }
     var numberedTitle: [String: [RunBook]] { Self.numbered.numberedTitle }
+    var titanRuns: [Int: [Int: TitanNumber]] { Self.numbered.titanRuns }
+    var titanByWork: [String: RunBook] { Self.numbered.titanByWork }
 
     private struct NumberedNovels {
         let numbers: [String: RunBook]
         let numberedISBN: [String: RunBook]
         let numberedTitle: [String: [RunBook]]
+        let titanRuns: [Int: [Int: TitanNumber]]
+        let titanByWork: [String: RunBook]
         init(bundle: Bundle) {
-            let tsv = bundle.url(forResource: "numbered-novels", withExtension: "tsv").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-            let novels: [RunBook] = tsv.split(whereSeparator: \.isNewline).compactMap { line in
-                let f = line.split(separator: "\t").map(String.init)
+            func rows(_ file: String) -> [[String]] {
+                let tsv = bundle.url(forResource: file, withExtension: "tsv").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+                return tsv.split(whereSeparator: \.isNewline).map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
+            }
+            let novels: [RunBook] = rows("numbered-novels").compactMap { f in
                 guard f.count == 4, let s = Int(f[0]), let n = Int(f[1]), let isbn = ShelfText.isbn(f[3]) else { return nil }
                 return RunBook(series: s, number: n, title: f[2], isbn: isbn)
             }
-            numbers = Dictionary(novels.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
-            numberedISBN = Dictionary(novels.map { ($0.isbn, $0) }, uniquingKeysWith: { $1 })
-            numberedTitle = Dictionary(grouping: novels) { "\($0.series):\(ShelfText.workTitle($0.title))" }
+            let pocket = Dictionary(novels.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+            var byISBN = Dictionary(novels.map { ($0.isbn, $0) }, uniquingKeysWith: { $1 })
+            var byTitle = Dictionary(grouping: novels) { ShelfText.guideTitle($0.title, series: $0.series) }
+            var bySpine = [Int: [Int: TitanNumber]]()
+            var byWork = [String: RunBook]()
+            // A work keeps the same identity in both guides. The two spines
+            // supply different display numbers and different reference ISBNs.
+            for f in rows("titan-novels") {
+                guard f.count == 5, let s = Int(f[0]), let n = Int(f[1]), let isbn = ShelfText.isbn(f[3]),
+                      let work = pocket["number:\(s):\(f[4])"] else { continue }
+                let uk = RunBook(series: s, number: n, title: f[2], isbn: isbn)
+                bySpine[s, default: [:]][n] = TitanNumber(edition: uk, work: work)
+                byWork[work.id] = uk
+                byISBN[uk.isbn] = work
+                byTitle[ShelfText.guideTitle(uk.title, series: s), default: []].append(work)
+            }
+            numbers = pocket
+            numberedISBN = byISBN
+            numberedTitle = byTitle
+            titanRuns = bySpine
+            titanByWork = byWork
         }
     }
 
@@ -206,16 +238,5 @@ struct ShelfReference {
             membership.parts.insert(PartID(arc: id, number: number))
         }
         return membership
-    }
-
-    func runBook(_ metadata: JSON, series: Int) -> RunBook? {
-        guard metadata["kind"].int == 0 else { return nil }
-        let isbn = ShelfText.isbn(metadata["isbn"].text) ?? ""
-        if let known = numberedISBN[isbn] { return known }
-        if let number = ShelfText.number(metadata["bookNumber"].text) {
-            return numbers["number:\(series):\(number)"] ?? RunBook(series: series, number: number, title: metadata["title"].text, isbn: isbn)
-        }
-        let matches = numberedTitle["\(series):\(ShelfText.workTitle(metadata["title"].text))"] ?? []
-        return matches.count == 1 ? matches.first : nil
     }
 }

@@ -144,6 +144,40 @@ final class LibrarySession: ObservableObject {
     private var imageLoads: [String: ImageLoad] = [:]
     @Published private(set) var references = ShelfReference.empty
     private var referenceRequest = 0
+    @Published private(set) var guidePreferences = GuidePreferences()
+    @Published private(set) var savingGuide = false
+    @Published private(set) var guideError = ""
+    private var guideRevision = 0
+
+    @discardableResult func loadProfile() async throws -> JSON {
+        let revision = guideRevision
+        let profile = try await get("/api/account/profile")
+        try Task.checkCancellation()
+        if revision == guideRevision && !savingGuide {
+            guidePreferences = GuidePreferences(profile["guidePreferences"])
+        }
+        return profile
+    }
+
+    func saveGuidePreferences(_ preferences: GuidePreferences) async {
+        guard isSignedIn, !savingGuide, guidePreferences != preferences else { return }
+        guideRevision += 1
+        let revision = guideRevision
+        savingGuide = true
+        guideError = ""
+        defer {
+            if guideRevision == revision {
+                guideRevision += 1
+                savingGuide = false
+            }
+        }
+        do {
+            let saved = try await put("/api/account/profile/guide", preferences.payload)
+            if guideRevision == revision { guidePreferences = GuidePreferences(saved) }
+        } catch {
+            if guideRevision == revision { guideError = "Could not save preferences. \(error.localizedDescription)" }
+        }
+    }
 
     @discardableResult func refreshReferences() async throws -> ShelfReference {
         referenceRequest += 1
@@ -196,6 +230,10 @@ final class LibrarySession: ObservableObject {
             imageLoads.removeAll()
             images.removeAllObjects()
             authorsByID = [:]
+            guideRevision += 1
+            guidePreferences = GuidePreferences()
+            guideError = ""
+            savingGuide = false
             changed()
         }
     }
