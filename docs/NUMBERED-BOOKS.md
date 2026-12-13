@@ -12,6 +12,10 @@ Choose **Series**, **Story / arc collection** or **Format** to narrow the list. 
 
 **All series** checks numbered runs you have started. Choose a particular series to set an inclusive **First number** and **Last number**. The suggested classic Pocket Books ranges are TOS 1–97, TNG 1–63, DS9 1–27 and Voyager 1–21. You can choose a custom range for other series. When a range is invalid, the guide can still show wishlist and story-arc entries.
 
+**The Buying Guide uses Pocket Books numbering for these four runs.** The Book Catalog retains each printing’s own series number. For example, Titan Books printed *A Flag Full of Stars* as #46. Owning that paperback fills the Pocket Books slot for TOS #54. TOS #46 is *The Cry of the Onlies*.
+
+The guide matches editions by a reference ISBN or an approved catalog link, then checks for a unique title in the same series. When both editions list authors, a title match requires at least one shared author. If a reprint cannot be matched, its publisher’s number alone cannot fill a Pocket Books gap. The guide prefers a Pocket Books printing in the requested format and keeps the specific edition you put on your wishlist.
+
 For example, selecting The Next Generation, Double Helix and Paperback checks which of the six parts you still need in paperback. The numbered entries for this arc fall within TNG #51–56. Multiple owned copies fill the same slot once. The guide checks saved series numbers and numbered-novel references for numbered gaps. For an arc, the edition’s saved part determines which installment you own. An edition assigned to an arc with a blank part appears as unmatched. A reference ISBN identifies one printing, so check the format when shopping.
 
 ## Fill in existing records

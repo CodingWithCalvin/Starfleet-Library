@@ -17,34 +17,70 @@ const novelBook = b => individualBook(b) && (b.publicationType == null || matche
 const editionOrder = (a,b) => a.metadata.format - b.metadata.format ||
   Number(!a.metadata.coverAssetId) - Number(!b.metadata.coverAssetId) || a.id.localeCompare(b.id);
 
+// The four classic numbered runs use Pocket Books. A reprint's spine number
+// belongs to its publisher, even when it happens to match a Pocket number.
+export const usesPocketNumbers = series => [0,1,2,3].includes(series);
+const pocket = book => /^pocket books$/i.test(book.publisher?.trim() ?? '');
+const localNumber = (book, series = book.series) => usesPocketNumbers(series) && !!book.publisher?.trim() && !pocket(book);
+const pocketOrder = (a,b) => Number(pocket(b.metadata)) - Number(pocket(a.metadata)) || editionOrder(a,b);
+
 export function suggestedNumberEnd(entries, series, catalog = []) {
-  let end = referenceEnd(entries, series);
-  for (const edition of catalog) {
-    if (!approved(edition)) continue;
-    const book = edition.metadata;
-    if (novelBook(book) && mainSeries(book) === series) end = Math.max(end, parseBookNumber(book.bookNumber) ?? 0);
+  let end = referenceEnd([], series);
+  function include(book) {
+    if (mainSeries(book) !== series || !novelBook(book) || localNumber(book, series)) return;
+    end = Math.max(end, parseBookNumber(book.bookNumber) ?? 0);
   }
+  for (const {book} of entries) include(book);
+  for (const edition of catalog) if (approved(edition)) include(edition.metadata);
   return end;
 }
 
+// Ignore reference annotations like "(The Lost Years, Book 2)" and differences
+// in initials such as "IDIC" versus "I.D.I.C." only when matching guide entries.
+const runTitle = (series, title) => series + ':' +
+  titleKey(title.replace(/\s*\((?:[^()]+, Book \d+|novelization)\)\s*$/i, '')).replace(/\s/g, '');
+const credits = authors => (authors ?? '').split(',').map(name =>
+  name.normalize('NFD').toLowerCase().replace(/[^\p{L}\p{Nd}]/gu,'')).filter(Boolean);
+
 function numberedIndex(novels) {
-  const byIsbn = new Map(), byNumber = new Map(), byTitle = new Map();
+  const byIsbn = new Map(), byNumber = new Map(), byTitle = new Map(), authors = new Map();
+  function alias(title, novel) {
+    const key = runTitle(novel.series, title);
+    const prior = byTitle.get(key);
+    if (prior === undefined) byTitle.set(key, novel);
+    else if (prior && prior.number !== novel.number) byTitle.set(key, null);
+  }
   for (const novel of novels) {
     byIsbn.set(novel.isbn, novel);
     byNumber.set(numberKey(novel.series, novel.number), novel);
-    const title = novel.series + ':' + titleKey(novel.title);
-    byTitle.set(title, byTitle.has(title) ? null : novel);
+    alias(novel.title, novel);
   }
-  function lookup(book, allowTitle = true) {
+  function registerPocket(book, novel) {
+    if (!novel || !usesPocketNumbers(novel.series) || !pocket(book)) return;
+    alias(book.title, novel);
+    const key = numberKey(novel.series, novel.number);
+    if (!authors.has(key)) authors.set(key, new Set());
+    for (const name of credits(book.authors)) authors.get(key).add(name);
+  }
+  function direct(book) {
     if (!novelBook(book)) return null;
-    const number = parseBookNumber(book.bookNumber);
-    if (number != null) return byNumber.get(numberKey(book.series, number)) ??
-      {series:book.series, number, title:book.title, isbn:arcIsbnKey(book.isbn) ?? ''};
     const reference = byIsbn.get(arcIsbnKey(book.isbn));
     if (reference && reference.series === book.series) return reference;
-    return allowTitle ? byTitle.get(book.series + ':' + titleKey(book.title)) ?? null : null;
+    if (localNumber(book)) return null;
+    const number = parseBookNumber(book.bookNumber);
+    if (number == null) return null;
+    return byNumber.get(numberKey(book.series, number)) ??
+      {series:book.series, number, title:book.title, isbn:arcIsbnKey(book.isbn) ?? ''};
   }
-  return {byIsbn, byNumber, lookup};
+  function matchTitle(book) {
+    if (!novelBook(book) || !book.title) return null;
+    const novel = byTitle.get(runTitle(book.series, book.title));
+    if (!novel) return null;
+    const known = authors.get(numberKey(novel.series, novel.number));
+    const names = credits(book.authors);
+    return known?.size && names.length && !names.some(name => known.has(name)) ? null : novel;
+  }
+  return {byIsbn, byNumber, direct, registerPocket, matchTitle};
 }
 
 // Only approved edition IDs may become shopping links. A reference can describe a
@@ -52,6 +88,7 @@ function numberedIndex(novels) {
 function catalogIndex(catalog, entries, numbers) {
   const byId = new Map(), byIsbn = new Map(), bySlot = new Map();
   const workNumbers = new Map(), workParts = new Map(), arcNumbers = new Map();
+  const workKey = (id, series) => id && series + ':' + id;
   const assignedPart = book => hasStoryArc(book.storyArcId) && book.storyArcPart > 0 && arcKey(book.storyArcId, book.storyArcPart);
   function assign(map, id, value) {
     if (!id || !value) return;
@@ -75,14 +112,18 @@ function catalogIndex(catalog, entries, numbers) {
     const isbn = arcIsbnKey(book.isbn);
     if (isbn) byIsbn.set(isbn, edition);
     if (!individualBook(book)) continue;
-    const novel = numbers.lookup({...book, series:mainSeries(book)}, false);
-    assign(workNumbers, edition.workId, novel);
+    const novel = numbers.direct({...book, series:mainSeries(book)});
+    numbers.registerPocket(book, novel);
+    if (novel) assign(workNumbers, workKey(edition.workId, novel.series), novel);
     assign(workParts, edition.workId, assignedPart(book));
   }
   function numberFor(book) {
     if (!novelBook(book)) return null;
-    const linked = workNumbers.get(book.workId);
-    return numbers.lookup(book, false) ?? (linked?.series === book.series ? linked : null);
+    const direct = numbers.direct(book);
+    if (direct) return direct;
+    const key = workKey(book.workId, book.series);
+    // Conflicting numbers on a linked work must not be resolved by a guess.
+    return workNumbers.has(key) ? workNumbers.get(key) : numbers.matchTitle(book);
   }
   for (const edition of byId.values()) {
     const book = edition.metadata;
@@ -124,7 +165,7 @@ function shelfIndex(entries, arcs, numbers, index) {
       const slot = arcKey(arc.id, part.number);
       const number = index.arcNumbers.get(slot) ??
         (part.isbns || []).map(value => numbers.byIsbn.get(arcIsbnKey(value))).find(Boolean) ??
-        numbers.lookup({title:part.title, series:(part.series ?? arc.series)[0]});
+        numbers.matchTitle({title:part.title, series:(part.series ?? arc.series)[0]});
       const key = number ? numberKey(number.series, number.number) : slot;
       for (const {book} of [...owned, ...wishlist]) {
         const omnibus = isArcOmnibus(arc, book);
@@ -137,7 +178,7 @@ function shelfIndex(entries, arcs, numbers, index) {
   });
   const books = normalized.map(({book}) => {
     const slot = membership.get(book);
-    const number = index.numberFor(book) ?? slot?.number ?? numbers.lookup(book);
+    const number = index.numberFor(book) ?? slot?.number;
     const key = number ? numberKey(number.series, number.number) : slot?.key ??
       (book.workId ? 'work:' + book.workId : `title:${book.kind ?? 0}:${book.series}:${titleKey(book.title)}`);
     if (book.ownership === 0) recordOwned(key, book.format);
@@ -259,14 +300,16 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     const choices = [...candidates].filter(e => !exact.has(e) &&
       (targets.has(any.label) || targets.has(formats[e.metadata.format]) || (targets.has(print.label) && printFormat(e.metadata.format))));
     // Never substitute an alternate edition for a specific wishlist ISBN.
-    const editions = [...exact, ...choices.sort(editionOrder)];
+    const pocketRun = key.startsWith('number:') && usesPocketNumbers(Number(key.split(':')[1]));
+    const order = pocketRun ? pocketOrder : editionOrder;
+    const editions = [...exact, ...choices.sort(order)];
     if (editions.length) {
       title = editions[0].metadata.title;
       isbn = arcIsbnKey(editions[0].metadata.isbn) ?? '';
       isbnIsReference = false;
     } else if (candidates.size && !onWishlist) {
       // A title is still useful when the catalog has only other formats.
-      title = candidates.values().next().value.metadata.title;
+      title = [...candidates].sort(order)[0].metadata.title;
       isbn = '';
     }
     return {key, title, isbn, isbnIsReference, kind, onWishlist, wishlistFormats, gapFormats, formats:[...needed], reasons, formatReason, ownedFormats, editions};

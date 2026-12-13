@@ -1,6 +1,6 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationChoices, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
 import {setSeriesReferences} from './shared/series.js';
-import {buyingGuide, parseNumberedReference, suggestedNumberEnd} from '/shared/buying-guide.js?v=catalog-shopping';
+import {buyingGuide, parseNumberedReference, suggestedNumberEnd, usesPocketNumbers} from '/shared/buying-guide.js?v=pocket-numbering';
 import {guideCard, shoppingPicker, shoppingCover} from './shopping.js';
 import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
@@ -565,7 +565,8 @@ function renderGuide() {
   const arc = state.arcs.find(a => a.id === f.arc);
   const scope = format !== null ? `Looking for ${formats[format].toLowerCase()} editions.` :
     f.physical ? 'Looking for paperbacks and hardcovers.' : 'Print gaps stay on the list. Other formats can add entries.';
-  $('#page-description').textContent = `Your wishlist plus gaps in ${run} and ${arc?.name ?? 'story arcs you’ve started'}. ${scope}`;
+  const numbering = series === null || usesPocketNumbers(series) ? ' Classic runs use Pocket Books numbering.' : '';
+  $('#page-description').textContent = `Your wishlist plus gaps in ${run} and ${arc?.name ?? 'story arcs you’ve started'}. ${scope}${numbering}`;
   $('#result-count').textContent = `${rows.length} ${rows.length === 1 ? 'title' : 'titles'} to look for`;
   const items = rows.map((item, index) => guideCard(item, index, cover)).join('');
   $('#content').innerHTML = (items ? `<div class="guide-grid">${items}</div>` : '<p class="empty">No titles match this selection.</p>') +

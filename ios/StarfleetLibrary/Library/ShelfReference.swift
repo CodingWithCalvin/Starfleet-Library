@@ -14,11 +14,12 @@ enum ShelfText {
 
     static func searchable(_ text: String) -> String { words(text).replacingOccurrences(of: " ", with: "") }
 
-    static func workTitle(_ text: String) -> String {
-        // The guide uses the title only when neither a numbered entry nor a story part identifies the work.
+    static func guideTitle(_ text: String, series: Int) -> String {
         let brands = #"(?:the )?(?:next generation|original series|animated series)|deep space (?:nine|9)|voyager|enterprise|discovery|picard|strange new worlds|titan|new frontier|vanguard|seekers|(?:starfleet )?corps of engineers|department of temporal investigations|lower decks|prodigy"#
         var original = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
         original = original.replacingOccurrences(of: #"['’]"#, with: "", options: .regularExpression)
+        // Some Pocket titles include an annotation such as "(The Lost Years, Book 2)".
+        original = original.replacingOccurrences(of: #"\s*\((?:[^()]+, book \d+|novelization)\)\s*$"#, with: "", options: .regularExpression)
         if let suffix = original.range(of: #"\s*[\[(]([^\[\]()]+)[\])]\s*$"#, options: .regularExpression) {
             let label = words(String(original[suffix]))
             if label.range(of: "^(?:star trek(?: (?:\(brands)))?|(?:\(brands)))(?: (?:book )?[0-9]+)?$", options: .regularExpression) != nil {
@@ -32,7 +33,8 @@ enum ShelfText {
         } else if original.range(of: "^\\s*(?:\(brands))\\s*[:—–-]\\s*\\S", options: .regularExpression) != nil {
             result = result.replacingOccurrences(of: "^(?:\(brands)) ", with: "", options: .regularExpression)
         }
-        return result.hasPrefix("the ") ? String(result.dropFirst(4)) : result
+        if result.hasPrefix("the ") { result = String(result.dropFirst(4)) }
+        return "\(series):" + result.replacingOccurrences(of: " ", with: "")
     }
 
     static func isbn(_ raw: String) -> String? {
@@ -107,6 +109,7 @@ struct StoryReference: Decodable, Identifiable, Equatable {
 }
 
 struct RunBook {
+    static func usesPocketNumbers(_ series: Int) -> Bool { (0...3).contains(series) }
     let series: Int
     let number: Int
     let title: String
@@ -184,7 +187,7 @@ struct ShelfReference {
             }
             numbers = Dictionary(novels.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
             numberedISBN = Dictionary(novels.map { ($0.isbn, $0) }, uniquingKeysWith: { $1 })
-            numberedTitle = Dictionary(grouping: novels) { "\($0.series):\(ShelfText.workTitle($0.title))" }
+            numberedTitle = Dictionary(grouping: novels) { ShelfText.guideTitle($0.title, series: $0.series) }
         }
     }
 
@@ -206,16 +209,5 @@ struct ShelfReference {
             membership.parts.insert(PartID(arc: id, number: number))
         }
         return membership
-    }
-
-    func runBook(_ metadata: JSON, series: Int) -> RunBook? {
-        guard metadata["kind"].int == 0 else { return nil }
-        let isbn = ShelfText.isbn(metadata["isbn"].text) ?? ""
-        if let known = numberedISBN[isbn] { return known }
-        if let number = ShelfText.number(metadata["bookNumber"].text) {
-            return numbers["number:\(series):\(number)"] ?? RunBook(series: series, number: number, title: metadata["title"].text, isbn: isbn)
-        }
-        let matches = numberedTitle["\(series):\(ShelfText.workTitle(metadata["title"].text))"] ?? []
-        return matches.count == 1 ? matches.first : nil
     }
 }

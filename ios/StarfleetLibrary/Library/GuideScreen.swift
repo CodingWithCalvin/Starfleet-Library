@@ -109,7 +109,8 @@ struct GuideScreen: View {
         let run = f.series >= 0 ? "\(session.references.series(id: f.series)?.code ?? "Unknown") #\(filter.first)–\(filter.last)" : "numbered series you’ve started"
         let arc = session.references.arcs.first { $0.id == f.arc }?.name ?? "story arcs you’ve started"
         let scope = f.format >= 0 ? "Looking for \(ShelfText.label(CurationLabels.formats, f.format).lowercased()) editions." : filter.printOnly ? "Looking for paperbacks and hardcovers." : "Includes print gaps and gaps in other formats."
-        return "Your wishlist plus gaps in \(run) and \(arc). \(scope)"
+        let numbering = f.series < 0 || RunBook.usesPocketNumbers(f.series) ? " Classic runs use Pocket Books numbering." : ""
+        return "Your wishlist plus gaps in \(run) and \(arc). \(scope)\(numbering)"
     }
 
     private var filters: some View {

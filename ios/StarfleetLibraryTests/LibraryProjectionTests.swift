@@ -134,7 +134,7 @@ final class LibraryProjectionTests: XCTestCase {
         var metadata: [String: JSON] = [
             "series": .number(1), "title": .string("Catalog \(id)"), "authors": .string("Test Author"),
             "format": .number(Double(format)), "bookNumber": .string(number), "coverAssetId": .string("art-\(id)"),
-            "isbn": .string(format == 2 ? "9780743421218" : "9780671527037")
+            "isbn": .string(format == 2 ? "9780743421218" : "9780306406157")
         ]
         if let part {
             metadata["storyArcId"] = .string("double-helix")
@@ -157,11 +157,84 @@ final class LibraryProjectionTests: XCTestCase {
         let gap = try XCTUnwrap(guide.report(filter).items.first)
         XCTAssertEqual(gap.title, "Catalog print")
         XCTAssertEqual(gap.edition?.shoppingCover, "art-print")
-        XCTAssertEqual(gap.isbnLabel, "Paperback ISBN 9780671527037")
+        XCTAssertEqual(gap.isbnLabel, "Paperback ISBN 9780306406157")
         XCTAssertTrue(gap.matches("Test author", kind: -1))
         XCTAssertEqual(gap.held, ["E-book"])
         filter.shelf.format = 2
         XCTAssertTrue(guide.report(filter).items.isEmpty)
+    }
+
+    private func numberedEdition(_ id: String, _ title: String, _ number: String, publisher: String = "Pocket Books",
+                                 isbn: String = "", authors: String = "", work: String? = nil, series: Int = 0) -> ShelfRow {
+        let metadata: JSON = .object([
+            "title": .string(title), "authors": .string(authors), "bookNumber": .string(number),
+            "publisher": .string(publisher), "isbn": .string(isbn), "series": .number(Double(series)),
+            "kind": .number(0), "publicationType": .number(10), "format": .number(0),
+            "coverAssetId": publisher == "Titan Books" ? .string("titan-art") : .null
+        ])
+        let edition: JSON = .object(["id": .string(id), "workId": .string(work ?? id), "version": .number(1), "metadata": metadata])
+        return ShelfRow(edition: edition, reference: .fixture)
+    }
+
+    func testGuideUsesPocketNumbersForAnUnlinkedUKReprintAndKeepsTheWishedISBN() throws {
+        let cry = numberedEdition("cry", "The Cry of the Onlies", "46", isbn: "9780671681678", authors: "Judy Klass")
+        let flag = numberedEdition("flag", "A Flag Full of Stars", "54", isbn: "9780671739188", authors: "Brad Ferguson")
+        let uk = numberedEdition("uk", flag.title, "46", publisher: "Titan Books", isbn: "9781852863548", authors: flag.authors)
+        let catalog = [uk, cry, flag]
+        var filter = GuideFilter()
+        filter.shelf.series = 0
+        filter.first = 46
+        filter.last = 54
+        let items = GuideProjection(rows: [], reference: .fixture, catalog: catalog).report(filter).items
+        XCTAssertEqual(items.filter { $0.title == flag.title }.map(\.id), ["number:0:54"])
+        XCTAssertEqual(items.first { $0.id == "number:0:46" }?.edition?.id, "cry")
+        XCTAssertEqual(items.first { $0.id == "number:0:54" }?.isbn, "9780671739188")
+        let wish = ShelfRow(edition: uk.edition, copy: .object(["ownership": .number(1)]), reference: .fixture)
+        let wished = GuideProjection(rows: [wish], reference: .fixture, catalog: catalog).report(filter).items
+        XCTAssertEqual(wished.count, 9)
+        let first = try XCTUnwrap(wished.first)
+        XCTAssertEqual(first.id, "number:0:54")
+        XCTAssertEqual(first.isbn, "9781852863548")
+        XCTAssertTrue(first.reasons.contains("Missing TOS #54"))
+        let owned = ShelfRow(edition: uk.edition, copy: .object(["ownership": .number(0)]), reference: .fixture)
+        for options in [catalog, [ShelfRow]()] {
+            let shopping = GuideProjection(rows: [owned], reference: .fixture, catalog: options).report(filter)
+            XCTAssertFalse(shopping.items.contains { $0.id == "number:0:54" })
+            XCTAssertTrue(shopping.items.contains { $0.id == "number:0:46" })
+        }
+        XCTAssertEqual(uk.seriesLabel, "TOS #46")
+    }
+
+    func testGuideIgnoresAmbiguousAndUnmatchedReprintNumbers() {
+        let local = numberedEdition("uk", "Shared title", "401", publisher: "Titan Books", authors: "Same Writer")
+        let wrongAuthor = numberedEdition("other", "A Flag Full of Stars", "46", publisher: "Titan Books", authors: "Other Writer")
+        let catalog = [local, wrongAuthor, numberedEdition("a", local.title, "1"), numberedEdition("b", local.title, "2"),
+                       numberedEdition("flag", wrongAuthor.title, "54", authors: "Brad Ferguson")]
+        let copies = [local, wrongAuthor].map { ShelfRow(edition: $0.edition, copy: .object(["ownership": .number(0)]), reference: .fixture) }
+        let projection = GuideProjection(rows: copies, reference: .fixture, catalog: catalog)
+        XCTAssertEqual(projection.suggestedLast(0), 97)
+        XCTAssertTrue(projection.report(GuideFilter()).items.isEmpty)
+        var filter = GuideFilter()
+        filter.shelf.series = 0
+        let gaps = projection.report(filter).items
+        XCTAssertEqual(gaps.count, 97)
+        XCTAssertNil(gaps.first { $0.id == "number:0:46" }?.edition)
+    }
+
+    func testGuideUsesISBNThenLinkedWorkBeforeReprintTitle() {
+        let cry = numberedEdition("cry", "The Cry of the Onlies", "46", isbn: "0671681672")
+        let reprint = numberedEdition("uk", "A Flag Full of Stars", "12", publisher: "Titan Books", work: cry.work)
+        let exact = numberedEdition("exact", cry.title, "46", publisher: "Titan Books", isbn: "0-671-73918-2", work: cry.work)
+        var filter = GuideFilter()
+        filter.shelf.series = 0
+        let projection = GuideProjection(rows: [], reference: .fixture, catalog: [cry, exact, reprint])
+        XCTAssertEqual(projection.report(filter).items.first { $0.id == "number:0:54" }?.edition?.id, "exact")
+        let linkedCopy = ShelfRow(edition: reprint.edition, copy: .object(["ownership": .number(0)]), reference: .fixture)
+        let gaps = GuideProjection(rows: [linkedCopy], reference: .fixture, catalog: [cry, reprint]).report(filter).items
+        XCTAssertFalse(gaps.contains { $0.id == "number:0:46" })
+        XCTAssertTrue(gaps.contains { $0.id == "number:0:54" })
+        let other = numberedEdition("custom", "Custom series", "17", publisher: "Titan Books", series: 20)
+        XCTAssertEqual(GuideProjection(rows: [], reference: .fixture, catalog: [other]).suggestedLast(20), 17)
     }
 
     func testGuideArcUsesApprovedMatchingFormatAndSkipsOmnibuses() throws {

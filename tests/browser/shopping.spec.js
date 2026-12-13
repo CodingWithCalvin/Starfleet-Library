@@ -9,9 +9,15 @@ async function catalog(page) {
       publicationYear:'2026', series:1, bookNumber:'2', kind:0, publicationType:10, coverAssetId:cover
     }
   });
-  const paperback=edition(0,'9780306406157','paper'), hardback=edition(1,'9780671687083','hard'), ebook=edition(2,'9780743421218','digital');
+  // Keep the fictional editions distinct from ISBNs in the Pocket Books reference.
+  const paperback=edition(0,'9780306406157','paper'), hardback=edition(1,'9780306406164','hard'), ebook=edition(2,'9780743421218','digital');
   const editions=[paperback,hardback,ebook];
   const copies=[{id:randomUUID(),editionId:ebook.id,ownership:0,notes:''}];
+  await mockCatalog(page,editions,copies);
+  return {paperback,hardback,ebook,copies};
+}
+
+async function mockCatalog(page,editions,copies) {
   await page.route('**/api/account',route=>route.fulfill({json:{member:{id:randomUUID(),displayName:'Shopper',hasPassword:true}}}));
   await page.route('**/api/collection', async route=>{
     if (route.request().method()==='POST') {
@@ -29,7 +35,6 @@ async function catalog(page) {
   for (const e of editions) await page.route('**/api/catalog/'+e.id,route=>route.fulfill({json:e}));
   await page.route('**/api/covers/*',route=>route.fulfill({contentType:'image/svg+xml',
     body:'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="180"><rect width="120" height="180" fill="#184676"/><text x="12" y="45" fill="white">The Test Run</text></svg>'}));
-  return {paperback,hardback,ebook,copies};
 }
 
 test('Wishlist searches approved editions, saves the chosen ISBN once and displays the cover in table view', async ({page})=>{
@@ -88,6 +93,45 @@ test('a print gap uses its catalog edition and offers other printings without su
   await page.emulateMedia({media:'print'});
   await expect(card.locator('.guide-thumbnail')).toBeHidden();
   await expect(card).toContainText(hardback.metadata.isbn);
+});
+
+test('Titan #46 is a printing of Pocket #54 and never replaces Pocket #46',async({page})=>{
+  // Independent catalog records, including artwork only on the UK reprint.
+  const paperback = (title,authors,publisher,bookNumber,isbn,coverAssetId=null) => ({
+    id:randomUUID(),workId:randomUUID(),version:1,
+    metadata:{title,authors,publisher,bookNumber,isbn,coverAssetId,series:0,kind:0,publicationType:10,format:0}
+  });
+  const title='A Flag Full of Stars';
+  const titan=paperback(title,'Brad Ferguson','Titan Books','46','9781852863548','titan');
+  const pocket=paperback(title,'Brad Ferguson','Pocket Books','54','9780671739188');
+  const cry=paperback('The Cry of the Onlies','Judy Klass','Pocket Books','46','9780671681678');
+  const copies=[];
+  await mockCatalog(page,[titan,pocket,cry],copies);
+  await page.goto('/?view=guide');
+  await page.getByRole('combobox',{name:'Series',exact:true}).selectOption('0');
+  const cards=page.getByRole('article');
+  const flag=cards.filter({hasText:title});
+  await expect(page.locator('#page-description')).toContainText('Pocket Books numbering');
+  const number46=cards.filter({hasText:/TOS #46\b/});
+  await expect(number46).toContainText(cry.metadata.title);
+  await expect(number46).toContainText(cry.metadata.isbn);
+  await expect(number46.getByRole('button',{name:'View 2 editions'})).toHaveCount(0);
+  await expect(flag).toHaveCount(1);
+  await expect(flag).toContainText('TOS #54');
+  await expect(flag).toContainText(pocket.metadata.isbn);
+  await flag.getByRole('button',{name:'View 2 editions'}).click();
+  const choices=page.getByRole('dialog').locator('.shopping-row');
+  await expect(choices).toHaveCount(2);
+  for (const {metadata} of [pocket,titan]) {
+    await expect(choices.filter({hasText:metadata.isbn})).toContainText(metadata.publisher);
+  }
+  await page.keyboard.press('Escape');
+
+  copies.push({id:randomUUID(),editionId:titan.id,ownership:0,notes:''});
+  await page.reload();
+  await expect(number46).toContainText(cry.metadata.isbn);
+  await expect(cards.filter({hasText:/TOS #54\b/})).toHaveCount(0);
+  await expect(flag).toHaveCount(0);
 });
 
 test('a catalog outage leaves the shelf and reference gaps usable',async({page})=>{
