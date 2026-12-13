@@ -16,7 +16,13 @@ struct GuideScreen: View {
 
     private var key: String {
         let f = filter.shelf
-        return "\(projectionID)|\(f.series)|\(f.format)|\(f.arc)|\(filter.printOnly)|\(filter.first)|\(filter.last)"
+        let preferences = session.guidePreferences
+        return "\(projectionID)|\(f.series)|\(f.format)|\(f.arc)|\(filter.printOnly)|\(filter.first)|\(filter.last)|\(preferences.numbering.rawValue)|\(preferences.preferredPublisherOnly)"
+    }
+    private var titanEnd: Int? {
+        let series = filter.shelf.series
+        guard session.guidePreferences.usesTitan(series) else { return nil }
+        return session.references.titanRuns[series]?.keys.max() ?? 0
     }
     private var visible: [GuideItem] { report.items.filter { $0.matches(query, kind: filter.shelf.kind) } }
     private var printable: String { visible.map { $0.lines.joined(separator: " · ") }.joined(separator: "\n\n") }
@@ -39,6 +45,7 @@ struct GuideScreen: View {
                         }
                     }
                     .sheet(isPresented: $showFilters) { filters }
+                    .onChange(of: session.guidePreferences.numbering) { _, _ in resetRange() }
                     .task(id: key) { await calculate() }
             }
         }
@@ -109,7 +116,15 @@ struct GuideScreen: View {
         let run = f.series >= 0 ? "\(session.references.series(id: f.series)?.code ?? "Unknown") #\(filter.first)–\(filter.last)" : "numbered series you’ve started"
         let arc = session.references.arcs.first { $0.id == f.arc }?.name ?? "story arcs you’ve started"
         let scope = f.format >= 0 ? "Looking for \(ShelfText.label(CurationLabels.formats, f.format).lowercased()) editions." : filter.printOnly ? "Looking for paperbacks and hardcovers." : "Includes print gaps and gaps in other formats."
-        let numbering = f.series < 0 || RunBook.usesPocketNumbers(f.series) ? " Classic runs use Pocket Books numbering." : ""
+        if titanEnd == 0 { return "Your wishlist plus gaps in \(arc). \(scope) No numbered Titan Books run is documented for this series." }
+        let preferences = session.guidePreferences
+        let publisher = preferences.numbering.name
+        var numbering = ""
+        if f.series < 0 || RunBook.classic(f.series) {
+            numbering = " Classic runs use \(publisher) numbering."
+            if preferences.numbering == .titan { numbering += " Titan covers TOS #1–62 and TNG #1–28." }
+            if preferences.preferredPublisherOnly { numbering += " Only \(publisher) copies count toward numbered runs." }
+        }
         return "Your wishlist plus gaps in \(run) and \(arc). \(scope)\(numbering)"
     }
 
@@ -117,32 +132,43 @@ struct GuideScreen: View {
         NavigationStack {
             Form {
                 ShelfFilterFields(filter: $filter.shelf, showSort: false, showPublication: false)
+                GuidePreferenceFields()
                 Section("Numbered runs") {
                     Toggle("Print editions only", isOn: $filter.printOnly)
                     LabeledContent("First number") {
                         TextField("First number", value: $filter.first, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                    }.disabled(filter.shelf.series < 0)
+                    }.disabled(filter.shelf.series < 0 || titanEnd == 0)
                     LabeledContent("Last number") {
                         TextField("Last number", value: $filter.last, format: .number).keyboardType(.numberPad).multilineTextAlignment(.trailing)
-                    }.disabled(filter.shelf.series < 0)
-                    if filter.shelf.series >= 0 && (filter.first < 1 || filter.last < filter.first || filter.last > 1000) {
+                    }.disabled(filter.shelf.series < 0 || titanEnd == 0)
+                    if titanEnd == 0 {
+                        Text("No numbered Titan Books run is documented for this series.").font(.footnote)
+                    } else if let end = titanEnd, filter.last > end {
+                        Text("Only Titan Books numbers 1–\(end) are included for this series.").font(.footnote)
+                    } else if filter.shelf.series >= 0 && (filter.first < 1 || filter.last < filter.first || filter.last > 1000) {
                         CurationNotice(message: "Choose a range between 1 and 1000, with the last number at least as large as the first.")
                     }
                 }
                 Button("Reset filters") { filter = GuideFilter() }
             }
             .navigationTitle("Filter Buying Guide").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showFilters = false } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showFilters = false }.disabled(session.savingGuide) } }
         }
-        .onChange(of: filter.shelf.series) { _, series in
-            if series >= 0 { filter.last = max(1, projection?.suggestedLast(series) ?? 1) }
-        }
+        .interactiveDismissDisabled(session.savingGuide)
+        .onChange(of: filter.shelf.series) { _, _ in resetRange() }
         .onChange(of: filter.shelf.format) { _, format in
             if format == 2 || format == 3 { filter.printOnly = false }
         }
         .onChange(of: filter.printOnly) { _, printOnly in
             if printOnly && filter.shelf.format >= 2 { filter.shelf.format = -1 }
         }
+    }
+
+    private func resetRange() {
+        let series = filter.shelf.series
+        guard series >= 0 else { return }
+        filter.first = 1
+        filter.last = max(1, projection?.suggestedLast(series, preferences: session.guidePreferences) ?? 1)
     }
 
     @MainActor private func load() async {
@@ -152,7 +178,9 @@ struct GuideScreen: View {
         error = ""
         do {
             async let shopping = try? session.get("/api/catalog/shopping")
+            async let profile = session.loadProfile()
             let data = try await session.get("/api/collection")
+            _ = try await profile
             let catalog = await shopping
             let reference = session.references
             let next = await Task.detached(priority: .userInitiated) {
@@ -175,7 +203,8 @@ struct GuideScreen: View {
     @MainActor private func calculate() async {
         guard let projection else { return }
         let f = filter
-        let result = await Task.detached(priority: .userInitiated) { projection.report(f) }.value
+        let preferences = session.guidePreferences
+        let result = await Task.detached(priority: .userInitiated) { projection.report(f, preferences: preferences) }.value
         guard !Task.isCancelled else { return }
         report = result
         loaded = true
@@ -225,9 +254,13 @@ private struct GuideItemCard: View {
                     Text(edition.authors).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Text("Look for: " + item.formats.joined(separator: ", ")).font(.subheadline.weight(.medium))
+                if let numbers = item.numberLabel {
+                    Text(numbers).font(.caption.weight(.medium))
+                }
                 if !item.isbn.isEmpty {
                     Text(item.isbnLabel).font(.caption.monospacedDigit())
                 }
+                if let preferred = item.preferredISBN { Text(preferred).font(.caption.monospacedDigit()) }
                 if item.edition != nil {
                     Label("View edition", systemImage: "book").font(.caption.weight(.medium)).foregroundStyle(.tint)
                 }

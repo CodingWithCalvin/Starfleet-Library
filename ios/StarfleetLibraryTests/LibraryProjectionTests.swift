@@ -221,6 +221,101 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertNil(gaps.first { $0.id == "number:0:46" }?.edition)
     }
 
+    func testGuidePreferencesLoadWithSafeDefaultsAndRoundTrip() {
+        XCTAssertEqual(GuidePreferences(.null), GuidePreferences())
+        let uk = GuidePreferences(numbering: .titan, preferredPublisherOnly: true)
+        XCTAssertEqual(uk.payload, .object(["numbering": .string("titan"), "preferredPublisherOnly": .bool(true)]))
+        XCTAssertEqual(GuidePreferences(uk.payload), uk)
+    }
+
+    func testTitanReferenceUsesOnlyVerifiedRunsAndPreservesCustomRanges() throws {
+        let reference = ShelfReference.fixture
+        let uk = GuidePreferences(numbering: .titan, preferredPublisherOnly: true)
+        let custom = numberedEdition("custom", "Custom series", "17", series: 20)
+        let guide = GuideProjection(rows: [], reference: reference, catalog: [custom])
+        XCTAssertEqual(reference.titanByWork.count, 90)
+        XCTAssertEqual(guide.suggestedLast(20, preferences: uk), 17)
+        var f = GuideFilter()
+        for (series, last) in [(0, 62), (1, 28), (2, 0), (3, 0)] {
+            f.shelf.series = series
+            XCTAssertEqual(guide.suggestedLast(series, preferences: uk), last)
+            let report = guide.report(f, preferences: uk)
+            XCTAssertEqual(report.items.count, last)
+            if last == 0 { XCTAssertTrue(report.warnings.contains { $0.contains("Titan Books") }) }
+            for item in report.items {
+                let ukBook = try XCTUnwrap(reference.titanByWork[item.id])
+                XCTAssertEqual(item.isbn, ukBook.isbn)
+                XCTAssertEqual(reference.numberedISBN[ukBook.isbn]?.id, item.id)
+                XCTAssertTrue(item.referenceISBN)
+            }
+        }
+        f.shelf.series = 2
+        f.shelf.arc = "avatar"
+        XCTAssertEqual(guide.report(f, preferences: uk).items.count, 2)
+    }
+
+    func testTitanRangePrefersUKReferenceAndMatchesUSAndUKCopies() throws {
+        let us = numberedEdition("us", "A Flag Full of Stars", "54", isbn: "9780671739188")
+        let uk = numberedEdition("uk", "A Flag Full of Stars", "", publisher: "Titan Books", isbn: "9781852863548")
+        let catalog = [us, uk]
+        let preferences = GuidePreferences(numbering: .titan)
+        var f = GuideFilter()
+        f.shelf.series = 0
+        f.first = 28
+        f.last = 46
+        let guide = GuideProjection(rows: [], reference: .fixture, catalog: catalog)
+        let report = guide.report(f, preferences: preferences)
+        let flag = try XCTUnwrap(report.items.first { $0.title == us.title })
+        XCTAssertEqual(flag.isbn, "9781852863548")
+        XCTAssertEqual(flag.reasons, ["Missing TOS #46"])
+        XCTAssertTrue(flag.lines.contains("Titan Books #46 · Pocket Books #54"))
+        XCTAssertTrue(flag.matches("Pocket Books #54", kind: -1))
+        XCTAssertEqual(report.items.first { $0.reasons.contains("Missing TOS #28") }?.isbn, "9781852862107")
+        XCTAssertEqual(us.seriesLabel, "TOS #54")
+        XCTAssertEqual(uk.seriesLabel, "TOS")
+        f.first = 46
+        for row in catalog {
+            let copy = ShelfRow(edition: row.edition, copy: .object(["ownership": .number(0)]), reference: .fixture)
+            let owned = GuideProjection(rows: [copy], reference: .fixture, catalog: catalog)
+            XCTAssertTrue(owned.report(f, preferences: preferences).items.isEmpty)
+        }
+    }
+
+    func testStrictNumberingOnlyCreditsPreferredEditionsAndPreservesExactWishes() throws {
+        let us = numberedEdition("us", "A Flag Full of Stars", "54", isbn: "9780671739188")
+        let uk = numberedEdition("uk", us.title, "46", publisher: "Titan Books", isbn: "9781852863548")
+        let catalog = [us, uk]
+        let titan = GuidePreferences(numbering: .titan, preferredPublisherOnly: true)
+        let pocket = GuidePreferences(numbering: .pocket, preferredPublisherOnly: true)
+        func copy(_ edition: ShelfRow, wish: Bool = false) -> ShelfRow {
+            ShelfRow(edition: edition.edition, copy: .object(["ownership": .number(wish ? 1 : 0)]), reference: .fixture)
+        }
+        let ownsUS = GuideProjection(rows: [copy(us)], reference: .fixture, catalog: catalog)
+        let ownsUK = GuideProjection(rows: [copy(uk)], reference: .fixture, catalog: catalog)
+        let f = GuideFilter()
+        let key = "number:0:54"
+        XCTAssertEqual(ownsUS.report(f, preferences: titan).items.first { $0.id == key }?.edition?.id, "uk")
+        XCTAssertEqual(ownsUK.report(f, preferences: pocket).items.first { $0.id == key }?.edition?.id, "us")
+        XCTAssertFalse(ownsUK.report(f, preferences: titan).items.contains { $0.id == key })
+        let fallback = GuideProjection(rows: [copy(us)], reference: .fixture, catalog: [us])
+        let missing = try XCTUnwrap(fallback.report(f, preferences: titan).items.first { $0.id == key })
+        XCTAssertNil(missing.edition)
+        XCTAssertEqual(missing.isbn, "9781852863548")
+        XCTAssertTrue(missing.why.contains { $0.contains("Only Titan Books") })
+
+        let wantsUK = GuideProjection(rows: [copy(us), copy(uk, wish: true)], reference: .fixture, catalog: catalog)
+        XCTAssertEqual(wantsUK.report(f).items.first?.isbn, "9781852863548")
+        var single = f
+        single.shelf.series = 0
+        single.first = 54
+        single.last = 54
+        let wished = GuideProjection(rows: [copy(uk, wish: true)], reference: .fixture, catalog: catalog)
+        let results = wished.report(single, preferences: pocket).items
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results.first?.isbn, "9781852863548")
+        XCTAssertEqual(results.first?.preferredISBN, "Pocket Books ISBN 9780671739188")
+    }
+
     func testGuideUsesISBNThenLinkedWorkBeforeReprintTitle() {
         let cry = numberedEdition("cry", "The Cry of the Onlies", "46", isbn: "0671681672")
         let reprint = numberedEdition("uk", "A Flag Full of Stars", "12", publisher: "Titan Books", work: cry.work)

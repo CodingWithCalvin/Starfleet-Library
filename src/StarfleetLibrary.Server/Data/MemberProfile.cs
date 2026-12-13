@@ -10,6 +10,8 @@ public sealed class MemberProfile
     public bool ShareLocation { get; set; }
     public bool ShareFavoriteSeries { get; set; }
     public bool ShareAvatar { get; set; }
+    public bool UseTitanNumbering { get; set; }
+    public bool PreferredPublisherOnly { get; set; }
     public string AvatarSource { get; set; } = "initials";
     public byte[]? AvatarJpeg { get; set; }
     public Guid? AvatarVersion { get; set; }

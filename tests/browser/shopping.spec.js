@@ -107,6 +107,12 @@ test('Titan #46 is a printing of Pocket #54 and never replaces Pocket #46',async
   const cry=paperback('The Cry of the Onlies','Judy Klass','Pocket Books','46','9780671681678');
   const copies=[];
   await mockCatalog(page,[titan,pocket,cry],copies);
+  let guidePreferences = {numbering:'pocket', preferredPublisherOnly:false};
+  await page.route('**/api/account/profile', route=>route.fulfill({json:{guidePreferences}}));
+  await page.route('**/api/account/profile/guide', route=>{
+    guidePreferences=route.request().postDataJSON();
+    return route.fulfill({json:guidePreferences});
+  });
   await page.goto('/?view=guide');
   await page.getByRole('combobox',{name:'Series',exact:true}).selectOption('0');
   const cards=page.getByRole('article');
@@ -132,6 +138,42 @@ test('Titan #46 is a printing of Pocket #54 and never replaces Pocket #46',async
   await expect(number46).toContainText(cry.metadata.isbn);
   await expect(cards.filter({hasText:/TOS #54\b/})).toHaveCount(0);
   await expect(flag).toHaveCount(0);
+  const numbering=page.getByRole('combobox',{name:'Numbering',exact:true});
+  const matching=page.getByRole('combobox',{name:'Count copies from'});
+  await matching.selectOption('preferred');
+  await expect(flag).toContainText('Only Pocket Books editions count');
+  await expect(flag).toContainText('Pocket Books #54 · Titan Books #46');
+  await expect(flag).toContainText(pocket.metadata.isbn);
+  await expect(flag).not.toContainText(titan.metadata.isbn);
+  await numbering.selectOption('titan');
+  await expect(flag).toHaveCount(0);
+  await expect(cards).toHaveCount(61);
+  const cryCard=cards.filter({hasText:cry.metadata.title});
+  await expect(cryCard).toContainText('Missing TOS #28');
+  await expect(cryCard).toContainText('Reference ISBN 9781852862107');
+  await expect(cryCard).not.toContainText(cry.metadata.isbn);
+  copies.length=0;
+  await page.reload();
+  await page.getByRole('combobox',{name:'Series',exact:true}).selectOption('0');
+  await expect(flag).toContainText('Titan Books #46 · Pocket Books #54');
+  await expect(flag).toContainText(titan.metadata.isbn);
+  await expect(flag).not.toContainText(pocket.metadata.isbn);
+  await matching.selectOption('any');
+  await expect(flag.getByRole('button',{name:'View 2 editions'})).toBeVisible();
+  await expect(flag).toContainText(titan.metadata.isbn);
+  await expect(cryCard).toContainText('Titan Books ISBN 9781852862107');
+  await expect(cryCard).toContainText(cry.metadata.isbn);
+  await page.route('**/api/account/profile/guide',route=>route.fulfill({status:400,json:{error:'Please retry.'}}));
+  await numbering.selectOption('pocket');
+  await expect(numbering).toHaveValue('titan');
+  await expect(numbering).toHaveAccessibleDescription(/Could not save Buying Guide settings/);
+  await expect(flag).toContainText('Missing TOS #46');
+  await page.setViewportSize({width:320,height:840});
+  await page.getByRole('button',{name:'Filters',exact:true}).click();
+  await expect(numbering).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  await page.emulateMedia({media:'print'});
+  await expect(flag).toContainText('Titan Books #46 · Pocket Books #54');
 });
 
 test('a catalog outage leaves the shelf and reference gaps usable',async({page})=>{

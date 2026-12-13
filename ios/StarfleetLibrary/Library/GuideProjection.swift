@@ -14,6 +14,9 @@ struct GuideItem: Identifiable {
     var kind = 0
     var isbn = ""
     var referenceISBN = true
+    var numberLabel: String?
+    var preferredISBN: String?
+    var numberedPublisher: GuidePublisher?
     var wishes = Set<Int>()
     var targetFormats = Set<String>()
     var reasons = [String]()
@@ -40,12 +43,18 @@ struct GuideItem: Identifiable {
     var identityLines: [String] {
         var lines = ["Look for: " + formats.joined(separator: ", ")]
         if let edition, !edition.authors.isEmpty { lines.append(edition.authors) }
+        if let numberLabel { lines.append(numberLabel) }
         if !isbn.isEmpty { lines.append(isbnLabel) }
+        if let preferredISBN { lines.append(preferredISBN) }
         return lines
     }
 
     var isbnLabel: String {
-        if let edition { return "\(edition.formatLabel) ISBN \(isbn)" }
+        if let edition {
+            let publisher = edition.metadata["publisher"].text
+            let prefix = numberLabel != nil && !publisher.isEmpty ? publisher + " · " : ""
+            return "\(prefix)\(edition.formatLabel) ISBN \(isbn)"
+        }
         return (referenceISBN ? "Reference ISBN " : "ISBN ") + isbn
     }
 
@@ -72,7 +81,7 @@ struct GuideItem: Identifiable {
         let key = ShelfText.searchable(text)
         guard !key.isEmpty else { return false }
         if edition?.searchTerms.contains(where: { $0.contains(key) }) == true { return true }
-        return ([title, isbn] + explanationLines + formats).contains { ShelfText.searchable($0).contains(key) }
+        return ([title, isbn] + identityLines + explanationLines).contains { ShelfText.searchable($0).contains(key) }
     }
 }
 
@@ -91,8 +100,8 @@ private struct GuideScope {
 private extension ShelfRow {
     var guideNovel: Bool { metadata["kind"].int == 0 && classification.type?.isNovel != false && !classification.isOmnibus }
     var guidePublisher: String { metadata["publisher"].text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-    var pocketEdition: Bool { guidePublisher == "pocket books" }
-    var reprint: Bool { RunBook.usesPocketNumbers(series) && !guidePublisher.isEmpty && !pocketEdition }
+    func published(by publisher: GuidePublisher) -> Bool { guidePublisher == publisher.name.lowercased() }
+    var reprint: Bool { RunBook.classic(series) && !guidePublisher.isEmpty && !published(by: .pocket) }
     var guideCredits: Set<String> {
         Set(authors.components(separatedBy: ",").map(ShelfText.searchable).filter { !$0.isEmpty })
     }
@@ -112,7 +121,7 @@ private struct GuideNumbering {
         for row in approved where row.guideNovel {
             guard let run = direct(row) else { continue }
             byWork[row.work, default: []].append(run)
-            if RunBook.usesPocketNumbers(row.series) && row.pocketEdition {
+            if RunBook.classic(row.series) && row.published(by: .pocket) {
                 byTitle[ShelfText.guideTitle(row.title, series: row.series), default: []].append(run)
                 authors[run.id, default: []].formUnion(row.guideCredits)
             }
@@ -183,26 +192,46 @@ private struct GuideCatalog {
         for part in conflicts { numberedParts.removeValue(forKey: part) }
     }
 
-    func match(key: String, part: PartID?, scope: GuideScope, formats: [Int]?, series: Int) -> (row: ShelfRow, exact: Bool)? {
+    func match(key: String, part: PartID?, scope: GuideScope, formats: [Int]?, series: Int,
+               preferred: GuidePublisher?, strict: Bool) -> (row: ShelfRow, exact: Bool)? {
         let slot = part.map { "arc:\($0.arc):\($0.number)" } ?? key
         guard let options = editions[slot] else { return nil }
-        let rows = options.filter { series < 0 || $0.series == series }
+        let rows = options.filter { row in
+            guard series < 0 || row.series == series else { return false }
+            if strict, let preferred { return row.published(by: preferred) }
+            return true
+        }
         let matches = rows.filter { scope.contains($0.format) && (formats?.contains($0.format) ?? true) }
-        let preferred = (matches.isEmpty ? rows : matches).min { lhs, rhs in
-            if key.hasPrefix("number:"), RunBook.usesPocketNumbers(lhs.series), lhs.pocketEdition != rhs.pocketEdition {
-                return lhs.pocketEdition
+        let best = (matches.isEmpty ? rows : matches).min { lhs, rhs in
+            if let preferred, lhs.published(by: preferred) != rhs.published(by: preferred) {
+                return lhs.published(by: preferred)
             }
             if lhs.format != rhs.format { return lhs.format < rhs.format }
             let left = lhs.metadata["coverAssetId"].text.isEmpty, right = rhs.metadata["coverAssetId"].text.isEmpty
             if left != right { return !left }
             return lhs.id < rhs.id
         }
-        return preferred.map { ($0, !matches.isEmpty) }
+        return best.map { ($0, !matches.isEmpty) }
     }
 }
 
 struct GuideProjection {
-    private struct Owned { var individual = Set<Int>(); var omnibus = Set<Int>() }
+    private struct Owned {
+        var individual = Set<Int>()
+        var omnibus = Set<Int>()
+        var editionIDs = Set<String>()
+        var copiesByPublisher = [String: Set<Int>]()
+
+        mutating func record(_ row: ShelfRow, collected: Bool = false) {
+            copiesByPublisher[row.guidePublisher, default: []].insert(row.format)
+            if collected {
+                omnibus.insert(row.format)
+            } else {
+                individual.insert(row.format)
+                editionIDs.insert(row.edition["id"].text)
+            }
+        }
+    }
     private struct Entry {
         let row: ShelfRow
         let id: String
@@ -250,30 +279,26 @@ struct GuideProjection {
                     guard row.membership.parts.contains(pid), let slot = slots[pid] else { continue }
                     if !omnibus && firstSlot == nil { firstSlot = slot }
                     if ownedCopy {
-                        if omnibus {
-                            ownedParts[pid, default: Owned()].omnibus.insert(row.format)
-                            owned[slot.id, default: Owned()].omnibus.insert(row.format)
-                        } else {
-                            ownedParts[pid, default: Owned()].individual.insert(row.format)
-                            owned[slot.id, default: Owned()].individual.insert(row.format)
-                        }
+                        ownedParts[pid, default: Owned()].record(row, collected: omnibus)
+                        owned[slot.id, default: Owned()].record(row, collected: omnibus)
                     }
                 }
             }
             let number = row.guideNovel ? catalog.runs[row.edition["id"].text] ?? numbering.number(for: row) ?? firstSlot?.number : nil
             let id = number?.id ?? firstSlot?.id ?? "work:" + row.work
             entries.append(Entry(row: row, id: id, numbered: number))
-            if ownedCopy { owned[id, default: Owned()].individual.insert(row.format) }
+            if ownedCopy { owned[id, default: Owned()].record(row) }
         }
     }
 
-    func suggestedLast(_ series: Int) -> Int {
+    func suggestedLast(_ series: Int, preferences: GuidePreferences = GuidePreferences()) -> Int {
+        if preferences.usesTitan(series) { return reference.titanRuns[series]?.keys.max() ?? 0 }
         let lastReference = reference.numbers.values.filter { $0.series == series }.map(\.number).max() ?? 0
         let start = max(lastReference, catalog.ends[series] ?? 0)
         return entries.compactMap(\.numbered).filter { $0.series == series }.map(\.number).reduce(start, max)
     }
 
-    func report(_ f: GuideFilter) -> ShoppingGuide {
+    func report(_ f: GuideFilter, preferences: GuidePreferences = GuidePreferences()) -> ShoppingGuide {
         let series = f.shelf.series
         let arcFilter = f.shelf.arc
         let selected = GuideScope(format: f.shelf.format >= 0 ? f.shelf.format : f.printOnly ? -2 : -1)
@@ -284,19 +309,23 @@ struct GuideProjection {
         let selectedRunSlots = Set(slots.compactMap { $0.key.arc == arcFilter ? $0.value.number?.id : nil })
 
         func addGap(_ key: String, title: String, isbn: String, reason: String, context: String, started: Bool,
-                    scope: GuideScope, formats: [Int]? = nil, part: PartID? = nil) {
+                    scope: GuideScope, formats: [Int]? = nil, part: PartID? = nil, publisher: GuidePublisher? = nil) {
             let present = part.map { ownedParts[$0] ?? Owned() } ?? owned[key] ?? Owned()
-            if present.individual.union(present.omnibus).contains(where: scope.contains) { return }
+            if let publisher, preferences.preferredPublisherOnly {
+                if present.copiesByPublisher[publisher.name.lowercased()]?.contains(where: scope.contains) == true { return }
+            } else if present.individual.union(present.omnibus).contains(where: scope.contains) { return }
             if part != nil {
                 arcGapOwnership[key, default: Owned()].individual.formUnion(present.individual)
                 arcGapOwnership[key, default: Owned()].omnibus.formUnion(present.omnibus)
             }
             var item = results[key] ?? GuideItem(id: key, title: title)
+            if let publisher { item.numberedPublisher = publisher }
             if scope.format == -2 { item.hasPrintGap = true }
             if item.edition == nil {
                 // The all-format pass can add reasons, but must preserve an existing print target.
                 let target = item.hasPrintGap && scope.format == -1 ? GuideScope(format: -2) : scope
-                if let match = catalog.match(key: key, part: part, scope: target, formats: formats, series: series) {
+                if let match = catalog.match(key: key, part: part, scope: target, formats: formats, series: series,
+                                             preferred: item.numberedPublisher, strict: preferences.preferredPublisherOnly) {
                     if match.exact {
                         item.use(match.row)
                     } else {
@@ -304,7 +333,15 @@ struct GuideProjection {
                         item.title = match.row.title
                         item.isbn = ""
                     }
-                } else if item.isbn.isEmpty { item.isbn = isbn }
+                } else if item.isbn.isEmpty && (part == nil || item.numberedPublisher == nil) {
+                    item.isbn = isbn
+                }
+            }
+            // Preserve the reference when a wishlist entry or the only available
+            // catalog match is a printing from the other publisher.
+            if let publisher, let edition = item.edition, !edition.published(by: publisher),
+               scope.contains(0), !isbn.isEmpty, isbn != item.isbn {
+                item.preferredISBN = "\(publisher.name) ISBN \(isbn)"
             }
             if !item.reasons.contains(reason) { item.reasons.append(reason) }
             if started || item.gapContexts[reason] == nil { item.gapContexts[reason] = context }
@@ -315,7 +352,10 @@ struct GuideProjection {
         }
 
         for e in entries where e.row.copy["ownership"].int == 1 && (series < 0 || e.row.series == series) && selected.contains(e.row.format) && (arcFilter.isEmpty || e.row.membership.arcs.contains(arcFilter)) {
-            if owned[e.id]?.individual.contains(e.row.format) == true { continue }
+            if let have = owned[e.id], have.individual.contains(e.row.format) {
+                let exactID = e.row.edition["id"].text
+                if e.numbered == nil || !RunBook.classic(e.row.series) || exactID.isEmpty || have.editionIDs.contains(exactID) { continue }
+            }
             var item = results[e.id] ?? GuideItem(id: e.id, title: e.row.title, kind: e.row.metadata["kind"].int)
             item.wishes.insert(e.row.format)
             if e.row.format < (item.edition?.format ?? Int.max) {
@@ -330,19 +370,30 @@ struct GuideProjection {
             for run in runs.sorted() {
                 let code = reference.series(id: run)?.code ?? "Unknown"
                 let started = startedRuns.contains(run)
-                let context = started ? "You own other numbered \(code) books." : "You selected the \(code) numbered range."
-                let from = series < 0 ? 1 : f.first, to = series < 0 ? suggestedLast(run) : f.last
+                let publisher = RunBook.classic(run) ? preferences.numbering : nil
+                var context = started ? "You own other numbered \(code) books." : "You selected the \(code) numbered range."
+                if let publisher, preferences.preferredPublisherOnly { context = "Only \(publisher.name) editions count toward this run." }
+                let titan = preferences.usesTitan(run)
+                let end = suggestedLast(run, preferences: preferences)
+                if titan && end == 0 {
+                    warnings.insert("No numbered Titan Books run is documented for \(code). Wishlist and story arc entries still apply.")
+                    continue
+                }
+                let from = series < 0 ? 1 : f.first, to = series < 0 ? end : f.last
                 guard from >= 1 && from <= to && to <= 1000 else {
                     if arcFilter.isEmpty { warnings.insert("Choose a valid first and last number to include numbered gaps. Some series have no numbered run.") }
                     continue
                 }
                 for n in from...to {
-                    let key = "number:\(run):\(n)"
-                    let novel = reference.numbers[key]
+                    let uk = titan ? reference.titanRuns[run]?[n] : nil
+                    if titan && uk == nil { continue }
+                    let key = uk?.work.id ?? "number:\(run):\(n)"
+                    let novel = uk?.edition ?? reference.numbers[key]
                     if !arcFilter.isEmpty && !selectedRunSlots.contains(key) { continue }
                     let label = "\(code) #\(n)"
-                    addGap(key, title: novel?.title ?? "\(label) (title unknown)", isbn: novel?.isbn ?? "",
-                           reason: "Missing \(label)", context: context, started: started, scope: scope)
+                    let isbn = titan && !scope.contains(0) ? "" : (novel?.isbn ?? "")
+                    addGap(key, title: novel?.title ?? "\(label) (title unknown)", isbn: isbn,
+                           reason: "Missing \(label)", context: context, started: started, scope: scope, publisher: publisher)
                 }
             }
             for arc in reference.arcs where (series < 0 || arc.series.contains(series)) && (arcFilter.isEmpty || arcFilter == arc.id) {
@@ -375,6 +426,13 @@ struct GuideProjection {
         if uncertain > 0 && arcFilter.isEmpty { warnings.insert("\(uncertain) owned editions have no recognized series number. Some may be unnumbered releases.") }
         let items = results.values.map { value -> GuideItem in
             var item = value
+            if let uk = reference.titanByWork[item.id], let us = reference.numbers[item.id] {
+                let pocket = "Pocket Books #\(us.number)"
+                let titan = "Titan Books #\(uk.number)"
+                item.numberLabel = preferences.numbering == .titan ? "\(titan) · \(pocket)" : "\(pocket) · \(titan)"
+            } else if let publisher = item.numberedPublisher, preferences.preferredPublisherOnly {
+                item.numberLabel = publisher.name
+            }
             if let have = arcGapOwnership[item.id] ?? owned[item.id] {
                 item.held = CurationLabels.formats.indices.compactMap { n in
                     have.individual.contains(n) ? CurationLabels.formats[n] : have.omnibus.contains(n) ? CurationLabels.formats[n] + " (omnibus)" : nil

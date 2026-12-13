@@ -45,6 +45,21 @@ internal static class ProfileChecks
         using var client = await signIn(member);
         Check((await visitor.GetAsync(Path)).StatusCode == HttpStatusCode.Unauthorized, "Profile was readable anonymously.");
         var initial = await Read(await client.GetAsync(Path));
+        static bool HasGuide(JsonElement profile, string numbering, bool strict)
+        {
+            var guide = profile.GetProperty("guidePreferences");
+            return guide.GetProperty("numbering").GetString() == numbering &&
+                guide.GetProperty("preferredPublisherOnly").GetBoolean() == strict;
+        }
+        Check(HasGuide(initial, "pocket", false), "New members must use Pocket numbering and accept any publisher.");
+        var guidePath = Path + "/guide";
+        var uk = new { numbering = "titan", preferredPublisherOnly = true };
+        Check((await visitor.PutAsJsonAsync(guidePath, uk)).StatusCode == HttpStatusCode.Unauthorized, "Anonymous guide updates must be rejected.");
+        var updated = await Read(await client.PutAsJsonAsync(guidePath, uk));
+        Check(updated.GetProperty("numbering").GetString() == "titan" && updated.GetProperty("preferredPublisherOnly").GetBoolean(),
+            "Guide update failed.");
+        Check((await client.PutAsJsonAsync(guidePath, new { numbering = "invalid", preferredPublisherOnly = false })).StatusCode == HttpStatusCode.BadRequest,
+            "Invalid guide numbering was accepted.");
         Check(initial.GetProperty("avatarUrl").ValueKind == JsonValueKind.Null && initial.GetProperty("avatarSource").GetString() == "initials",
             "An existing account should start with initials.");
         var input = new { displayName = "  Reader One ", bio = "First line\nSecond line", location = "San Francisco", favoriteSeries = "Deep Space Nine" };
@@ -53,6 +68,11 @@ internal static class ProfileChecks
             saved.GetProperty("location").GetString() == input.location && saved.GetProperty("favoriteSeries").GetString() == input.favoriteSeries,
             "Profile details were not persisted.");
         var other = await Read(await anotherMember.GetAsync(Path));
+        Check(HasGuide(saved, "titan", true) && HasGuide(other, "pocket", false), "Profile edits must preserve private guide settings.");
+        await Read(await client.PutAsJsonAsync(guidePath, new { numbering = "pocket", preferredPublisherOnly = false }));
+        var restored = await Read(await client.GetAsync(Path));
+        Check(HasGuide(restored, "pocket", false) && restored.GetProperty("bio").GetString() == input.bio,
+            "Updating the guide changed other profile data.");
         Check(other.GetProperty("bio").GetString() == "", "A different member received private profile details.");
         Check((await client.PutAsJsonAsync(Path, new { displayName = input.displayName, bio = new string('a', 1001) })).StatusCode == HttpStatusCode.BadRequest,
             "An oversized bio was accepted.");

@@ -12,9 +12,20 @@ Choose **Series**, **Story / arc collection** or **Format** to narrow the list. 
 
 **All series** checks numbered runs you have started. Choose a particular series to set an inclusive **First number** and **Last number**. The suggested classic Pocket Books ranges are TOS 1–97, TNG 1–63, DS9 1–27 and Voyager 1–21. You can choose a custom range for other series. When a range is invalid, the guide can still show wishlist and story-arc entries.
 
-**The Buying Guide uses Pocket Books numbering for these four runs.** The Book Catalog retains each printing’s own series number. For example, Titan Books printed *A Flag Full of Stars* as #46. Owning that paperback fills the Pocket Books slot for TOS #54. TOS #46 is *The Cry of the Onlies*.
+### Publisher and numbering preferences
 
-The guide matches editions by a reference ISBN or an approved catalog link, then checks for a unique title in the same series. When both editions list authors, a title match requires at least one shared author. If a reprint cannot be matched, its publisher’s number alone cannot fill a Pocket Books gap. The guide prefers a Pocket Books printing in the requested format and keeps the specific edition you put on your wishlist.
+Choose **Numbering** and **Count copies from** in **Profile** or the **Buying Guide** filters. Both settings save automatically to your account and follow you between the website and iPhone. The Book Catalog retains each printing’s own series number.
+
+| Setting | What the guide checks |
+| --- | --- |
+| Pocket Books (US), the default | TOS #1–97, TNG #1–63, DS9 #1–27 and Voyager #1–21 |
+| Titan Books (UK) | Verified reprints for TOS #1–62 and TNG #1–28. DS9 and Voyager still show wishes and story arcs. |
+| Any publisher, the default | Any matching edition in the requested format fills a numbered gap. |
+| Preferred publisher only | Only copies from the selected publisher fill numbered gaps. Other publishers can still start a run. |
+
+For example, *A Flag Full of Stars* is Pocket #54 and Titan #46. Owning the Titan paperback satisfies the Pocket #54 print slot under **Any publisher**. Switch to **Preferred publisher only** and Pocket #54 stays on the list until you own the Pocket edition. *The Cry of the Onlies* is Pocket #46 and Titan #28.
+
+The guide matches editions by reference ISBN, saved Pocket number or approved catalog link, then checks for a unique title in the same series. When both editions list authors, a title match requires at least one shared author. A local reprint number alone cannot establish a match. The guide favors the selected publisher in the requested format. An explicit wishlist edition keeps its ISBN. Story arcs and custom series keep their own numbering.
 
 For example, selecting The Next Generation, Double Helix and Paperback checks which of the six parts you still need in paperback. The numbered entries for this arc fall within TNG #51–56. Multiple owned copies fill the same slot once. The guide checks saved series numbers and numbered-novel references for numbered gaps. For an arc, the edition’s saved part determines which installment you own. An edition assigned to an arc with a blank part appears as unmatched. A reference ISBN identifies one printing, so check the format when shopping.
 
@@ -22,7 +33,46 @@ For example, selecting The Next Generation, Double Helix and Paperback checks wh
 
 Open an approved edition, choose **Propose correction** and review **Series** and **Series number**. **Look up ISBN** at the top of the form can fill those fields and refresh other draft metadata. Check the number against your book, then submit the correction for community approval. Leave the series number blank for an unnumbered book. Approved corrections appear in members’ collections.
 
-## ISBN numbering sources
+## Titan Books references
+
+The [UK reference](../src/StarfleetLibrary.Server/wwwroot/shared/titan-novels.tsv) contains series ID, Titan number, title, UK ISBN-13 and Pocket number. The website and iPhone share it. It supplies shopping references only and creates no catalog entries.
+
+The [Titan reprints bibliography](https://en.wikipedia.org/wiki/List_of_Star_Trek_novels#Star_Trek_reprints_(1987%E2%80%931993)) lists 62 Original Series reprints. [UK and US edition listings](https://www.porcupinebooks.co.uk/StarTrek.htm) corroborate individual numbers. The unnumbered Giant Novels and the separate [Star Trek Adventures reprints of Bantam books](https://en.wikipedia.org/wiki/List_of_Star_Trek_novels#Star_Trek_Adventures_reprints_(1993%E2%80%931995)) have no place in that sequence.
+
+For The Next Generation, UK numbers match the US sequence through [volume 28](https://books.google.com/books?id=If2mAAAACAAJ). This is the last verified Titan edition. No separate Titan run has been verified for DS9 or Voyager. When extending the table, check each ISBN and spine number against a UK edition and add a source below.
+
+| TNG number | UK edition evidence | UK ISBN-13 |
+| --- | --- | --- |
+| 1 | [Ghost Ship](https://openlibrary.org/books/OL25430719M/Ghost_Ship) | 9781852860677 |
+| 2 | [The Peacekeepers](https://openlibrary.org/books/OL25430774M/The_Peacekeepers) | 9781852860707 |
+| 3 | [The Children of Hamlin](https://www.goodreads.com/work/editions/1079562-the-children-of-hamlin) | 9781852860943 |
+| 4 | [Survivors](https://www.goodreads.com/work/editions/210910-survivers?expanded=false) | 9781852860950 |
+| 5 | [Strike Zone](https://www.abebooks.de/9781852860998/Strike-Zone-Star-Trek-Next-1852860995/plp) | 9781852860998 |
+| 6 | [Power Hungry](https://www.goodreads.com/work/editions/412023-power-hungry) | 9781852861483 |
+| 7 | [Masks](https://www.goodreads.com/work/editions/210929-masks) | 9781852861490 |
+| 8 | [The Captains' Honor](https://www.goodreads.com/work/editions/412056-the-captains-honor-star-trek-the-next-generation-8) | 9781852862138 |
+| 9 | [A Call to Darkness](https://www.abebooks.co.uk/9781852862145/Call-Darkness-Star-Trek-Next-1852862149/plp) | 9781852862145 |
+| 10 | [A Rock and a Hard Place](https://www.goodreads.com/work/editions/210937-a-rock-and-a-hard-place?expanded=true) | 9781852862770 |
+| 11 | [Gulliver's Fugitives](https://www.abebooks.com/Star-Trek-Next-Generation-Gullivers-Fugitives/1223364698/bd) | 9781852862862 |
+| 12 | [Doomsday World](https://www.abebooks.co.uk/9781852863180/Doomsday-World-Star-Trek-Carmen-1852863188/plp) | 9781852863180 |
+| 13 | [The Eyes of the Beholders](https://www.abebooks.co.uk/9781852863197/Eyes-Beholders-Crispin-1852863196/plp) | 9781852863197 |
+| 14 | [Exiles](https://www.alibris.com/Exiles-Howard-Weinstein/book/2194139?qsort=p) | 9781852863203 |
+| 15 | [Fortune's Light](https://www.goodreads.com/work/editions/924190-fortune-s-light-star-trek-the-next-generation-15) | 9781852863586 |
+| 16 | [Contamination](https://www.worldofbooks.com/products/contamination-book-john-vornholt-9781852863593) | 9781852863593 |
+| 17 | [Boogeymen](https://www.awesomebooks.com/book/9781852863708/boogeymen-star-trek-the-next-generation/used) | 9781852863708 |
+| 18 | [Q-in-Law](https://beta.thestorygraph.com/books/88f4ba82-132f-4211-80d1-8b228db1ad3e/editions) | 9781852863838 |
+| 19 | [Perchance to Dream](https://www.iberlibro.com/9781852864125/Perchance-Dream-Star-Trek-Next-1852864125/plp) | 9781852864125 |
+| 20 | [Spartacus](https://startrek-collection.nl/collection/Bo) | 9781852864194 |
+| 21 | [Chains of Command](https://www.zvab.com/Chains-Command-McCay-Bill-Flood-Eloise/22688603273/bd) | 9781852864217 |
+| 22 | [Imbalance](https://www.abebooks.com/9781852864248/Star-Trek-Next-Generation-Imbalance-1852864249/plp) | 9781852864248 |
+| 23 | [War Drums](https://www.goodreads.com/work/editions/210926-war-drums-star-trek-the-next-generation-23) | 9781852864255 |
+| 24 | [Nightshade](https://openlibrary.org/books/OL21948650M/Nightshade) | 9781852864262 |
+| 25 | [Grounded](https://books.google.com/books/about/Grounded.html?id=3K06PgAACAAJ) | 9781852864620 |
+| 26 | [The Romulan Prize](https://www.iberlibro.com/9781852864637/Romulan-Prize-Star-Trek-Next-185286463X/plp) | 9781852864637 |
+| 27 | [Guises of the Mind](https://www.abebooks.com/first-edition/Star-Trek-Next-Generation-Guises-Mind/17371952328/bd) | 9781852864644 |
+| 28 | [Here There Be Dragons](https://books.google.com/books?id=If2mAAAACAAJ) | 9781852865030 |
+
+## Pocket Books ISBN numbering sources
 
 The numbered-novel reference covers ISBNs and series numbers for 208 classic numbered novels. ISBN-10 and equivalent ISBN-13 values match the same record. It uses the numbered-novel tables from these bibliographies, checked November 23, 2026:
 

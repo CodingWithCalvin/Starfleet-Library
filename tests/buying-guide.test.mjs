@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {buyingGuide, parseNumberedReference, shoppingList, suggestedNumberEnd} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
+import {buyingGuide, parseNumberedReference, parseTitanReference, shoppingList, suggestedNumberEnd} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
 import {arcLabel, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.js';
 import {setSeriesReferences} from '../src/StarfleetLibrary.Server/wwwroot/shared/series.js';
 setSeriesReferences(JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/ReferenceData/series.json', import.meta.url))));
@@ -223,6 +223,121 @@ const edition = (id, title, fields = {}, workId = id) => ({
   id, workId, version:1, metadata:{kind:0, format:0, series:1, title, ...fields}
 });
 const copy = (e, ownership = 0) => ({edition:e, book:{...e.metadata, editionId:e.id, workId:e.workId, ownership}});
+
+const titanNovels = parseTitanReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/titan-novels.tsv', import.meta.url), 'utf8'));
+const titanGuide = {numbering:'titan', titanNovels};
+const pocketGuide = {numbering:'pocket', titanNovels};
+
+test('Titan entries cover TOS 1–62 and TNG 1–28 and map to distinct Pocket works', () => {
+  assert.equal(titanNovels.length,90);
+  assert.equal(new Set([...novels,...titanNovels].map(row => row.isbn)).size,novels.length + titanNovels.length);
+  const title = name => name.split(' (')[0].replace(/^The /,'').replace('Honour','Honor').toLowerCase().replace(/[^a-z0-9]/g,'');
+  for (const [series,limit] of [[0,62],[1,28]]) {
+    const run = titanNovels.filter(row => row.series === series);
+    assert.deepEqual(run.map(row => row.number).sort((a,b) => a-b),Array.from({length:limit},(_,i) => i+1));
+    assert.equal(suggestedNumberEnd([],series,[],titanGuide),limit);
+    for (const row of run) {
+      const us = novels.find(n => n.series === series && n.number === row.pocketNumber);
+      assert.ok(us, row.title);
+      assert.equal(title(row.title),title(us.title),row.title);
+      if (series === 1) assert.equal(row.pocketNumber,row.number);
+    }
+  }
+  const first = '0\t1\tChain of Attack\t9780907610854\t32';
+  assert.throws(() => parseTitanReference(first+'\n0\t1\tDeep Domain\t9780907610861\t33'));
+  assert.throws(() => parseTitanReference(first+'\n0\t2\tDeep Domain\t9780907610861\t32'));
+});
+
+const usFlag = edition('us','A Flag Full of Stars',{series:0,publisher:'Pocket Books',bookNumber:'54',isbn:'9780671739188'});
+const ukFlag = edition('uk','A Flag Full of Stars',{series:0,publisher:'Titan Books',bookNumber:'46',isbn:'9781852863548'});
+const flagGuide = (shelf, settings, catalog = [usFlag,ukFlag], format = 0) => {
+  const n = settings.numbering === 'titan' ? 46 : 54;
+  return buyingGuide(shelf, novels, [], 0, format, n, n, true, true, '', catalog, settings);
+};
+
+test('changing publisher renumbers one gap, prioritizes that printing and accepts either edition', () => {
+  for (const [settings,first,second,n] of [[titanGuide,ukFlag,usFlag,46],[pocketGuide,usFlag,ukFlag,54]]) {
+    const report = flagGuide([],settings);
+    assert.equal(report.items.length,1);
+    const [flag] = report.items;
+    assert.deepEqual(flag.editions,[first,second]);
+    assert.equal(flag.isbn,first.metadata.isbn);
+    assert.ok(flag.reasons[0].startsWith('Missing TOS #'+n+'.'));
+    const label = [first,second].map(e => e.metadata.publisher+' #'+e.metadata.bookNumber).join(' · ');
+    assert.equal(flag.numbering,label);
+    assert.ok(shoppingList(report).includes(label));
+    assert.deepEqual(flagGuide([copy(second)],settings).items,[]);
+  }
+  const cry = edition('cry','The Cry of the Onlies',{series:0,publisher:'Pocket Books',bookNumber:'46',isbn:'9780671681678'});
+  assert.deepEqual(flagGuide([copy(cry)],titanGuide).items[0].editions,[ukFlag,usFlag]);
+  assert.equal(buyingGuide([copy(cry)],novels,[],0,0,28,28,true,true,'',[cry],titanGuide).items.length,0);
+});
+
+test('strict numbering starts runs with other publishers but requires the preferred printing to fill gaps', () => {
+  const third = edition('third','A Flag Full of Stars',{series:0,publisher:'Other Press',bookNumber:'1'});
+  for (const [prefs,preferred,other,count] of [[titanGuide,ukFlag,usFlag,62],[pocketGuide,usFlag,ukFlag,97]]) {
+    const strict = {...prefs,preferredPublisherOnly:true};
+    const automatic = buyingGuide([copy(third)],novels,[],null,null,1,1,true,true,'',[usFlag,ukFlag,third],strict);
+    assert.equal(automatic.items.length,count);
+    const [gap] = flagGuide([copy(other)],strict,[other,preferred,third]).items;
+    assert.deepEqual(gap.editions,[preferred]);
+    assert.ok(gap.reasons[0].includes(preferred.metadata.publisher));
+    assert.deepEqual(gap.ownedFormats,['Paperback']);
+    assert.deepEqual(flagGuide([copy(preferred)],strict).items,[]);
+    const [wish] = flagGuide([copy(preferred),copy(other,1)],strict).items;
+    assert.equal(wish.onWishlist,true);
+    assert.deepEqual(wish.editions,[other]);
+    assert.equal(wish.isbn,other.metadata.isbn);
+    assert.deepEqual(wish.gapFormats,[]);
+    const [both] = flagGuide([copy(other,1)],strict).items;
+    assert.deepEqual(both.editions,[other,preferred]);
+    assert.equal(both.isbn,other.metadata.isbn);
+    assert.equal(both.reasons.length,2);
+  }
+});
+
+test('publisher filtering also applies where the TNG spine numbers are identical', () => {
+  const us = edition('us','Ghost Ship',{publisher:'Pocket Books',bookNumber:'1',isbn:'0671665790'});
+  const uk = edition('uk','Ghost Ship',{publisher:'Titan Books',bookNumber:'1',isbn:'1852860677'});
+  const gaps = preferredPublisherOnly => buyingGuide([copy(us)],novels,[],1,0,1,1,true,true,'',[us,uk],
+    {...titanGuide,preferredPublisherOnly}).items;
+  assert.deepEqual(gaps(false),[]);
+  assert.deepEqual(gaps(true).map(item => item.editions),[[uk]]);
+});
+
+test('Titan gaps without a matching catalog edition carry only a verified UK paperback reference', () => {
+  const strict = {...titanGuide,preferredPublisherOnly:true};
+  const report = flagGuide([],strict,[usFlag,{...ukFlag,version:0}]);
+  const [gap] = report.items;
+  assert.deepEqual(gap.editions,[]);
+  assert.equal(gap.isbn,ukFlag.metadata.isbn);
+  assert.equal(gap.isbnIsReference,true);
+  assert.match(shoppingList(report),/Reference ISBN 9781852863548/);
+  const fallback = flagGuide([],titanGuide,[usFlag]);
+  assert.equal(fallback.items[0].isbn,usFlag.metadata.isbn);
+  assert.equal(fallback.items[0].preferredISBN,'Titan Books ISBN 9781852863548');
+  assert.match(shoppingList(fallback),/Titan Books ISBN 9781852863548/);
+  assert.equal(flagGuide([],strict,[],1).items[0].isbn,'');
+  const renamed = entry('Alternate title',{series:0,publisher:'Titan Books',isbn:'1-85286-354-4'});
+  assert.deepEqual(flagGuide([renamed],pocketGuide,[]).items,[]);
+});
+
+test('Titan omits unsupported numbers and runs while retaining wishlist, story arcs and custom series', () => {
+  for (const series of [2,3]) {
+    assert.equal(suggestedNumberEnd([],series,[],titanGuide),0);
+    const wish = entry('My wishlist title',{series,ownership:1});
+    const report = buyingGuide([wish],novels,[],series,0,1,20,true,true,'',[],titanGuide);
+    assert.deepEqual(report.items.map(item => item.title),[wish.book.title]);
+    assert.ok(report.warnings.some(w => w.includes('Titan Books')));
+  }
+  const first = assigned('avatar',1,'Avatar, Book One',{series:2});
+  const avatar = buyingGuide([first],novels,arcs,2,0,1,27,true,true,'avatar',[],titanGuide);
+  assert.deepEqual(avatar.items.map(item => item.title),['Avatar, Book Two']);
+  assert.deepEqual(buyingGuide([],novels,[],1,0,29,63,true,true,'',[],titanGuide).items,[]);
+  const custom = edition('other','Custom series',{series:20,bookNumber:'5',publisher:'Other Press'});
+  const report = buyingGuide([],novels,[],20,0,5,5,true,true,'',[custom],{...titanGuide,preferredPublisherOnly:true});
+  assert.deepEqual(report.items[0].editions,[custom]);
+});
 
 test('a Titan reprint fills the Pocket slot without changing its own number, ISBN or wishlist choice', () => {
   const fields = {series:0, authors:'Brad Ferguson', publisher:'Pocket Books'};
