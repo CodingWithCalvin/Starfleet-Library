@@ -62,6 +62,72 @@ test('the checklist fits wide, tablet, phone and three-column printed pages', as
   }
 });
 
+test('series headings count distinct titles, place wishes first and follow filtered crossover gaps', async ({page}) => {
+  function edition(title, series, isbn, authors, fields = {}) {
+    return {id:randomUUID(), workId:randomUUID(), version:1, metadata:{
+      title, series, isbn, authors, publisher:'Pocket Books', format:0, kind:0, ...fields
+    }};
+  }
+  const editions = [
+    edition('Ancient Blood',1,'9780671002381','Diane Carey',{storyArcId:'day-of-honor',storyArcPart:1}),
+    edition('Her Klingon Soul',3,'9780671002404','Michael Jan Friedman',{storyArcId:'day-of-honor',storyArcPart:3}),
+    edition('Ghost Ship',1,'0671665790','Diane Carey',{bookNumber:'1'}),
+    edition('A Flag Full of Stars',0,'9780671739188','Brad Ferguson',{bookNumber:'54'}),
+    edition('A Flag Full of Stars',0,'9781852863548','Brad Ferguson',{bookNumber:'46',publisher:'Titan Books'})
+  ];
+  // Only Ancient Blood is owned. The other editions are on the wishlist.
+  const copies = editions.map(({id},index) => ({id:randomUUID(),editionId:id,ownership:index === 0 ? 0 : 1}));
+  await page.route('**/api/account', route => route.fulfill({json:{member:{id:randomUUID(),displayName:'Shopper',hasPassword:true}}}));
+  await page.route('**/api/account/profile', route => route.fulfill({json:{guidePreferences:{numbering:'pocket',preferredPublisherOnly:false}}}));
+  await page.route('**/api/catalog/shopping', route => route.fulfill({json:{editions}}));
+  await page.route('**/api/collection', route => route.fulfill({json:{editions,copies,withdrawn:[]}}));
+  await page.goto('/?view=guide');
+
+  const groups = page.locator('.guide-section');
+  const headings = groups.locator('h2');
+  const total = page.locator('#result-count');
+  await expect(total).toHaveText('7 titles to look for');
+  await expect(headings).toHaveText([/Deep Space Nine\D*2\b/,/The Next Generation\D*1\b/,/The Original Series\D*2\b/,/Voyager\D*2\b/]);
+  await expect(groups.nth(0).locator('article h3')).toHaveText(['Armageddon Sky','Day of Honor: Honor Bound']);
+  await expect(groups.nth(1).locator('article h3')).toHaveText(['Ghost Ship']);
+  await expect(groups.nth(2).locator('article h3')).toHaveText(['A Flag Full of Stars',"Treaty's Law"]);
+  await expect(groups.nth(3).locator('article h3')).toHaveText(['Her Klingon Soul','Day of Honor: The Television Episode']);
+  const firstVoyager = groups.nth(3).getByRole('article').first();
+  await expect(firstVoyager).toContainText('On your wishlist');
+  await expect(firstVoyager).toContainText('Missing Day of Honor · Book 3 of 4');
+
+  // After regrouping, the picker on a later section must still use the right card.
+  await groups.nth(2).getByRole('button',{name:'View 2 editions'}).click();
+  const picker = page.getByRole('dialog');
+  await expect(picker).toContainText('9780671739188');
+  await expect(picker).toContainText('9781852863548');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('combobox',{name:'Story / arc collection'}).selectOption({label:'Day of Honor'});
+  await expect(total).toHaveText('5 titles to look for');
+  await expect(headings).toHaveText([/Deep Space Nine\D*2\b/,/The Original Series\D*1\b/,/Voyager\D*2\b/]);
+  const search = page.getByRole('searchbox',{name:'Search titles, authors or ISBNs'});
+  await search.fill('Armageddon');
+  await expect(total).toHaveText('1 title to look for');
+  await expect(headings).toHaveText([/Deep Space Nine\D*1\b/]);
+  for (const query of ['Deep Space Nine','DS9']) {
+    await search.fill(query);
+    await expect(headings).toHaveText([/Deep Space Nine\D*2\b/]);
+    await expect(total).toHaveText('2 titles to look for');
+  }
+  await search.fill('no matching books');
+  await expect(groups).toHaveCount(0);
+  await expect(page.getByText('No titles match this selection.')).toBeVisible();
+  await search.fill('');
+  await expect(groups).toHaveCount(3);
+
+  await page.setViewportSize({width:320,height:840});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.emulateMedia({media:'print'});
+  for (const heading of await headings.all()) await expect(heading).toBeVisible();
+  await expect(groups.locator('article')).toHaveCount(5);
+});
+
 test('a Day of Honor paperback starts the crossover when shopping for DS9 books', async ({page}) => {
   const id = randomUUID();
   const edition = {id, workId:randomUUID(), version:1, metadata:{title:'Ancient Blood', authors:'Diane Carey',

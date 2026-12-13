@@ -1,6 +1,6 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationChoices, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
 import {setSeriesReferences} from './shared/series.js';
-import {buyingGuide, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-publishers';
+import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-series';
 import {guideCard, shoppingPicker, shoppingCover} from './shopping.js?v=guide-publishers';
 import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
@@ -627,7 +627,8 @@ function renderGuide() {
   const matches = bookSearch(f.search);
   const rows = report.items.filter(item =>
     (f.kind === '' || item.kind === Number(f.kind)) &&
-    (matches(item.title) || matches(item.isbn) || matches(item.numbering) || matches(item.preferredISBN) ||
+    (matches(item.title) || matches(item.series.name) || matches(item.series.code) ||
+      matches(item.isbn) || matches(item.numbering) || matches(item.preferredISBN) ||
       item.editions.some(({metadata:m}) => matches(m.authors) || matches(m.title) || matches(m.isbn) || matches(m.publisherIdentifier)) || item.reasons.some(matches) || matches(item.formatReason) ||
       item.formats.some(matches) || item.ownedFormats.some(matches)));
 
@@ -644,9 +645,16 @@ function renderGuide() {
   const numbering = series === null || classicRun(series) ?
     ` ${publisher} numbering${uk ? ' (TOS and TNG)' : ''}. ${state.guide?.preferredPublisherOnly ? 'Only ' + publisher + ' editions count toward these runs.' : 'Any publisher counts.'}` : '';
   $('#page-description').textContent = `Your wishlist plus gaps in ${last ? run + ' and ' : ''}${arc?.name ?? 'story arcs you’ve started'}. ${scope}${numbering}`;
-  $('#result-count').textContent = `${rows.length} ${rows.length === 1 ? 'title' : 'titles'} to look for`;
-  const items = rows.map((item, index) => guideCard(item, index, cover)).join('');
-  $('#content').innerHTML = (items ? `<div class="guide-grid">${items}</div>` : '<p class="empty">No titles match this selection.</p>') +
+  const countLabel = count => `${count} ${count === 1 ? 'title' : 'titles'}`;
+  $('#result-count').textContent = countLabel(rows.length) + ' to look for';
+  // Keep the original row index for each edition picker, even after regrouping.
+  const cards = new Map(rows.map((item, index) => [item.key, guideCard(item, index, cover)]));
+  const sections = guideSections(rows).map(({name, items}, index) =>
+    `<section class="guide-section" aria-labelledby="guide-series-${index}">
+      <h2 id="guide-series-${index}">${escape(name)} <span>${countLabel(items.length)}</span></h2>
+      <div class="guide-grid">${items.map(item => cards.get(item.key)).join('')}</div>
+    </section>`).join('');
+  $('#content').innerHTML = (sections || '<p class="empty">No titles match this selection.</p>') +
     report.warnings.map(warning=>`<p class="muted">${escape(warning)}</p>`).join('');
   for (const button of $('#content').querySelectorAll('[data-choices]')) {
     button.onclick = () => openShoppingPicker(rows[Number(button.dataset.choices)].editions);

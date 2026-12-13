@@ -57,9 +57,34 @@ final class CatalogReferencesTests: XCTestCase {
         filter.shelf.format = 1
         let guide = GuideProjection(rows: [row], reference: reference).report(filter)
         let missing = try XCTUnwrap(guide.items.first { $0.title == "Second watch" })
+        XCTAssertEqual(missing.series.name, "Academy")
         XCTAssertEqual(missing.isbn, "9780743467667", "The guide should skip the invalid check digit and use the next ISBN.")
         XCTAssertTrue(missing.reasons.contains { $0.contains("Finale") })
         XCTAssertFalse(guide.items.contains { $0.title == "First watch" })
+    }
+
+    func testGuideUsesCatalogSeriesOrExplicitPartBeforeCrossoverFallback() throws {
+        let source = try directory()
+        let partSeries: [[Int]?] = [nil, [92, 7], [36], nil]
+        let parts = partSeries.enumerated().map { index, ids in
+            StoryReference.Part(number: index + 1, title: "Part \(index + 1)", isbns: [], aliases: [],
+                                label: nil, series: ids, formats: nil)
+        }
+        let arc = StoryReference(version: 1, id: "branch", name: "Branch", series: [92, 36, 7],
+                                 parts: parts, omnibusTitles: [], omnibusIsbns: [])
+        let reference = ShelfReference(series: source.series, arcs: [arc])
+        let book: JSON = .object(["id": .string("one"), "version": .number(1), "metadata": .object([
+            "series": .number(92), "format": .number(0), "kind": .number(0), "title": .string("Catalog part"),
+            "storyArcId": .string(arc.id), "storyArcPart": .number(1)])])
+        let guide = GuideProjection(rows: [], reference: reference, catalog: [ShelfRow(edition: book, reference: reference)])
+        var f = GuideFilter()
+        f.shelf.arc = arc.id
+        let sections = GuideSection.grouped(guide.report(f).items)
+        XCTAssertEqual(sections.map(\.heading), ["Academy · 1 title", "Multiple series · 1 title", "Zephyr · 2 titles"])
+        XCTAssertEqual(sections.last?.items.map(\.title), ["Catalog part", "Part 2"])
+        XCTAssertEqual(GuideSeries.resolve([999], in: reference), .other)
+        f.shelf.series = 36
+        XCTAssertEqual(GuideSection.grouped(guide.report(f).items).map(\.heading), ["Academy · 3 titles"])
     }
 
     func testEmptyOrDuplicateDirectoryCannotBeUsedForSubmission() {

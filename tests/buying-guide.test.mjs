@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {buyingGuide, parseNumberedReference, parseTitanReference, shoppingList, suggestedNumberEnd} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
+import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, shoppingList, suggestedNumberEnd} from '../src/StarfleetLibrary.Server/wwwroot/shared/buying-guide.js';
 import {arcLabel, storyArcReport} from '../src/StarfleetLibrary.Server/wwwroot/shared/story-arcs.js';
 import {setSeriesReferences} from '../src/StarfleetLibrary.Server/wwwroot/shared/series.js';
-setSeriesReferences(JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/ReferenceData/series.json', import.meta.url))));
+const seriesDirectory = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/ReferenceData/series.json', import.meta.url)));
+setSeriesReferences(seriesDirectory);
 const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/ReferenceData/story-arcs.json', import.meta.url)));
 const novels = parseNumberedReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/numbered-novels.tsv', import.meta.url), 'utf8'));
 const entry = (title, extra = {}) => ({book:{title, series:1, kind:0, format:0, ownership:0, isbn:'', bookNumber:'', ...extra}});
@@ -190,7 +191,10 @@ test('an electronic wishlist target does not hide a separate print gap for the s
   assert.deepEqual(item.formats,['E-book','Print']);
   assert.deepEqual(item.reasons,['On your wishlist (E-book)','Missing TNG #10. You selected the TNG numbered range.']);
   assert.equal(item.formatReason,'');
-  assert.equal(shoppingList(report).split('\n').length,1);
+  const [heading, line, ...others] = shoppingList(report).split('\n');
+  assert.equal(heading,'The Next Generation (1)');
+  assert.ok(line.startsWith('☐ ' + n.title));
+  assert.deepEqual(others, []);
 });
 
 test('eight e-books in a 97-book series leave all 96 print needs on the broader list', () => {
@@ -227,6 +231,54 @@ const copy = (e, ownership = 0) => ({edition:e, book:{...e.metadata, editionId:e
 const titanNovels = parseTitanReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/titan-novels.tsv', import.meta.url), 'utf8'));
 const titanGuide = {numbering:'titan', titanNovels};
 const pocketGuide = {numbering:'pocket', titanNovels};
+
+test('series groups combine wishes and gaps once and keep the selected numbering', () => {
+  const owned = entry('Deep Domain',{series:0,bookNumber:'33',publisher:'Pocket Books'});
+  const wish = entry('The Great Starship Race',{series:0,ownership:1,isbn:'9781852864897',publisher:'Titan Books'});
+  const comic = entry('Zed',{series:2,kind:1,ownership:1});
+  const report = buyingGuide([wish,comic,owned],novels,[],null,null,1,97,true,true,'',[],titanGuide);
+  const groups = guideSections(report.items);
+  assert.deepEqual(groups.map(g=>[g.name,g.items.length]),[['Deep Space Nine',1],['The Original Series',61]]);
+  assert.equal(groups[1].items[0].title, wish.book.title);
+  assert.equal(groups[1].items[0].reasons.length,2);
+  assert.equal(groups[1].items[0].numbering,'Titan Books #62 · Pocket Books #67');
+  assert.equal(groups.flatMap(g=>g.items).length,new Set(report.items.map(row=>row.key)).size);
+  assert.deepEqual(guideSections(report.items.filter(row=>row.onWishlist)).map(g=>g.items.length),[1,1]);
+  assert.deepEqual(guideSections([]),[]);
+  assert.match(shoppingList(report),/^Deep Space Nine \(1\)\n☐ Zed.*\n\nThe Original Series \(61\)\n☐ The Great Starship Race/);
+});
+
+test('unmatched crossover parts use specific series, then a shared section if ambiguous', () => {
+  const arc = {id:'test-arc',name:'Test arc',series:[1,2,7],parts:[
+    {number:1,title:'Starter',series:[1]},
+    {number:2,title:'Specific',series:[2,7]},
+    {number:3,title:'Ambiguous'},
+    {number:4,title:'Catalog match'},
+    {number:5,title:'Wished',series:[1,2]}
+  ]};
+  const shelf = [assigned(arc.id,1,'Starter'),assigned(arc.id,5,'Wished',{series:2,ownership:1})];
+  const catalog = [edition('match','Catalog match',{series:1,storyArcId:arc.id,storyArcPart:4})];
+  const report = series => buyingGuide(shelf,novels,[arc],series,null,1,1,true,true,arc.id,catalog);
+  const grouped = series => guideSections(report(series).items).map(g=>[g.name,g.items.map(item=>item.title)]);
+  assert.deepEqual(grouped(null),[
+    ['Deep Space Nine',['Wished','Specific']],
+    ['Multiple series',['Ambiguous']],
+    ['The Next Generation',['Catalog match']]
+  ]);
+  assert.deepEqual(grouped(2),[['Deep Space Nine',['Wished','Ambiguous','Catalog match','Specific']]]);
+});
+
+test('custom series use the directory name and unresolved books stay on the list', () => {
+  const directory = [{id:91,name:'New shelf',code:'NEW'}];
+  setSeriesReferences(directory);
+  try {
+    const shelf = [entry('Signed copy',{series:91,ownership:1}),entry('Unknown',{series:92,ownership:1})];
+    const report = buyingGuide(shelf,[],[],null,null,1,1);
+    assert.deepEqual(guideSections(report.items).map(g=>g.name),['New shelf','Other']);
+  } finally {
+    setSeriesReferences(seriesDirectory);
+  }
+});
 
 test('Titan entries cover TOS 1–62 and TNG 1–28 and map to distinct Pocket works', () => {
   assert.equal(titanNovels.length,90);
