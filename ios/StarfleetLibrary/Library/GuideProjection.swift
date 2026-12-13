@@ -7,9 +7,27 @@ struct GuideFilter: Equatable {
     var last = 97
 }
 
+struct GuideSeries: Hashable {
+    let id: Int
+    let name: String
+    let code: String
+
+    static let other = GuideSeries(id: -1, name: "Other", code: "")
+    static let multiple = GuideSeries(id: -2, name: "Multiple series", code: "")
+
+    static func resolve(_ ids: [Int], in reference: ShelfReference) -> Self {
+        // Other / Crossover is often listed alongside a specific series.
+        let specific = Set(ids).subtracting([7])
+        guard specific.count <= 1 else { return .multiple }
+        guard let id = specific.first ?? ids.first, let series = reference.series(id: id) else { return .other }
+        return Self(id: id, name: series.name, code: series.code)
+    }
+}
+
 struct GuideItem: Identifiable {
     let id: String
     var title: String
+    var series: GuideSeries = .other
     var edition: ShelfRow?
     var kind = 0
     var isbn = ""
@@ -81,7 +99,24 @@ struct GuideItem: Identifiable {
         let key = ShelfText.searchable(text)
         guard !key.isEmpty else { return false }
         if edition?.searchTerms.contains(where: { $0.contains(key) }) == true { return true }
-        return ([title, isbn] + identityLines + explanationLines).contains { ShelfText.searchable($0).contains(key) }
+        return ([title, isbn, series.name, series.code] + identityLines + explanationLines).contains { ShelfText.searchable($0).contains(key) }
+    }
+}
+
+struct GuideSection: Identifiable {
+    let series: GuideSeries
+    let items: [GuideItem]
+    var id: Int { series.id }
+    var heading: String { "\(series.name) · \(items.count) \(items.count == 1 ? "title" : "titles")" }
+    var sharedText: String { heading + "\n" + items.map { $0.lines.joined(separator: " · ") }.joined(separator: "\n\n") }
+
+    // Group after filtering. Dictionary(grouping:) preserves the guide's
+    // wishlist-first title order within each series.
+    static func grouped(_ items: [GuideItem]) -> [Self] {
+        Dictionary(grouping: items, by: \.series).map { Self(series: $0.key, items: $0.value) }.sorted {
+            let order = $0.series.name.localizedStandardCompare($1.series.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
     }
 }
 
@@ -309,6 +344,7 @@ struct GuideProjection {
         let selectedRunSlots = Set(slots.compactMap { $0.key.arc == arcFilter ? $0.value.number?.id : nil })
 
         func addGap(_ key: String, title: String, isbn: String, reason: String, context: String, started: Bool,
+                    run: Int?, partSeries: [Int] = [],
                     scope: GuideScope, formats: [Int]? = nil, part: PartID? = nil, publisher: GuidePublisher? = nil) {
             let present = part.map { ownedParts[$0] ?? Owned() } ?? owned[key] ?? Owned()
             if let publisher, preferences.preferredPublisherOnly {
@@ -321,11 +357,13 @@ struct GuideProjection {
             var item = results[key] ?? GuideItem(id: key, title: title)
             if let publisher { item.numberedPublisher = publisher }
             if scope.format == -2 { item.hasPrintGap = true }
+            var catalogSeries = item.edition?.series
             if item.edition == nil {
                 // The all-format pass can add reasons, but must preserve an existing print target.
                 let target = item.hasPrintGap && scope.format == -1 ? GuideScope(format: -2) : scope
                 if let match = catalog.match(key: key, part: part, scope: target, formats: formats, series: series,
                                              preferred: item.numberedPublisher, strict: preferences.preferredPublisherOnly) {
+                    catalogSeries = match.row.series
                     if match.exact {
                         item.use(match.row)
                     } else {
@@ -336,6 +374,10 @@ struct GuideProjection {
                 } else if item.isbn.isEmpty && (part == nil || item.numberedPublisher == nil) {
                     item.isbn = isbn
                 }
+            }
+            if item.wishes.isEmpty {
+                let source: Int? = series >= 0 ? series : (run ?? catalogSeries)
+                item.series = GuideSeries.resolve(source.map { [$0] } ?? partSeries, in: reference)
             }
             // Preserve the reference when a wishlist entry or the only available
             // catalog match is a printing from the other publisher.
@@ -360,6 +402,7 @@ struct GuideProjection {
             item.wishes.insert(e.row.format)
             if e.row.format < (item.edition?.format ?? Int.max) {
                 item.use(e.row)
+                item.series = GuideSeries.resolve([e.row.series], in: reference)
             }
             results[e.id] = item
         }
@@ -393,7 +436,7 @@ struct GuideProjection {
                     let label = "\(code) #\(n)"
                     let isbn = titan && !scope.contains(0) ? "" : (novel?.isbn ?? "")
                     addGap(key, title: novel?.title ?? "\(label) (title unknown)", isbn: isbn,
-                           reason: "Missing \(label)", context: context, started: started, scope: scope, publisher: publisher)
+                           reason: "Missing \(label)", context: context, started: started, run: run, scope: scope, publisher: publisher)
                 }
             }
             for arc in reference.arcs where (series < 0 || arc.series.contains(series)) && (arcFilter.isEmpty || arcFilter == arc.id) {
@@ -411,7 +454,8 @@ struct GuideProjection {
                     let detail = p.label ?? "part \(p.number) of \(arc.parts.count)"
                     addGap(slot.id, title: p.title, isbn: slot.isbn, reason: "Missing \(arc.name) · \(detail)",
                            context: started ? "You started this arc." : "You selected this arc.",
-                           started: started, scope: scope, formats: p.formats, part: part)
+                           started: started, run: slot.number?.series, partSeries: p.series ?? arc.series,
+                           scope: scope, formats: p.formats, part: part)
                 }
             }
         }

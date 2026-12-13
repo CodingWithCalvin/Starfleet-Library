@@ -228,6 +228,27 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertEqual(GuidePreferences(uk.payload), uk)
     }
 
+    func testGuideGroupsCrossoverPartsAndWishesOnceAfterFiltering() throws {
+        let wish = row("Zulu edition", series: 2, wish: true, arc: "day-of-honor", part: 2)
+        var filter = GuideFilter()
+        filter.shelf.arc = "day-of-honor"
+        let projection = GuideProjection(rows: [wish], reference: .fixture)
+        let report = projection.report(filter)
+        let groups = GuideSection.grouped(report.items)
+        XCTAssertEqual(groups.map(\.series.name), ["Deep Space Nine", "The Next Generation", "The Original Series", "Voyager"])
+        XCTAssertEqual(groups.map { $0.items.count }, [2, 1, 1, 2])
+        XCTAssertEqual(Set(groups.flatMap(\.items).map(\.id)).count, 6)
+        let first = try XCTUnwrap(groups.first)
+        XCTAssertEqual(first.items.map(\.title), ["Zulu edition", "Day of Honor: Honor Bound"])
+        XCTAssertEqual(first.items.first?.why.count, 2)
+        XCTAssertTrue(first.sharedText.hasPrefix("Deep Space Nine · 2 titles\n☐ Zulu edition"))
+        let searched = GuideSection.grouped(report.items.filter { $0.matches("Honor Bound", kind: -1) })
+        XCTAssertEqual(searched.map(\.heading), ["Deep Space Nine · 1 title"])
+        XCTAssertTrue(GuideSection.grouped(report.items.filter { $0.matches("Voyager", kind: 1) }).isEmpty)
+        filter.shelf.series = 3
+        XCTAssertEqual(GuideSection.grouped(projection.report(filter).items).map(\.heading), ["Voyager · 2 titles"])
+    }
+
     func testTitanReferenceUsesOnlyVerifiedRunsAndPreservesCustomRanges() throws {
         let reference = ShelfReference.fixture
         let uk = GuidePreferences(numbering: .titan, preferredPublisherOnly: true)
@@ -266,6 +287,8 @@ final class LibraryProjectionTests: XCTestCase {
         let guide = GuideProjection(rows: [], reference: .fixture, catalog: catalog)
         let report = guide.report(f, preferences: preferences)
         let flag = try XCTUnwrap(report.items.first { $0.title == us.title })
+        XCTAssertEqual(flag.series.name, "The Original Series")
+        XCTAssertEqual(GuideSection.grouped(report.items).count, 1)
         XCTAssertEqual(flag.isbn, "9781852863548")
         XCTAssertEqual(flag.reasons, ["Missing TOS #46"])
         XCTAssertTrue(flag.lines.contains("Titan Books #46 · Pocket Books #54"))
@@ -376,6 +399,7 @@ final class LibraryProjectionTests: XCTestCase {
         XCTAssertEqual(report.items.count, 1)
         let item = try XCTUnwrap(report.items.first)
         XCTAssertEqual(item.title, "The First Virtue")
+        XCTAssertEqual(item.series.name, "The Next Generation")
         XCTAssertEqual(item.why, ["On your wishlist (Paperback)", "Missing TNG #56. You own other numbered TNG books.",
                                   "Missing Double Helix · part 6 of 6. You started this arc."])
         XCTAssertEqual(item.formats, ["Paperback"])

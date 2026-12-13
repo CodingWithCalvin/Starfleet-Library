@@ -6,7 +6,9 @@ On the website, open **Wishlist** and choose **Add from catalog**. On iPhone, ta
 
 The guide looks up missing volumes in the approved Book Catalog. A saved wish takes priority over other printings. Tap a matching title or cover to open the book. On the website, **View editions** lists other matches for that gap. If a matching edition is still missing from the catalog, the gap stays visible. A **Reference ISBN** comes from the numbered list or arc directory and may identify a different format. Printed guide cards omit the artwork to save space.
 
-**Buying guide** tells you why each title appears. A wishlist reason identifies a format you requested. A numbered gap identifies the series and missing number. A story-arc gap identifies the missing installment. A title can have several reasons and still appears only once. Wishlist entries come first. Choose **Print this list** for a checklist to take shopping.
+The **Buying Guide** groups titles by series. The count beside each heading updates as you search or filter. Within each series, wishlist entries appear first, then other missing titles in alphabetical order. A title can have several reasons and still appears only once. For example, a book on your wishlist can also fill a numbered gap and complete a story arc.
+
+Search by a series name or abbreviation, such as **Deep Space Nine** or **DS9**. Each part of a crossover appears under its own series when known. **Multiple series** collects parts shared by several series when the guide cannot identify a single one. Choose **Print this list** to take the grouped checklist shopping.
 
 Choose **Series**, **Story / arc collection** or **Format** to narrow the list. On a phone, open **Filters** first. **Print editions only** shows paperback and hardcover needs. With **All formats** selected, switching it off keeps those print needs and includes needs from other formats. Owning an ebook can explain why you still see a missing print volume. Choose **E-book** or **Audiobook** to shop specifically for that format. A hardcover on your wishlist still appears if you own the paperback.
 

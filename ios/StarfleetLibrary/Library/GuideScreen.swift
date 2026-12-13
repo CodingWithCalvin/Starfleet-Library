@@ -24,14 +24,15 @@ struct GuideScreen: View {
         guard session.guidePreferences.usesTitan(series) else { return nil }
         return session.references.titanRuns[series]?.keys.max() ?? 0
     }
-    private var visible: [GuideItem] { report.items.filter { $0.matches(query, kind: filter.shelf.kind) } }
-    private var printable: String { visible.map { $0.lines.joined(separator: " · ") }.joined(separator: "\n\n") }
 
     var body: some View {
         Group {
             if !session.isSignedIn { AccountScreen() }
             else {
-                guideContent
+                let visible = report.items.filter { $0.matches(query, kind: filter.shelf.kind) }
+                let sections = GuideSection.grouped(visible)
+                let printable = sections.map(\.sharedText).joined(separator: "\n\n")
+                guideContent(sections)
                     .navigationTitle("Buying Guide")
                     .searchable(text: $query, prompt: "Title, author, ISBN or reason")
                     .toolbar {
@@ -52,17 +53,18 @@ struct GuideScreen: View {
         .task(id: "\(session.member["id"].text)|\(session.generation)") { await load() }
     }
 
-    @ViewBuilder private var guideContent: some View {
+    @ViewBuilder private func guideContent(_ sections: [GuideSection]) -> some View {
         if !error.isEmpty { ShelfLoadError(message: error) { Task { await load() } } }
         else if !loaded { ProgressView("Preparing buying guide…") }
         else {
             GeometryReader { geometry in
-                guideList(visible, width: geometry.size.width)
+                guideList(sections, width: geometry.size.width)
             }
         }
     }
 
-    private func guideList(_ items: [GuideItem], width: CGFloat) -> some View {
+    private func guideList(_ sections: [GuideSection], width: CGFloat) -> some View {
+        let total = sections.reduce(0) { $0 + $1.items.count }
         let inset: CGFloat = 16
         let spacing: CGFloat = 10
         let twoColumnCardWidth: CGFloat = 480
@@ -78,21 +80,23 @@ struct GuideScreen: View {
                     Text("Catalog details are unavailable. Showing your wishes and reference gaps. Pull down to retry.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Text(items.count == 1 ? "1 title to look for" : "\(items.count) titles to look for")
+                Text(total == 1 ? "1 title to look for" : "\(total) titles to look for")
                     .font(.headline).accessibilityAddTraits(.isHeader)
-                if items.isEmpty {
+                if sections.isEmpty {
                     Text("No titles match this selection.").foregroundStyle(.secondary)
                 } else {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: spacing) {
-                        ForEach(items) { item in
-                            let card = GuideItemCard(item: item, reasonsBeside: !accessible && cardWidth >= twoColumnCardWidth)
-                            if let edition = item.edition {
-                                NavigationLink {
-                                    CatalogBookScreen(id: edition.edition["id"].text)
-                                } label: { card }
-                                .buttonStyle(.plain)
-                                .accessibilityHint("View this edition and manage your wishlist.")
-                            } else { card }
+                        ForEach(sections) { section in
+                            Section {
+                                ForEach(section.items) { item in
+                                    guideCard(item, reasonsBeside: !accessible && cardWidth >= twoColumnCardWidth)
+                                }
+                            } header: {
+                                Text(section.heading).font(.title3.weight(.semibold))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.top, 8)
+                                    .accessibilityAddTraits(.isHeader)
+                            }
                         }
                     }
                 }
@@ -109,6 +113,17 @@ struct GuideScreen: View {
                 do { try await session.refreshReferences(); await load() }
                 catch { if !Task.isCancelled { self.error = error.localizedDescription } }
             }
+    }
+
+    @ViewBuilder private func guideCard(_ item: GuideItem, reasonsBeside: Bool) -> some View {
+        let card = GuideItemCard(item: item, reasonsBeside: reasonsBeside)
+        if let edition = item.edition {
+            NavigationLink {
+                CatalogBookScreen(id: edition.edition["id"].text)
+            } label: { card }
+            .buttonStyle(.plain)
+            .accessibilityHint("View this edition and manage your wishlist.")
+        } else { card }
     }
 
     private var summary: String {

@@ -33,6 +33,7 @@ final class BuyingGuidePrintTests: XCTestCase {
     func testAirPrintPagesHaveThreeEntriesPerRowAndKeepFilteredOrderAndDetails() throws {
         let items = (0..<53).map { n in
             var item = GuideItem(id: String(n), title: String(format: "BOOK%03d", n))
+            item.series = GuideSeries.resolve([1], in: .fixture)
             item.isbn = "9780671527037"
             item.targetFormats = ["Paperback"]
             item.held = ["E-book"]
@@ -42,6 +43,7 @@ final class BuyingGuidePrintTests: XCTestCase {
         }
         let pdf = try document(items)
         XCTAssertGreaterThan(pdf.pageCount, 1)
+        XCTAssertEqual(pdf.findString("The Next Generation", withOptions: []).count, pdf.pageCount)
         let positions = try items.map { try position($0.title, in: pdf) }
         for i in positions.indices {
             let current = positions[i]
@@ -64,6 +66,26 @@ final class BuyingGuidePrintTests: XCTestCase {
                      "No paperback copy", "9780671527037"] {
             XCTAssertEqual(pdf.findString(text, withOptions: []).count, items.count, text)
         }
+    }
+
+    func testSeriesStartNewRowsAndHeadingsStayWithTheirFirstCard() throws {
+        let voyager = GuideItem(id: "v", title: "VOYBOOK", series: .resolve([3], in: .fixture))
+        let ds9 = GuideItem(id: "d", title: "DSBOOK", series: .resolve([2], in: .fixture))
+        let pdf = try document([voyager, ds9])
+        let first = try position("DSBOOK", in: pdf)
+        let next = try position("VOYBOOK", in: pdf)
+        let heading = try position("Voyager", in: pdf)
+        XCTAssertEqual(first.page, next.page)
+        XCTAssertEqual(first.bounds.minX, next.bounds.minX, accuracy: 1)
+        XCTAssertGreaterThan(first.bounds.minY, heading.bounds.maxY)
+        XCTAssertGreaterThan(heading.bounds.minY, next.bounds.maxY)
+
+        var tall = voyager
+        tall.reasons = (0..<100).map { "Long explanation \($0)" }
+        let split = try document([ds9, tall])
+        XCTAssertEqual(split.pageCount, 2)
+        XCTAssertEqual(try position("Voyager", in: split).page, 1)
+        XCTAssertEqual(try position("VOYBOOK", in: split).page, 1)
     }
 
     func testOversizeEntryWrapsIntactAndEmptyGuideCanPrint() throws {
