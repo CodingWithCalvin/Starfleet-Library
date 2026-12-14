@@ -482,7 +482,8 @@ test('Find Covers keeps the current artwork through searches, incomplete results
   const isbn = dialog.getByLabel('ISBN', {exact:true});
   const artwork = dialog.getByRole('group', {name:'Cover artwork'});
   const lookup = artwork.getByRole('button', {name:'Find Covers', exact:true});
-  await expect(artwork.locator('.cover-tools button')).toHaveCount(2);
+  await expect(artwork.locator('.cover-tools button:visible')).toHaveCount(2);
+  await expect(artwork.locator('#edit-cover')).toBeHidden();
   await lookup.click();
   await expect(isbn).toHaveAccessibleDescription('Enter an ISBN or a title to find covers.');
   let captureRequest;
@@ -512,6 +513,7 @@ test('Find Covers keeps the current artwork through searches, incomplete results
   await expect(exact.getByText('ISBN match', {exact:true})).toBeVisible();
   await exact.click();
   await expect(preview).toHaveAttribute('src', coverUrl);
+  await expect(artwork.getByRole('button', {name:'Edit cover'})).toBeVisible();
   await expect.poll(() => preview.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await expect(artwork.getByRole('alert')).toHaveCount(0);
 
@@ -658,6 +660,12 @@ test('Find Covers includes the official publisher image with its source and dime
   await publisher.click();
   await expect(artwork.getByText('Simon & Schuster · 600 × 900 px', {exact:true})).toBeVisible();
   await expect.poll(() => preview.evaluate(image => [image.naturalWidth, image.naturalHeight])).toEqual([600, 900]);
+  await artwork.getByRole('button', {name:'Edit cover'}).click();
+  const editor = page.getByRole('dialog', {name:'Edit cover'});
+  await editor.getByRole('button', {name:'Rotate right'}).click();
+  await editor.getByRole('button', {name:'Apply changes'}).click();
+  await expect(artwork.getByText('Edited cover · 900 × 600 px', {exact:true})).toBeVisible();
+  await expect.poll(() => preview.evaluate(image => [image.naturalWidth, image.naturalHeight])).toEqual([900, 600]);
   await artwork.getByRole('button', {name:'Remove cover'}).click();
   await expect(preview).toHaveCount(0);
   await expect(artwork.getByText('Simon & Schuster · 600 × 900 px', {exact:true})).toHaveCount(0);

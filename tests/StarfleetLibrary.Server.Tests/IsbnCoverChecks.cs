@@ -134,6 +134,17 @@ internal static class IsbnCoverChecks
             "The chooser lost distinct covers, returned duplicates or failed to flag a partial outage.");
         var ids = covers.Select(c => c.GetProperty("id").GetString()!).ToArray();
         Check(ids.Distinct().Count() == 4, "The picker repeated a stored cover.");
+        var editUrl = "/api/covers?editOf=" + ids[0];
+        using var rotated = Artwork(2400, 1200);
+        using var deniedEdit = await other.PostAsync(editUrl, rotated.Content);
+        Check(deniedEdit.StatusCode == HttpStatusCode.NotFound, "A private candidate was available for another member to edit.");
+        using var edit = await member.PostAsync(editUrl, rotated.Content);
+        edit.EnsureSuccessStatusCode();
+        var edited = await edit.Content.ReadFromJsonAsync<JsonElement>();
+        Check(edited.GetProperty("width").GetInt32() == 2400 && edited.GetProperty("height").GetInt32() == 1200
+            && edited.GetProperty("id").GetString() != ids[0], "Editing a publisher cover lost resolution or replaced the original.");
+        using var privateEdit = await CoverChecks.Image(guest, edited.GetProperty("id").GetString()!);
+        Check(privateEdit.StatusCode == HttpStatusCode.NotFound, "Edited artwork was public before submission.");
         foreach (var id in ids)
         {
             using var preview = await CoverChecks.Image(member, id);

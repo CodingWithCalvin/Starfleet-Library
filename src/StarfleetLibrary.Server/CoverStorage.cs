@@ -39,9 +39,19 @@ public sealed class CoverStorage
         await db.Definitions.AnyAsync(x => x.CoverAssetId == id && x.Version > 0 && !x.Withdrawn, ct) ||
         await db.Proposals.AnyAsync(x => x.CoverAssetId == id && x.State == ReviewState.Pending, ct);
 
-    public async Task<CoverAsset> SaveAsync(Stream input, Guid member, LibraryDatabase db, CancellationToken ct)
+    public async Task<CoverAsset> SaveAsync(Stream input, Guid member, LibraryDatabase db, CancellationToken ct, string? editOf = null)
     {
-        var image = await UploadedImage.ReadAsync(input, MaximumEdge, square: false, ct);
+        var maximumEdge = MaximumEdge;
+        if (editOf is not null)
+        {
+            // Preserve publisher resolution for edits without changing ordinary upload normalization.
+            if (editOf.Length != 64 || !editOf.All(char.IsAsciiHexDigit) || !await CanUseAsync(db, editOf, member, ct))
+                throw new CatalogException("The original cover is unavailable. Reopen the edition and try again.", 404);
+            var original = await db.CoverAssets.FindAsync([editOf], ct)
+                ?? throw new CatalogException("The original cover is unavailable. Reopen the edition and try again.", 404);
+            maximumEdge = Math.Min(PublisherMaximumEdge, Math.Max(original.Width, original.Height));
+        }
+        var image = await UploadedImage.ReadAsync(input, maximumEdge, square: false, ct);
         return await SaveAsync(image, member, db, ct);
     }
 
@@ -155,8 +165,8 @@ public sealed class CoverStorage
 
     public static void Map(WebApplication app)
     {
-        app.MapPost("/api/covers", async (HttpContext context, CoverStorage storage, LibraryDatabase db) =>
-            Results.Ok(await storage.SaveAsync(context.Request.Body, AccountAuthentication.UserId(context.User), db, context.RequestAborted)))
+        app.MapPost("/api/covers", async (string? editOf, HttpContext context, CoverStorage storage, LibraryDatabase db) =>
+            Results.Ok(await storage.SaveAsync(context.Request.Body, AccountAuthentication.UserId(context.User), db, context.RequestAborted, editOf)))
             .RequireAuthorization().RequireRateLimiting("write");
         app.MapPost("/api/covers/isbn/{isbn}", async (string isbn, string? source, string? title, string? page,
             HttpContext context, IHttpClientFactory clients, CoverStorage storage, LibraryDatabase db) =>
