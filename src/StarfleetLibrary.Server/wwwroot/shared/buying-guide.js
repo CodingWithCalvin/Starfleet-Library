@@ -296,6 +296,7 @@ export function guideSections(items) {
 }
 
 export function buyingGuide(entries, novels, arcs, series, format, first, last, physicalOnly = false, startedArcsOnly = true, arcId = '', catalog = [], preferences = {}) {
+  const {includeNumberedGaps = false, includeStoryGaps = false} = preferences;
   const uk = preferences.numbering === 'titan';
   const preferred = uk ? titan : pocket;
   const publisher = uk ? 'Titan Books' : 'Pocket Books';
@@ -354,7 +355,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       item.isbnIsReference = false;
     } else item.isbn ||= number?.isbn ?? '';
   }
-  for (const scope of scopes) {
+  function addNumberedGaps(scope) {
     const startedSeries = new Set(owned.filter(({book, number}) => number && scope.matches(book.format)).map(({number}) => number.series));
     const seriesToCheck = series == null ? startedSeries : [series];
     for (const run of seriesToCheck) {
@@ -362,7 +363,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       const strict = preferences.preferredPublisherOnly && classicRun(run);
       const limit = suggestedNumberEnd(entries, run, catalog, preferences);
       if (useTitan && !limit) {
-        warnings.add(`No verified Titan Books numbered run for ${seriesCodes.get(run)}. Wishlist and story arcs still apply.`);
+        warnings.add(`No verified Titan Books numbered run for ${seriesCodes.get(run)}.`);
         continue;
       }
       const start = series == null ? 1 : first, end = series == null ? limit : last;
@@ -388,6 +389,8 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
         if (classicRun(run)) item.numberedGap = true;
       }
     }
+  }
+  function addStoryGaps(scope) {
     for (const {arc, slots, unmatched} of reports) {
       if ((series != null && !arc.series.includes(series)) || (arcId && arc.id !== arcId)) continue;
       const available = slots.filter(({part}) => !part.formats || part.formats.some(scope.matches));
@@ -404,14 +407,22 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       }
     }
   }
+  // Both indexes still resolve owned copies, wishes and goals when the
+  // corresponding suggestions are switched off.
+  for (const scope of scopes) {
+    if (includeNumberedGaps) addNumberedGaps(scope);
+    if (includeStoryGaps) addStoryGaps(scope);
+  }
   // Goals supplement the guide without creating wishes or inventing titles
   // for formats that have no approved edition. Keep exact wishes first.
   for (const [key, {series:run, number, editions}] of complete) {
     const classic = number && classicRun(run);
     const strict = classic && preferences.preferredPublisherOnly;
-    if (number) {
+    // A numbering preference alone must not hide catalog titles beyond
+    // the verified UK run when collecting any publisher.
+    if (number && (includeNumberedGaps || strict)) {
       const position = uk && classic ? numbers.titanByWork.get(key)?.number : number.number;
-      if (!position || (series != null && (position < first || position > last))) continue;
+      if (!position || (includeNumberedGaps && series != null && (position < first || position > last))) continue;
     }
     const candidates = editions.filter(({metadata:m}) => matchesBook(m) &&
       (!arcId || inArc(arcs, m, arcId)) && (!strict || preferred(m)));
@@ -430,12 +441,12 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     }
     item.gapFormats.add(scope.label);
   }
-  for (const {arc, unmatched} of reports) {
+  if (includeStoryGaps) for (const {arc, unmatched} of reports) {
     if ((series != null && !arc.series.includes(series)) || (arcId && arc.id !== arcId)) continue;
     const count = unmatched.filter(({book}) => inSeries(book) && selected.matches(book.format)).length;
     if (count) warnings.add(`${arc.name}: review ${count} unmatched owned titles.`);
   }
-  const uncertain = arcId ? 0 : owned.filter(({book, number}) => !number && inSeries(book) && (book.kind ?? 0) === 0 && selected.matches(book.format)).length;
+  const uncertain = !includeNumberedGaps || arcId ? 0 : owned.filter(({book, number}) => !number && inSeries(book) && (book.kind ?? 0) === 0 && selected.matches(book.format)).length;
   if (uncertain) warnings.add(`${uncertain} owned editions have no recognized series number. Review numbering; some may be unnumbered releases.`);
   const rows = [...items.values()].map(({key, title, series, partSeries, isbn, isbnIsReference, kind, numberedGap, wishlistFormats:wishes, gaps, gapFormats:targets, wishes:exact, candidates}) => {
     const wishlistFormats = formats.filter(label => wishes.has(label));

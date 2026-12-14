@@ -60,6 +60,11 @@ test('a member manages their profile, avatar, appearance and account', async ({p
   });
 
   await test.step('share numbered-run preferences between Profile and the Buying Guide', async () => {
+    const numbered = page.getByRole('checkbox',{name:'Numbered gaps',exact:true});
+    const stories = page.getByRole('checkbox',{name:'Story arc gaps',exact:true});
+    await expect(numbered).toBeChecked({checked:false});
+    await expect(stories).toBeChecked({checked:false});
+    await numbered.check();
     const numbering = page.getByRole('combobox',{name:'Numbering',exact:true});
     const matching = page.getByRole('combobox',{name:'Count copies from'});
     await expect(numbering).toHaveValue('pocket');
@@ -67,8 +72,10 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await numbering.selectOption('titan');
     await matching.selectOption('preferred');
     await expect.poll(async () => (await currentProfile()).guidePreferences)
-      .toEqual({numbering:'titan',preferredPublisherOnly:true,completeSeries:[]});
+      .toEqual({numbering:'titan',preferredPublisherOnly:true,completeSeries:[],includeNumberedGaps:true,includeStoryGaps:false});
     await page.goto('/?view=guide');
+    await expect(numbered).toBeChecked();
+    await expect(stories).not.toBeChecked();
     const filters = page.getByRole('button',{name:'Filters',exact:true});
     if (browserName === 'webkit') await filters.click();
     await expect(numbering).toHaveValue('titan');
@@ -88,8 +95,10 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await expect(page.getByLabel('Last number')).toHaveValue('27');
     await matching.selectOption('any');
     await expect.poll(async () => (await currentProfile()).guidePreferences)
-      .toEqual({numbering:'pocket',preferredPublisherOnly:false,completeSeries:[]});
+      .toEqual({numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],includeNumberedGaps:true,includeStoryGaps:false});
     await page.goto('/?view=profile');
+    await expect(numbered).toBeChecked();
+    await expect(stories).not.toBeChecked();
     await expect(numbering).toHaveValue('pocket');
     await expect(matching).toHaveValue('any');
     await expect(bio).toHaveValue('I collect Voyager paperbacks.');

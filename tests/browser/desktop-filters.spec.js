@@ -7,9 +7,14 @@ test('desktop library views expose filters directly', async ({page, context, bas
   await page.goto('/?view=collection');
   const series = page.getByRole('combobox', {name:'Series', exact:true});
   await expect(series).toBeVisible();
-  for (const view of ['Collection', 'Wishlist', 'Buying Guide', 'Book Catalog']) {
-    await page.getByRole('navigation', {name:'Library', exact:true}).getByRole('button', {name:view, exact:true}).click();
-    await expect(page.getByRole('heading', {level:1, name:view, exact:true})).toBeVisible();
+  const nav = page.getByRole('navigation', {name:'Library', exact:true});
+  await expect(nav.getByRole('button', {name:'Wishlist'})).toHaveCount(0);
+  for (const view of ['Collection', 'Buying Guide', 'Wishlist', 'Book Catalog']) {
+    const group = view === 'Wishlist' ? page.getByRole('group',{name:'Buying Guide views'}) : nav;
+    await group.getByRole('button', {name:view, exact:true}).click();
+    const title = view === 'Wishlist' ? 'Buying Guide' : view;
+    await expect(page.getByRole('heading', {level:1, name:title, exact:true})).toBeVisible();
+    await expect(nav.getByRole('button',{name:title, exact:true})).toHaveAttribute('aria-current','page');
     await expect(series).toBeVisible();
     await expect(page.getByRole('combobox', {name:'Format', exact:true})).toBeVisible();
     await expect(page.getByRole('button', {name:'Filters', exact:true})).toHaveCount(0);
@@ -27,7 +32,7 @@ test('a public collection shows its desktop filters', async ({page}) => {
   await expect(page.getByRole('combobox', {name:'Format', exact:true})).toBeVisible();
   await expect(page.getByRole('combobox', {name:'Reading', exact:true})).toBeHidden();
   await expect(page.getByRole('button', {name:'Filters', exact:true})).toHaveCount(0);
-  await page.getByRole('button', {name:'Wishlist', exact:true}).click();
+  await page.getByRole('button', {name:'Buying Guide', exact:true}).click();
   await expect(page.getByRole('heading', {name:'Sign in to your library'})).toBeVisible();
   await expect(page.locator('#controls')).toBeHidden();
 });

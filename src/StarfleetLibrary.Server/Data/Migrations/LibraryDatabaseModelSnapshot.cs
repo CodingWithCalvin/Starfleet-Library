@@ -493,6 +493,12 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
 
+                    b.Property<bool?>("IncludeNumberedGaps")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("IncludeStoryGaps")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Location")
                         .IsRequired()
                         .HasMaxLength(120)

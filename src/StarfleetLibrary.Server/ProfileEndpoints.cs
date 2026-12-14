@@ -8,7 +8,8 @@ public static class ProfileEndpoints
 {
     private const string Path = "/api/account/profile";
     public sealed record CollectionVisibility(bool Bio, bool Location, bool FavoriteSeries, bool Avatar);
-    public sealed record GuidePreferences(string Numbering, bool PreferredPublisherOnly, int[]? CompleteSeries = null);
+    public sealed record GuidePreferences(string Numbering, bool PreferredPublisherOnly, int[]? CompleteSeries = null,
+        bool? IncludeNumberedGaps = null, bool? IncludeStoryGaps = null);
     public sealed record EditProfile(string? DisplayName, string? Bio, string? Location, string? FavoriteSeries,
         CollectionVisibility? CollectionVisibility = null);
 
@@ -65,19 +66,19 @@ public static class ProfileEndpoints
                              profile.AvatarSource, profile.AvatarVersion,
                              numbering = profile != null && profile.UseTitanNumbering ? "titan" : "pocket",
                              preferredPublisherOnly = profile != null && profile.PreferredPublisherOnly,
-                             profile.CompleteSeries,
+                             profile.CompleteSeries, profile.IncludeNumberedGaps, profile.IncludeStoryGaps,
                              collectionVisibility = new CollectionVisibility(profile != null && profile.ShareBio,
                                  profile != null && profile.ShareLocation, profile != null && profile.ShareFavoriteSeries, profile != null && profile.ShareAvatar) }).SingleAsync(ct);
         return Results.Ok(new { row.DisplayName, bio = row.Bio ?? "", location = row.Location ?? "",
             favoriteSeries = row.FavoriteSeries ?? "", avatarSource = row.AvatarSource ?? "initials", avatarUrl = AvatarUrl(row.AvatarVersion),
-            row.collectionVisibility, guidePreferences = new GuidePreferences(row.numbering, row.preferredPublisherOnly, row.CompleteSeries ?? []) });
+            row.collectionVisibility, guidePreferences = new GuidePreferences(row.numbering, row.preferredPublisherOnly,
+                row.CompleteSeries ?? [], row.IncludeNumberedGaps ?? false, row.IncludeStoryGaps ?? false) });
     }
 
     private static async Task<IResult> UpdateGuide(GuidePreferences input, HttpContext context, LibraryDatabase db, CancellationToken ct)
     {
         if (input.Numbering is not ("pocket" or "titan"))
             return Results.BadRequest(new { field = "numbering", error = "Choose Pocket Books (US) or Titan Books (UK)." });
-        // Clients that only send numbering and publisher settings must leave existing goals intact.
         if (input.CompleteSeries is { Length: > 0 } requested)
         {
             var available = await db.Series.Select(s => s.Id).ToHashSetAsync(ct);
@@ -87,10 +88,14 @@ public static class ProfileEndpoints
         var profile = await GetOrCreate(db, AccountAuthentication.UserId(context.User), ct);
         profile.UseTitanNumbering = input.Numbering == "titan";
         profile.PreferredPublisherOnly = input.PreferredPublisherOnly;
+        // Preserve goals and sources omitted by clients that predate those options.
         if (input.CompleteSeries is { } series) profile.CompleteSeries = series.Distinct().Order().ToArray();
+        if (input.IncludeNumberedGaps is { } numbered) profile.IncludeNumberedGaps = numbered;
+        if (input.IncludeStoryGaps is { } stories) profile.IncludeStoryGaps = stories;
         profile.Revision = Guid.NewGuid();
         await db.SaveChangesAsync(ct);
-        return Results.Ok(input with { CompleteSeries = profile.CompleteSeries ?? [] });
+        return Results.Ok(input with { CompleteSeries = profile.CompleteSeries ?? [],
+            IncludeNumberedGaps = profile.IncludeNumberedGaps ?? false, IncludeStoryGaps = profile.IncludeStoryGaps ?? false });
     }
 
     private static async Task<MemberProfile> GetOrCreate(LibraryDatabase db, Guid id, CancellationToken ct)

@@ -53,7 +53,8 @@ test('following the email verification link sets the password and restores the w
   await dialog.getByLabel('New password').fill(password);
   await dialog.getByRole('button', {name: 'Verify email and sign in'}).click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.locator('#page-title')).toHaveText('Wishlist');
+  await expect(page.locator('#page-title')).toHaveText('Buying Guide');
+  await expect(page.getByRole('button',{name:'Wishlist',exact:true})).toHaveAttribute('aria-pressed','true');
   await page.getByRole('button', {name: 'Browser member'}).click();
   await page.getByRole('menuitem', {name:'Profile'}).click();
   await expect(page.locator('#content')).toContainText('browser-verification@example.test');

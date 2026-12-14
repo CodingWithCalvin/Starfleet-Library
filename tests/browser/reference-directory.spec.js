@@ -64,6 +64,10 @@ test('administrators manage shared series, crossover associations and parts that
   page.once('dialog',confirm => confirm.accept());
   await dialog.getByRole('button',{name:'Close and return to the list'}).click();
 
+  // Keep the shared administrator fixture's own preferences unchanged.
+  await page.route('**/api/account/profile', route => route.fulfill({json:{guidePreferences:{
+    numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],includeNumberedGaps:false,includeStoryGaps:true
+  }}}));
   await page.getByRole('button',{name:'Buying Guide',exact:true}).click();
   const seriesFilter = page.getByRole('combobox',{name:'Series',exact:true});
   const arcFilter = page.getByRole('combobox',{name:'Story / arc collection',exact:true});

@@ -80,6 +80,7 @@ test('collection, wishlist and catalog remember independent layouts on later vis
   await expect(page.locator('.cover-tile').first()).toBeVisible();
   await layout.selectOption('table');
   await expect(page.getByRole('table')).toBeVisible();
+  await page.getByRole('button', {name:'Buying Guide', exact:true}).click();
   await page.getByRole('button', {name:'Wishlist', exact:true}).click();
   await expect(layout).toHaveValue('covers');
   await layout.selectOption('cards');
@@ -97,6 +98,7 @@ test('collection, wishlist and catalog remember independent layouts on later vis
   const nextVisit = await context.newPage();
   await nextVisit.goto('/?view=catalog');
   await expect(nextVisit.locator('.cover-tile').first()).toBeVisible();
+  await nextVisit.getByRole('button', {name:'Buying Guide', exact:true}).click();
   await nextVisit.getByRole('button', {name:'Wishlist', exact:true}).click();
   await expect(nextVisit.locator('.book-card').first()).toBeVisible();
   await nextVisit.getByRole('button', {name:'Collection', exact:true}).click();
@@ -367,6 +369,7 @@ test('the wishlist and buying guide print their book lists without navigation or
   await page.emulateMedia({media:'print'});
   await expect(wish).toBeVisible();
   await expect(page.locator('nav')).toBeHidden();
+  await expect(page.locator('#shopping-tools')).toBeHidden();
   await expect(layout).toBeHidden();
   await expect(print).toBeHidden();
   await page.emulateMedia({media:'screen'});
@@ -378,6 +381,7 @@ test('the wishlist and buying guide print their book lists without navigation or
   await page.emulateMedia({media:'print'});
   await expect(entry).toBeVisible();
   await expect(page.locator('nav')).toBeHidden();
+  await expect(page.locator('#shopping-tools')).toBeHidden();
   await expect(print).toBeHidden();
 });
 
