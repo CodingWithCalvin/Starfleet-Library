@@ -1,6 +1,6 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationChoices, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
 import {setSeriesReferences} from './shared/series.js';
-import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-order';
+import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-groups';
 import {guideCard, shoppingPicker} from './shopping.js?v=guide-order';
 import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
@@ -698,11 +698,16 @@ function renderGuide() {
     {...state.guide, classification:f.classification, kind:f.kind});
   const matches = bookSearch(f.search);
   const sort = $('#guide-sort').value;
-  const numberLabel = item => item.seriesNumber == null ? '' : `${item.series.code || item.series.name} #${item.seriesNumber}`;
+  function numberLabel(item) {
+    if (item.seriesNumber != null) return `${item.series.code || item.series.name} #${item.seriesNumber}`;
+    if (!item.storyArcName) return '';
+    if (item.storyArcPart === 0) return 'Omnibus';
+    return item.storyArcPart > 0 ? `Part ${item.storyArcPart}` : '';
+  }
   const rows = report.items.filter(item =>
     (f.kind === '' || item.kind === Number(f.kind)) &&
     ((item.onWishlist && matches('Wished For')) || matches(item.title) || matches(item.series.name) || matches(item.series.code) ||
-      matches(item.isbn) || matches(numberLabel(item)) || matches(item.numbering) || matches(item.preferredISBN) ||
+      matches(item.isbn) || matches(item.storyArcName) || matches(numberLabel(item)) || matches(item.numbering) || matches(item.preferredISBN) ||
       item.editions.some(({metadata:m}) => matches(m.authors) || matches(m.title) || matches(m.isbn) || matches(m.publisherIdentifier)) || item.reasons.some(matches) || matches(item.formatReason) ||
       item.formats.some(matches) || item.ownedFormats.some(matches)));
 
@@ -742,20 +747,15 @@ function renderGuide() {
   function grid(items, label) {
     const content = `<div class="guide-grid">${items.map(item => cards.get(item.key)).join('')}</div>`;
     if (!label) return content;
-    return `<div class="guide-subgroup" role="group" aria-label="${label}">
-      <p>${label} <span>${countLabel(items.length)}</span></p>${content}
+    return `<div class="guide-subgroup" role="group" aria-label="${escape(label)}">
+      <p>${escape(label)} <span>${countLabel(items.length)}</span></p>${content}
     </div>`;
   }
-  const sections = guideSections(rows, sort).map(({name, items}, index) => {
-    const split = sort === 'number' ? items.findIndex(item => item.seriesNumber == null) : -1;
-    const groups = split > 0
-      ? grid(items.slice(0, split), 'Numbered series') + grid(items.slice(split), 'Other titles')
-      : grid(items);
-    return `<section class="guide-section" aria-labelledby="guide-series-${index}">
+  const sections = guideSections(rows, sort).map(({name, items, groups}, index) =>
+    `<section class="guide-section" aria-labelledby="guide-series-${index}">
       <h2 id="guide-series-${index}">${escape(name)} <span>${countLabel(items.length)}</span></h2>
-      ${groups}
-    </section>`;
-  }).join('');
+      ${groups ? groups.map(group => grid(group.items, group.name)).join('') : grid(items)}
+    </section>`).join('');
   const empty = !goals.length && !numbered && !stories && !activeCopies().some(copy=>copy.ownership===1)
     ? '<div class="empty"><h2>Start your Buying Guide</h2><p>Choose Add from catalog to save an edition or open Configuration to choose a series to complete.</p></div>'
     : '<p class="empty">No titles match this selection.</p>';

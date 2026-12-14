@@ -109,7 +109,7 @@ test('numbered series sort follows the spine number across wishes, filters, relo
   await expect(group).toContainText('Other titles');
   await expect(titles).toHaveText(numbered);
   // An arc part alone does not identify a numbered novel.
-  await expect(cards.locator('.guide-number')).toHaveText(['TNG #2','TNG #10']);
+  await expect(cards.locator('.guide-number')).toHaveText(['TNG #2','TNG #10','Part 1']);
   await expect(cards.nth(1)).toContainText('Wished For');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await cards.first().getByRole('button',{name:'View 2 editions'}).click();
@@ -134,6 +134,50 @@ test('numbered series sort follows the spine number across wishes, filters, relo
   await page.emulateMedia({media:'screen'});
   await sort.selectOption({label:'Alphabetical'});
   await expect(titles).toHaveText(alphabetical);
+});
+
+test('Complete Series groups story parts and unnumbered titles after numbered novels', async ({page}) => {
+  const editions = [
+    edition('A Time to Harvest',1,'0743482980','Dayton Ward, Kevin Dilmore',{storyArcId:'a-time-to',storyArcPart:4}),
+    edition('A Time to Sow',1,'0743482999','Dayton Ward, Kevin Dilmore',{storyArcId:'a-time-to',storyArcPart:3}),
+    edition('The Body Electric',1,'9781451650747','David Mack',{storyArcId:'cold-equations'}),
+    edition('Silent Weapons',1,'9781451650730','David Mack',{storyArcId:'cold-equations'}),
+    edition('The Persistence of Memory',1,'9781451650723','David Mack',{storyArcId:'cold-equations',storyArcPart:1}),
+    edition('Ghost Ship',1,'0671665790','Diane Carey',{bookNumber:'1'}),
+    edition('Immortal Coil',1,'0743449746','Jeffrey Lang')
+  ];
+  await page.route('**/api/account', route => route.fulfill({json:{member:{id:randomUUID(),displayName:'Shopper',hasPassword:true}}}));
+  await mockGuideSources(page,{completeSeries:[1]});
+  await page.route('**/api/catalog/shopping', route => route.fulfill({json:{editions}}));
+  await page.route('**/api/collection', route => route.fulfill({json:{editions:[],copies:[],withdrawn:[]}}));
+  await page.goto('/?view=guide');
+
+  const section = page.locator('.guide-section');
+  const groups = section.getByRole('group');
+  await expect(section.locator('article')).toHaveCount(7);
+  await expect(groups).toHaveCount(0);
+  await page.getByRole('combobox',{name:'Sort',exact:true}).selectOption({label:'Numbered series'});
+  await expect(groups).toHaveCount(4);
+  for (const [i, name] of ['Numbered series','A Time to...','Cold Equations','Other titles'].entries()) {
+    await expect(groups.nth(i)).toHaveAccessibleName(name);
+  }
+  await expect(section.locator('article h3')).toHaveText(['Ghost Ship','A Time to Sow','A Time to Harvest',
+    'The Persistence of Memory','Silent Weapons','The Body Electric','Immortal Coil']);
+  // The two unnumbered Cold Equations entries stay alphabetical after numbered parts.
+  await expect(section.locator('.guide-number')).toHaveText(['TNG #1','Part 3','Part 4','Part 1']);
+
+  const search = page.getByRole('searchbox',{name:'Search titles, authors or ISBNs'});
+  await search.fill('Cold Equations');
+  await expect(groups).toHaveAccessibleName('Cold Equations');
+  await expect(groups.locator('article')).toHaveCount(3);
+  await search.fill('');
+  await page.getByRole('combobox',{name:'Story / arc collection'}).selectOption('a-time-to');
+  await expect(groups).toHaveCount(1);
+  await expect(groups).toHaveAccessibleName('A Time to...');
+  await page.emulateMedia({media:'print'});
+  await expect(groups).toBeVisible();
+  await expect(groups.locator('article h3')).toHaveText(['A Time to Sow','A Time to Harvest']);
+  await expect(groups.locator('.guide-number')).toHaveText(['Part 3','Part 4']);
 });
 
 test('series headings count distinct titles, place wishes first and follow filtered crossover gaps', async ({page}) => {

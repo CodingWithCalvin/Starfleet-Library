@@ -559,9 +559,62 @@ test('numeric sorting puts missing spine numbers before standalone and story-onl
   const [section] = guideSections(items,'number');
   assert.deepEqual(section.items.map(i=>i.seriesNumber),[2,3,4,5,6,7,8,9,10,null,null]);
   assert.equal(section.items[8].onWishlist,true);
-  assert.deepEqual(section.items.slice(-2).map(i=>i.title),['Alpha','Zulu']);
+  assert.deepEqual(section.groups.map(g=>g.name),['Numbered series','Pair']);
+  assert.deepEqual(section.items.slice(-2).map(i=>[i.title,i.storyArcId,i.storyArcPart,i.onWishlist]),[
+    ['Zulu','pair',1,true],['Alpha','pair',2,false]
+  ]);
   assert.deepEqual(items,before);
   assert.deepEqual(guideSections(items)[0].items,before);
+});
+
+test('series order groups named arcs, then sorts positive parts numerically ahead of collections and unnumbered books', () => {
+  const alpha = {id:'alpha',name:'Alpha',series:[1],parts:[
+    {number:2,title:'Zed'},{number:10,title:'Apple'},{number:3,title:'Ghost Ship'}
+  ]};
+  const beta = {id:'beta',name:'Beta',series:[1],parts:[]};
+  const wish = edition('wish','Apple',{storyArcId:'alpha',storyArcPart:10});
+  const catalog = [
+    edition('late','Zed',{storyArcId:'alpha',storyArcPart:2}),
+    edition('none','Alpha, Part 4',{storyArcId:'none'}),
+    edition('unknown','Another standalone',{storyArcId:'retired',storyArcPart:1}),
+    edition('numbered','Ghost Ship',{bookNumber:'1',storyArcId:'alpha',storyArcPart:3}),
+    edition('collection','A collection',{storyArcId:'beta'}),
+    edition('omnibus','A complete set',{storyArcId:'alpha',storyArcPart:0}),
+    edition('extra','Additional notes',{storyArcId:'alpha',storyArcPart:null}),
+    wish
+  ];
+  const {items} = completeGuide(catalog,{shelf:[copy(wish,1)],stories:[beta,alpha]});
+  const [section] = guideSections(items,'number');
+  assert.deepEqual(section.groups.map(g=>[g.name,g.items.map(i=>i.title)]),[
+    ['Numbered series',['Ghost Ship']],
+    ['Alpha',['Zed','Apple','A complete set','Additional notes']],
+    ['Beta',['A collection']],
+    ['Other titles',['Alpha, Part 4','Another standalone']]
+  ]);
+  assert.deepEqual(section.groups[1].items.map(i=>i.storyArcPart),[2,10,0,null]);
+  assert.equal(section.items[2].onWishlist,true);
+  assert.deepEqual(section.items,section.groups.flatMap(g=>g.items));
+  assert.deepEqual(section.items.map(i=>i.key).sort(),items.map(i=>i.key).sort());
+  assert.deepEqual(guideSections(items),[{name:'The Next Generation',items}]);
+  assert.equal(items[0].title,'Apple');
+});
+
+test('manual wishes and crossover gaps group within each series without inferring story assignments from titles', () => {
+  const arc = {id:'cross',name:'Crossover',series:[1,2],parts:[
+    {number:1,title:'Chapter one',series:[1]},{number:2,title:'Chapter two',series:[2]},
+    {number:3,title:'Chapter three',series:[1]}
+  ]};
+  const shelf = [assigned(arc.id,1,'Chapter one',{ownership:1})];
+  const options = {stories:[arc],arc:arc.id,shelf,goals:[],includeStoryGaps:true};
+  const sections = guideSections(completeGuide([],options).items,'number');
+  assert.deepEqual(sections.map(s=>[s.name,s.groups.map(g=>[g.name,g.items.map(i=>i.storyArcPart)])]),[
+    ['Deep Space Nine',[['Crossover',[2]]]],
+    ['The Next Generation',[['Crossover',[1,3]]]]
+  ]);
+  const unassigned = edition('none','Chapter one',{storyArcId:'none'});
+  const unknown = entry('Chapter three',{ownership:1,storyArcId:'auto'});
+  const manual = completeGuide([unassigned],{stories:[arc],goals:[],shelf:[copy(unassigned,1),unknown]});
+  assert.deepEqual(guideSections(manual.items,'number')[0].groups.map(g=>g.name),['Other titles']);
 });
 
 test('numeric sorting follows the selected run for linked wishes and Complete Series', () => {
