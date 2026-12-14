@@ -18,6 +18,7 @@ import {showIncompleteMetadata} from './incomplete-metadata.js';
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
 import {renderCatalogTable, toggleCatalogWork} from './catalog-table.js';
 import {reviewMetadata} from './review-metadata.js';
+import {editCover} from './cover-editor.js';
 import {watchPopupForm, forgetPopupForm, mayLeavePopup, beginPopupSave, sendingPopupChanges} from './popup-edits.js';
 
 const $ = selector => document.querySelector(selector);
@@ -161,7 +162,8 @@ async function busy(button, action, anchor = button) {
 }
 function cover(metadata, css='', fallbackAssetId) {
   const fallback=fallbackAssetId && fallbackAssetId!==metadata.coverAssetId ? ` data-fallback-cover="${escape(fallbackAssetId)}"` : '';
-  return metadata.coverAssetId ? `<img class="${css}"${fallback} referrerpolicy="origin" src="/api/covers/${encodeURIComponent(metadata.coverAssetId)}" alt="Cover of ${escape(metadata.title)}" loading="lazy">` :
+  const loading = css === 'upload-preview' ? 'eager' : 'lazy';
+  return metadata.coverAssetId ? `<img class="${css}"${fallback} referrerpolicy="origin" src="/api/covers/${encodeURIComponent(metadata.coverAssetId)}" alt="Cover of ${escape(metadata.title)}" loading="${loading}">` :
     `<span class="cover-placeholder ${css}"><small>STAR TREK</small>${escape(metadata.title)}</span>`;
 }
 function edition(id) {
@@ -815,7 +817,10 @@ function showEdition(id,copyId,workId,management) {
   const admin=!!state.account.member?.isAdmin;
   const m=e.metadata, copies=activeCopies().filter(c=>{const d=edition(c.editionId);return d&&(workId?d.workId===workId:d.id===id);});
   const wished = activeCopies().some(c => c.editionId === id && c.ownership === 1);
-  modal(m.title,`<div class="detail-hero">${cover(m,'detail-cover')}<div><p>${authorLinks(m,true)}</p><dl><dt>Series / number</dt><dd>${escape(seriesNames.get(m.series))}${m.bookNumber?' · #'+escape(m.bookNumber):''}</dd><dt>Edition</dt><dd>${escape([formats[m.format],m.publisher,m.publicationYear].filter(Boolean).join(' · ')||'Unknown')}</dd><dt>ISBN / publisher identifier</dt><dd>${escape(m.isbn||m.publisherIdentifier)}</dd><dt>Publication type</dt><dd>${escape(publicationLabel(m) || 'Unknown')}</dd></dl></div></div>
+  const artwork = state.account.member && available && m.coverAssetId
+    ? `<div class="edition-artwork">${cover(m,'detail-cover')}<button data-edit-artwork="${e.id}">Edit cover</button></div>`
+    : cover(m,'detail-cover');
+  modal(m.title,`<div class="detail-hero">${artwork}<div><p>${authorLinks(m,true)}</p><dl><dt>Series / number</dt><dd>${escape(seriesNames.get(m.series))}${m.bookNumber?' · #'+escape(m.bookNumber):''}</dd><dt>Edition</dt><dd>${escape([formats[m.format],m.publisher,m.publicationYear].filter(Boolean).join(' · ')||'Unknown')}</dd><dt>ISBN / publisher identifier</dt><dd>${escape(m.isbn||m.publisherIdentifier)}</dd><dt>Publication type</dt><dd>${escape(publicationLabel(m) || 'Unknown')}</dd></dl></div></div>
     ${catalogLinkIndicator(e)}
     ${withdrawn?'<p class="notice">This definition has been withdrawn. Existing owners keep their copies.</p>':''}
     <div class="actions">${state.account.member&&available?`<button class="primary" data-add="0" data-id="${e.id}">Add owned copy</button>${wished ? '<span class="shopping-saved">On your wishlist</span>' : `<button data-add="1" data-id="${e.id}">Add to wishlist</button>`}<button data-correct="${e.id}">Propose correction</button><button data-related="${e.id}">Submit another format</button>`:!state.account.member?'<button data-action="signin">Sign in to add this book</button>':''}</div>
@@ -1188,7 +1193,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
       <label class="check"><input type="checkbox" name="isYoungAdult">Young adult audience</label>
       <label class="check"><input type="checkbox" name="isRelaunch">Relaunch</label></div><label>Series<select name="series">${options(seriesNames)}</select></label><label>Series number<input name="bookNumber" maxlength="40"></label><div><label>Story / arc collection<select name="storyArcId" aria-describedby="arc-hint" required></select></label><small id="arc-hint" role="status" hidden></small></div><label>Part number (0 = omnibus)<input name="storyArcPart" type="number" min="0" max="1000" list="arc-part-choices"></label><datalist id="arc-part-choices"></datalist>${publisherField}<label>Publication year<input name="publicationYear" maxlength="4" inputmode="numeric"></label><label>Edition description<input name="edition" maxlength="300"></label><label>Pages<input name="pageCount" type="number" min="0"></label><label class="full">Publisher / issue identifier (if no ISBN)<input name="publisherIdentifier" maxlength="200"></label></div>
     <fieldset class="form-section cover-artwork"><legend>COVER ARTWORK</legend>
-      <div id="cover-preview"></div>
+      <div class="current-artwork"><div id="cover-preview"></div><button type="button" id="edit-cover" hidden>Edit cover</button></div>
       <label>Upload cover<input id="cover-file" name="coverAssetId" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="cover-file-hint"></label>
       <small id="cover-file-hint">JPEG, PNG or WebP, up to 5 MB. Artwork is published after this revision is approved.</small>
       <div class="cover-tools"><button type="button" id="find-covers">Find Covers</button><button type="button" id="remove-cover">Remove cover</button></div>
@@ -1253,6 +1258,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   const coverPreview = form.querySelector('#cover-preview');
   const coverFile = form.elements.coverAssetId;
   const coverLookup = form.querySelector('#find-covers');
+  const editButton = form.querySelector('#edit-cover');
   const coverStatus = form.querySelector('#cover-status');
   const coverChoices = form.querySelector('#cover-choices');
   const choiceGrid = coverChoices.querySelector('.isbn-cover-grid');
@@ -1260,11 +1266,13 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
   const dialog = form.closest('dialog');
   let coverRequest;
   coverPreview.innerHTML = m.coverAssetId ? cover(m,'upload-preview') : '';
+  editButton.hidden = !m.coverAssetId;
   const publishers = publisherPicker(form, api);
   connectBookLookup(form, scannedCode, publishers, locked, refreshSeriesArcs, authors);
   function setCover(asset) {
     const id = asset?.id ?? null;
     m.coverAssetId = id;
+    editButton.hidden = !id;
     coverPreview.innerHTML = id ? cover({...m,title:form.elements.title.value},'upload-preview') : '';
     if (id) {
       const dimensions = asset.width && asset.height ? `${asset.width} × ${asset.height} px` : '';
@@ -1287,6 +1295,16 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     coverLookup.focus();
   }
   coverChoices.querySelector('.dismiss-covers').onclick = dismissChoices;
+  editButton.onclick = () => {
+    const image = coverPreview.querySelector('img');
+    editCover(image, async (blob, signal) => {
+      const asset = await api('/api/covers?editOf='+encodeURIComponent(m.coverAssetId), 'POST', blob, signal);
+      if (signal.aborted || !dialog.open || !image.isConnected) return;
+      clearChoices();
+      coverFile.value = '';
+      setCover({...asset, source:'Edited cover'});
+    });
+  };
   function showChoices(result, matchesSearch) {
     const summary = coverChoices.querySelector('.choice-summary');
     const count = result.covers.length;
@@ -1324,6 +1342,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     clearFormError(coverLookup);
     const request = new AbortController();
     coverRequest = request;
+    editButton.disabled = true;
     const {signal} = request;
     const cancel = () => request.abort();
     dialog.addEventListener('close', cancel, {once:true, signal});
@@ -1343,6 +1362,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
         request.abort();
         if (coverRequest === request) {
           coverRequest = null;
+          editButton.disabled = false;
           coverStatus.hidden = true;
         }
       }
@@ -1843,9 +1863,16 @@ async function start() {
     if(button.dataset.shopEdition)await showShoppingEdition(button);
     if(button.dataset.editCopy)editCopy(button.dataset.editCopy);
     if(button.dataset.add!==undefined)await addCopy(button.dataset.id,Number(button.dataset.add));
-    if(button.dataset.correct){
-      const current=await api('/api/catalog/'+encodeURIComponent(button.dataset.correct));
-      if(button.isConnected)metadataForm({existing:current});
+    if (button.dataset.correct || button.dataset.editArtwork) {
+      const current=await api('/api/catalog/'+encodeURIComponent(button.dataset.correct || button.dataset.editArtwork));
+      if (button.isConnected) {
+        metadataForm({existing:current});
+        if (button.dataset.editArtwork && current.metadata.coverAssetId) {
+          const editButton = $('#edit-cover');
+          editButton.focus();
+          editButton.click();
+        }
+      }
     }
     if(button.dataset.featuredCover) {
       const path='/api/catalog/'+encodeURIComponent(button.dataset.featuredCover);
