@@ -63,7 +63,7 @@ internal static class DevelopmentDatabase
             if (!columns.Contains(nameof(MemberProfile.PreferredPublisherOnly)))
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE MemberProfiles ADD COLUMN PreferredPublisherOnly INTEGER NOT NULL DEFAULT 0");
             if (!columns.Contains(nameof(MemberProfile.CompleteSeries)))
-                await db.Database.ExecuteSqlRawAsync("ALTER TABLE MemberProfiles ADD COLUMN CompleteSeries TEXT NOT NULL DEFAULT '[]'");
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE MemberProfiles ADD COLUMN CompleteSeries TEXT NULL");
         }
         var proposalColumns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('Proposals')").ToListAsync();
         if (!proposalColumns.Contains(nameof(Proposal.BaseMetadata)))

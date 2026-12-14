@@ -10,12 +10,12 @@ namespace StarfleetLibrary.Server.Data.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Leave existing profiles untouched. The API treats null as an empty selection.
             migrationBuilder.AddColumn<string>(
                 name: "CompleteSeries",
                 table: "MemberProfiles",
                 type: "nvarchar(max)",
-                nullable: false,
-                defaultValueSql: "'[]'");
+                nullable: true);
         }
 
         /// <inheritdoc />
