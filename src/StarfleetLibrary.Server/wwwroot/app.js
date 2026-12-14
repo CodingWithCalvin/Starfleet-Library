@@ -1,7 +1,7 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationChoices, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
 import {setSeriesReferences} from './shared/series.js';
-import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-config';
-import {guideCard, shoppingPicker} from './shopping.js?v=wished-for';
+import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-order';
+import {guideCard, shoppingPicker} from './shopping.js?v=guide-order';
 import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
@@ -436,7 +436,7 @@ async function navigate(view, push=true) {
   $('#wishlist-add').hidden=!shopping||!state.account?.member;
   $('#submit-book').hidden=adminViews.includes(view)||['profile','import','friends','shared','incomplete'].includes(view);
   $('#submit-book').classList.toggle('primary',!shopping);
-  $('#print').hidden=!shopping||!state.account?.member;
+  $('#guide-actions').hidden=!shopping||!state.account?.member;
   $('#share-collection').hidden=view!=='collection'||!state.account?.member;
   $('#scan-button').hidden=!['collection','guide','catalog'].includes(view)||(view!=='catalog'&&!state.account?.member);
   $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog','shared'].includes(view);
@@ -696,10 +696,12 @@ function renderGuide() {
   const report = buyingGuide(shelf, state.novels, state.arcs, series, format, f.first, f.last, true, f.arc, state.shopping,
     {...state.guide, classification:f.classification, kind:f.kind});
   const matches = bookSearch(f.search);
+  const sort = $('#guide-sort').value;
+  const numberLabel = item => item.seriesNumber == null ? '' : `${item.series.code || item.series.name} #${item.seriesNumber}`;
   const rows = report.items.filter(item =>
     (f.kind === '' || item.kind === Number(f.kind)) &&
     ((item.onWishlist && matches('Wished For')) || matches(item.title) || matches(item.series.name) || matches(item.series.code) ||
-      matches(item.isbn) || matches(item.numbering) || matches(item.preferredISBN) ||
+      matches(item.isbn) || matches(numberLabel(item)) || matches(item.numbering) || matches(item.preferredISBN) ||
       item.editions.some(({metadata:m}) => matches(m.authors) || matches(m.title) || matches(m.isbn) || matches(m.publisherIdentifier)) || item.reasons.some(matches) || matches(item.formatReason) ||
       item.formats.some(matches) || item.ownedFormats.some(matches)));
 
@@ -720,11 +722,11 @@ function renderGuide() {
   if (goals.length && state.shopping.length) sources.push('missing titles in ' + goals.join(', '));
   if (numbered && last) sources.push(run);
   if (stories) sources.push(arc ? 'missing parts of ' + arc.name : 'story arc gaps');
-  const numbering = numbered && (series === null || classicRun(series)) ?
+  const numbering = (numbered || sort === 'number') && (series === null || classicRun(series)) ?
     ` ${publisher} numbering${uk ? ' (TOS and TNG)' : ''}. ${state.guide?.preferredPublisherOnly ? 'Only ' + publisher + ' editions count toward these runs.' : 'Any publisher counts.'}` : '';
   $('#page-description').textContent = new Intl.ListFormat('en').format(sources) + '.' + scope + numbering;
   const countLabel = count => `${count} ${count === 1 ? 'title' : 'titles'}`;
-  $('#result-count').textContent = countLabel(rows.length) + ' to look for';
+  $('#result-count').innerHTML = countLabel(rows.length) + '<span> to look for</span>';
   // Keep the original row index for each edition picker, even after regrouping.
   const wishes = shelf.filter(row => row.book.ownership === 1);
   const byEdition = new Map();
@@ -734,13 +736,25 @@ function renderGuide() {
   }
   const cards = new Map(rows.map((item, index) => {
     const saved = item.wishedEditionIds.flatMap(id => byEdition.get(id) ?? []);
-    return [item.key, guideCard(item, index, cover, saved)];
+    return [item.key, guideCard(item, index, cover, saved, sort === 'number' ? numberLabel(item) : '')];
   }));
-  const sections = guideSections(rows).map(({name, items}, index) =>
-    `<section class="guide-section" aria-labelledby="guide-series-${index}">
+  function grid(items, label) {
+    const content = `<div class="guide-grid">${items.map(item => cards.get(item.key)).join('')}</div>`;
+    if (!label) return content;
+    return `<div class="guide-subgroup" role="group" aria-label="${label}">
+      <p>${label} <span>${countLabel(items.length)}</span></p>${content}
+    </div>`;
+  }
+  const sections = guideSections(rows, sort).map(({name, items}, index) => {
+    const split = sort === 'number' ? items.findIndex(item => item.seriesNumber == null) : -1;
+    const groups = split > 0
+      ? grid(items.slice(0, split), 'Numbered series') + grid(items.slice(split), 'Other titles')
+      : grid(items);
+    return `<section class="guide-section" aria-labelledby="guide-series-${index}">
       <h2 id="guide-series-${index}">${escape(name)} <span>${countLabel(items.length)}</span></h2>
-      <div class="guide-grid">${items.map(item => cards.get(item.key)).join('')}</div>
-    </section>`).join('');
+      ${groups}
+    </section>`;
+  }).join('');
   const empty = !goals.length && !numbered && !stories && !activeCopies().some(copy=>copy.ownership===1)
     ? '<div class="empty"><h2>Start your Buying Guide</h2><p>Choose Add from catalog to save an edition or open Configuration to choose a series to complete.</p></div>'
     : '<p class="empty">No titles match this selection.</p>';
@@ -1843,6 +1857,14 @@ async function start() {
   $('#submit-book').onclick=()=>metadataForm();$('#print').onclick=()=>window.print();
   $('#wishlist-add').onclick=()=>openShoppingPicker();
   $('#search').oninput=()=>{snapshotFilters();if(state.account?.member||['catalog','shared'].includes(state.view))render();};
+  const guideSort = $('#guide-sort');
+  try {
+    if (localStorage.getItem('starfleet.sort.guide') === 'number') guideSort.value = 'number';
+  } catch {}
+  guideSort.onchange = () => {
+    try { localStorage.setItem('starfleet.sort.guide', guideSort.value); } catch {}
+    render();
+  };
   $('#layout').onchange = event => {
     const layout = event.currentTarget.value;
     if (!Object.hasOwn(pageLayouts,state.view) || !layoutValues.includes(layout)) return;
@@ -1969,7 +1991,7 @@ async function loadPage() {
   state.shared=null;
   hidePublicFriendship();
   $('#account-button').disabled = true;
-  $('#shopping-tools').hidden=true;$('#controls').hidden=true;$('#submit-book').hidden=true;$('#wishlist-add').hidden=true;$('#share-collection').hidden=true;$('#print').hidden=true;
+  $('#shopping-tools').hidden=true;$('#controls').hidden=true;$('#submit-book').hidden=true;$('#wishlist-add').hidden=true;$('#share-collection').hidden=true;$('#guide-actions').hidden=true;
   $('#page-title').textContent='Starfleet Library';$('#page-description').textContent='';$('#result-count').textContent='';
   message('');
   $('#content').innerHTML = '<p class="empty">Loading the library…</p>';

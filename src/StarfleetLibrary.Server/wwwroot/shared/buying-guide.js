@@ -284,13 +284,20 @@ function guideSeries(series, edition, partSeries = []) {
   return {id, name:seriesNames.get(id), code:seriesCodes.get(id)};
 }
 
-// Group only the visible items, retaining wishlist priority and title order.
-export function guideSections(items) {
+// Sort each new section independently so the original report and edition pickers
+// keep their original order. Alphabetical mode retains the priority of wishes.
+export function guideSections(items, sort = 'title') {
   const sections = new Map();
   for (const item of items) {
     const {id, name} = item.series;
     if (!sections.has(id)) sections.set(id, {name, items:[]});
     sections.get(id).items.push(item);
+  }
+  if (sort === 'number') {
+    for (const section of sections.values()) {
+      section.items.sort((a,b) => (a.seriesNumber ?? Infinity) - (b.seriesNumber ?? Infinity) ||
+        compareLabels(a.title, b.title));
+    }
   }
   return [...sections.values()].sort((a,b) => compareLabels(a.name,b.name));
 }
@@ -317,6 +324,13 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   const owned = books.filter(({book}) => book.ownership === 0);
   const warnings = new Set();
   const inSeries = book => series == null || book.series === series;
+  // Use the same numbered slot for all editions, wishes and arc matches.
+  // The slot is in Pocket order. Only a verified UK mapping supplies a Titan number.
+  function runPosition(key, run) {
+    if (!key.startsWith(`number:${run}:`)) return null;
+    if (uk && classicRun(run)) return numbers.titanByWork.get(key)?.number ?? null;
+    return parseBookNumber(key.split(':')[2]);
+  }
   function itemFor(key, title, kind = 0) {
     if (!items.has(key)) items.set(key, {key, title, series, isbn:'', kind, isbnIsReference:true, wishes:new Set(), candidates:new Set(), wishlistFormats:new Set(), gaps:new Map(), gapFormats:new Set()});
     return items.get(key);
@@ -413,7 +427,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     // A numbering preference alone must not hide catalog titles beyond
     // the verified UK run when collecting any publisher.
     if (number && (includeNumberedGaps || strict)) {
-      const position = uk && classic ? numbers.titanByWork.get(key)?.number : number.number;
+      const position = runPosition(key, run);
       if (!position || (includeNumberedGaps && series != null && (position < first || position > last))) continue;
     }
     const candidates = editions.filter(({metadata:m}) => matchesBook(m) &&
@@ -497,7 +511,8 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     const preferredISBN = numberedGap && editions.length && !preferred(editions[0].metadata) &&
       (format == null || format === 0) && reference?.isbn && reference.isbn !== isbn
       ? `${publisher} ISBN ${reference.isbn}` : '';
-    return {key, title, series:group, isbn, isbnIsReference, numbering, preferredISBN, kind, onWishlist, wishedEditionIds:[...exact].map(e => e.id), wishlistFormats, gapFormats, formats:[...needed], reasons, formatReason, ownedFormats, editions};
+    const seriesNumber = runPosition(key, group.id);
+    return {key, title, series:group, seriesNumber, isbn, isbnIsReference, numbering, preferredISBN, kind, onWishlist, wishedEditionIds:[...exact].map(e => e.id), wishlistFormats, gapFormats, formats:[...needed], reasons, formatReason, ownedFormats, editions};
   });
   return {items:rows.filter(Boolean).sort((a,b) => Number(b.onWishlist) - Number(a.onWishlist) || a.title.localeCompare(b.title)), warnings:[...warnings]};
 }

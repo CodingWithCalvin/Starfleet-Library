@@ -6,7 +6,7 @@ export function shoppingCover(edition, cover, css) {
   return cover({...m, coverAssetId:m.coverAssetId || edition.featuredCoverAssetId}, css, edition.featuredCoverAssetId);
 }
 
-export function guideCard(item, index, cover, saved = []) {
+export function guideCard(item, index, cover, saved = [], numberLabel = '') {
   const editions = item.editions;
   const match = editions[0];
   const m = match?.metadata;
@@ -27,6 +27,7 @@ export function guideCard(item, index, cover, saved = []) {
       <div class="guide-book">
         ${art ? `<button class="guide-thumbnail" data-shop-edition="${escape(match.id)}" aria-label="View ${escape(item.title)}">${art}</button>` : ''}
         <div class="guide-summary">
+          ${numberLabel ? `<span class="guide-number">${escape(numberLabel)}</span>` : ''}
           ${item.onWishlist ? '<span class="guide-wished">Wished For</span>' : ''}
           <h3>${title}</h3>
           ${m?.authors ? `<p class="guide-author">${escape(m.authors)}</p>` : ''}

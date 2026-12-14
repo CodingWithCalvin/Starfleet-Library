@@ -72,12 +72,71 @@ test('the checklist fits wide, tablet, phone and three-column printed pages', as
   }
 });
 
+function edition(title, series, isbn, authors, fields = {}) {
+  return {id:randomUUID(), workId:randomUUID(), version:1, metadata:{
+    title, series, isbn, authors, publisher:'Pocket Books', format:0, kind:0, ...fields
+  }};
+}
+
+test('numbered series sort follows the spine number across wishes, filters, reload and print', async ({page}) => {
+  const wish = edition('A Rock and a Hard Place',1,'0671693646','Peter David',{bookNumber:'10'});
+  const editions = [
+    wish,
+    edition('Immortal Coil',1,'0743449746','Jeffrey Lang'),
+    edition('The Peacekeepers',1,'067166929X','Gene DeWeese'),
+    edition('The Peacekeepers',1,'9781852860707','Gene DeWeese',{publisher:'Titan Books'}),
+    edition('A Time to Be Born',1,'0743467655','John Vornholt',{storyArcId:'a-time-to',storyArcPart:1})
+  ];
+  const copies = [{id:randomUUID(),editionId:wish.id,ownership:1}];
+  await page.route('**/api/account', route => route.fulfill({json:{member:{id:randomUUID(),displayName:'Shopper',hasPassword:true}}}));
+  await mockGuideSources(page,{completeSeries:[1]});
+  await page.route('**/api/catalog/shopping', route => route.fulfill({json:{editions}}));
+  await page.route('**/api/collection', route => route.fulfill({json:{editions:[wish],copies,withdrawn:[]}}));
+  await page.setViewportSize({width:320,height:840});
+  await page.goto('/?view=guide');
+
+  const sort = page.getByRole('combobox',{name:'Sort',exact:true});
+  const group = page.locator('.guide-section');
+  const cards = group.getByRole('article');
+  const titles = cards.locator('h3');
+  const alphabetical = ['A Rock and a Hard Place','A Time to Be Born','Immortal Coil','The Peacekeepers'];
+  const numbered = ['The Peacekeepers','A Rock and a Hard Place','A Time to Be Born','Immortal Coil'];
+  await expect(titles).toHaveText(alphabetical);
+  await expect(sort.locator('option:checked')).toHaveText('Alphabetical');
+  await sort.selectOption({label:'Numbered series'});
+  await expect(group.locator('h2')).toHaveText(/The Next Generation\D*4 titles/);
+  await expect(group).toContainText('Numbered series');
+  await expect(group).toContainText('Other titles');
+  await expect(titles).toHaveText(numbered);
+  // An arc part alone does not identify a numbered novel.
+  await expect(cards.locator('.guide-number')).toHaveText(['TNG #2','TNG #10']);
+  await expect(cards.nth(1)).toContainText('Wished For');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await cards.first().getByRole('button',{name:'View 2 editions'}).click();
+  await expect(page.getByRole('dialog').locator('.shopping-row strong')).toHaveText(['The Peacekeepers','The Peacekeepers']);
+  await page.keyboard.press('Escape');
+
+  await page.reload();
+  await expect(sort.locator('option:checked')).toHaveText('Numbered series');
+  await expect(titles).toHaveText(numbered);
+  const search = page.getByRole('searchbox',{name:'Search titles, authors or ISBNs'});
+  await search.fill('DeWeese');
+  await expect(titles).toHaveText(['The Peacekeepers']);
+  await expect(group.locator('h2')).toHaveText(/The Next Generation\D*1 title/);
+  await search.fill('TNG #10');
+  await expect(titles).toHaveText(['A Rock and a Hard Place']);
+  await search.fill('');
+  await expect(titles).toHaveText(numbered);
+  await page.emulateMedia({media:'print'});
+  await expect(sort).toBeHidden();
+  await expect(cards.locator('.guide-number').first()).toBeVisible();
+  await expect(titles).toHaveText(numbered);
+  await page.emulateMedia({media:'screen'});
+  await sort.selectOption({label:'Alphabetical'});
+  await expect(titles).toHaveText(alphabetical);
+});
+
 test('series headings count distinct titles, place wishes first and follow filtered crossover gaps', async ({page}) => {
-  function edition(title, series, isbn, authors, fields = {}) {
-    return {id:randomUUID(), workId:randomUUID(), version:1, metadata:{
-      title, series, isbn, authors, publisher:'Pocket Books', format:0, kind:0, ...fields
-    }};
-  }
   const editions = [
     edition('Ancient Blood',1,'9780671002381','Diane Carey',{storyArcId:'day-of-honor',storyArcPart:1}),
     edition('Her Klingon Soul',3,'9780671002404','Michael Jan Friedman',{storyArcId:'day-of-honor',storyArcPart:3}),

@@ -550,6 +550,33 @@ const completeGuide = (catalog, {shelf = [], goals = [1], series = null, format 
   buyingGuide(shelf, novels, stories, series, format, first, last, true, arc, catalog,
     {completeSeries:goals, ...filters});
 
+test('numeric sorting puts missing spine numbers before standalone and story-only titles without reordering the source', () => {
+  const wish = assigned('pair',1,'Zulu',{ownership:1});
+  const pair = {id:'pair',name:'Pair',series:[1],parts:[{number:1,title:'Zulu'},{number:2,title:'Alpha'}]};
+  const ten = entry('A Rock and a Hard Place',{ownership:1,bookNumber:'10'});
+  const {items} = guideWithGaps([wish,ten],novels,[pair],1,null,2,10,true,false);
+  const before = structuredClone(items);
+  const [section] = guideSections(items,'number');
+  assert.deepEqual(section.items.map(i=>i.seriesNumber),[2,3,4,5,6,7,8,9,10,null,null]);
+  assert.equal(section.items[8].onWishlist,true);
+  assert.deepEqual(section.items.slice(-2).map(i=>i.title),['Alpha','Zulu']);
+  assert.deepEqual(items,before);
+  assert.deepEqual(guideSections(items)[0].items,before);
+});
+
+test('numeric sorting follows the selected run for linked wishes and Complete Series', () => {
+  const wish = edition('linked','Alternate cover title',{series:0,format:1},usFlag.workId);
+  const crisis = edition('crisis','Crisis on Centaurus',{series:0,bookNumber:'28'});
+  const late = edition('late','In the Name of Honor',{series:0,bookNumber:'97'});
+  const sorted = settings => {
+    const report = completeGuide([usFlag,ukFlag,wish,crisis,late],{...settings,goals:[0],shelf:[copy(wish,1)]});
+    const [section] = guideSections(report.items,'number');
+    return section.items.map(i=>[i.editions[0].id,i.seriesNumber]);
+  };
+  assert.deepEqual(sorted(pocketGuide),[['crisis',28],['linked',54],['late',97]]);
+  assert.deepEqual(sorted(titanGuide),[['linked',46],['crisis',47],['late',null]]);
+});
+
 test('A started run and arc add nothing to manual wishes until each gap source is enabled', () => {
   const arc = {id:'pair',name:'Pair',series:[1],parts:[{number:1,title:'Ghost Ship'},{number:2,title:'Second Adventure'}]};
   const owned = edition('owned','Ghost Ship',{bookNumber:'1',storyArcId:arc.id,storyArcPart:1});
