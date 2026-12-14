@@ -104,7 +104,13 @@ test('the Buying Guide keeps saved editions editable separately from automatic r
   await expect(numbered).toBeChecked();
   await expect(goals).toContainText('The Next Generation');
   await page.route('**/api/account/profile/guide',r=>r.fulfill({status:400,json:{error:'Try again.'}}));
-  await stories.uncheck();
+  // A fast rejection can restore the toggle before uncheck() verifies its transient state.
+  const [failedSave] = await Promise.all([
+    page.waitForResponse(r=>r.url().endsWith('/api/account/profile/guide') && r.request().method()==='PUT'),
+    stories.click()
+  ]);
+  expect(failedSave.status()).toBe(400);
+  expect(failedSave.request().postDataJSON()).toMatchObject({includeStoryGaps:false});
   await expect(stories).toHaveAccessibleDescription(/Try again/);
   await expect(stories).toBeChecked();
   await expect(numbered).toBeChecked();
