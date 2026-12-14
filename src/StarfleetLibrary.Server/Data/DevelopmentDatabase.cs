@@ -68,6 +68,8 @@ internal static class DevelopmentDatabase
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE MemberProfiles ADD COLUMN IncludeNumberedGaps INTEGER NULL");
             if (!columns.Contains(nameof(MemberProfile.IncludeStoryGaps)))
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE MemberProfiles ADD COLUMN IncludeStoryGaps INTEGER NULL");
+            if (!columns.Contains(nameof(MemberProfile.IncludeComics)))
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE MemberProfiles ADD COLUMN IncludeComics INTEGER NULL");
             if (!columns.Contains(nameof(MemberProfile.CollectionFormat)))
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE MemberProfiles ADD COLUMN CollectionFormat TEXT NULL");
         }

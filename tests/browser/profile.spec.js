@@ -61,6 +61,9 @@ test('a member manages their profile, avatar, appearance and account', async ({p
 
   await test.step('share numbered-run preferences between Profile and the Buying Guide', async () => {
     const preference = page.getByRole('combobox',{name:'Collection format'});
+    const comics = page.getByRole('checkbox',{name:'Include comics and graphic novels',exact:true});
+    await expect(comics).toBeChecked();
+    await comics.uncheck();
     await expect(preference).toHaveValue('print');
     await preference.selectOption('printOrEbook');
     const numbered = page.getByRole('checkbox',{name:'Numbered gaps',exact:true});
@@ -75,10 +78,11 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await numbering.selectOption('titan');
     await matching.selectOption('preferred');
     await expect.poll(async () => (await currentProfile()).guidePreferences)
-      .toEqual({collectionFormat:'printOrEbook',numbering:'titan',preferredPublisherOnly:true,completeSeries:[],includeNumberedGaps:true,includeStoryGaps:false});
+      .toEqual({collectionFormat:'printOrEbook',numbering:'titan',preferredPublisherOnly:true,completeSeries:[],includeNumberedGaps:true,includeStoryGaps:false,includeComics:false});
     await page.goto('/?view=guide');
     await page.locator('#shopping-tools summary').click();
     await expect(preference).toHaveValue('printOrEbook');
+    await expect(comics).not.toBeChecked();
     await expect(numbered).toBeChecked();
     await expect(stories).not.toBeChecked();
     const filters = page.getByRole('button',{name:'Filters',exact:true});
@@ -101,11 +105,13 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await numbering.selectOption('pocket');
     await expect(page.getByLabel('Last number')).toHaveValue('27');
     await matching.selectOption('any');
+    await comics.check();
     await preference.selectOption('any');
     await expect.poll(async () => (await currentProfile()).guidePreferences)
-      .toEqual({collectionFormat:'any',numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],includeNumberedGaps:true,includeStoryGaps:false});
+      .toEqual({collectionFormat:'any',numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],includeNumberedGaps:true,includeStoryGaps:false,includeComics:true});
     await page.goto('/?view=profile');
     await expect(preference).toHaveValue('any');
+    await expect(comics).toBeChecked();
     await expect(numbered).toBeChecked();
     await expect(stories).not.toBeChecked();
     await expect(numbering).toHaveValue('pocket');

@@ -12,7 +12,8 @@ const numberKey = (series, number) => `number:${series}:${number}`;
 const arcKey = (id, part) => `arc:${id}:${part}`;
 const printFormat = format => format === 0 || format === 1;
 const approved = e => e?.id && e.metadata && !e.withdrawn && (e.version == null || e.version > 0);
-const individualBook = b => (b.kind ?? 0) === 0 && b.publicationType !== 8 && b.storyArcPart !== 0;
+const isComic = book => book.kind === 1 || book.publicationType === 1;
+const individualBook = b => !isComic(b) && b.publicationType !== 8 && b.storyArcPart !== 0;
 const novelBook = b => individualBook(b) && (b.publicationType == null || matchesPublication(b, 'novels'));
 const editionOrder = (a,b) => a.metadata.format - b.metadata.format ||
   Number(!a.metadata.coverAssetId) - Number(!b.metadata.coverAssetId) || a.id.localeCompare(b.id);
@@ -113,6 +114,7 @@ function numberedIndex(novels, titanNovels) {
 function catalogIndex(catalog, entries, numbers) {
   const byId = new Map(), byIsbn = new Map(), bySlot = new Map();
   const workNumbers = new Map(), workParts = new Map(), arcNumbers = new Map();
+  const comicParts = new Set();
   const workKey = (id, series) => id && series + ':' + id;
   const assignedPart = book => hasStoryArc(book.storyArcId) && book.storyArcPart > 0 && arcKey(book.storyArcId, book.storyArcPart);
   function assign(map, id, value) {
@@ -136,6 +138,7 @@ function catalogIndex(catalog, entries, numbers) {
     const book = edition.metadata;
     const isbn = arcIsbnKey(book.isbn);
     if (isbn) byIsbn.set(isbn, edition);
+    if (isComic(book) && assignedPart(book)) comicParts.add(assignedPart(book));
     if (!individualBook(book)) continue;
     const novel = numbers.direct({...book, series:mainSeries(book)});
     numbers.registerPocket(book, novel);
@@ -169,14 +172,14 @@ function catalogIndex(catalog, entries, numbers) {
     const data = match?.metadata ?? book;
     return {book:{...book, ...data, series:mainSeries(data), workId:match?.workId ?? book.workId, editionId:match?.id}};
   }
-  return {byId, bySlot, arcNumbers, numberFor, normalize, workParts};
+  return {byId, bySlot, comicParts, arcNumbers, numberFor, normalize, workParts};
 }
 
 // Alternate printings may still be awaiting an edition link. Only coalesce
 // unnumbered books with matching credits, audience and publication type.
 function editionSignature(book) {
   const authors = credits(book.authors).sort();
-  if (!book.title || !authors.length || book.kind === 1 || parseBookNumber(book.bookNumber) || book.storyArcPart > 0) return;
+  if (!book.title || !authors.length || isComic(book) || parseBookNumber(book.bookNumber) || book.storyArcPart > 0) return;
   return JSON.stringify([book.series, book.publicationType ?? 0, !!book.isYoungAdult, titleKey(book.title), authors]);
 }
 
@@ -327,6 +330,7 @@ export function guideSections(items, sort = 'title') {
 
 export function buyingGuide(entries, novels, arcs, series, format, first, last, startedArcsOnly = true, arcId = '', catalog = [], preferences = {}) {
   const {includeNumberedGaps = false, includeStoryGaps = false} = preferences;
+  const includeComics = preferences.includeComics !== false;
   const uk = preferences.numbering === 'titan';
   const preferred = uk ? titan : pocket;
   const publisher = uk ? 'Titan Books' : 'Pocket Books';
@@ -433,8 +437,12 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       const context = started ? 'You started this arc.' : arcId ? 'You selected this arc.' : 'You included unstarted arcs.';
       for (const {part, key, isbn, owned, run} of available) {
         if (!includesSeries(arc, part, series) || owned.some(({book}) => selected.matches(book.format))) continue;
+        // Comic editions do not occupy novel slots. Avoid recreating a hidden
+        // comic as a reference-only gap if the part has no prose edition.
+        const slot = arcKey(arc.id, part.number);
+        if (!includeComics && index.comicParts.has(slot) && !index.bySlot.has(slot)) continue;
         const detail = part.label ?? `part ${part.number} of ${arc.parts.length}`;
-        const item = addGap(key, part.title, isbn, `Missing ${arc.name} · ${detail}`, context, part.formats, arcKey(arc.id, part.number));
+        const item = addGap(key, part.title, isbn, `Missing ${arc.name} · ${detail}`, context, part.formats, slot);
         item.series ??= run;
         item.partSeries = part.series ?? arc.series;
         item.story ??= {storyArcId:arc.id, storyArcPart:part.number};
@@ -456,7 +464,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       const position = runPosition(key, run);
       if (!position || (includeNumberedGaps && series != null && (position < first || position > last))) continue;
     }
-    const candidates = editions.filter(({metadata:m}) => matchesBook(m) &&
+    const candidates = editions.filter(({metadata:m}) => (includeComics || !isComic(m)) && matchesBook(m) &&
       (!arcId || inArc(arcs, m, arcId)) && (!strict || preferred(m)));
     const held = ownership.get(key);
     const ownedFormats = strict ? [...(preferredOwnership.get(key) ?? [])] :

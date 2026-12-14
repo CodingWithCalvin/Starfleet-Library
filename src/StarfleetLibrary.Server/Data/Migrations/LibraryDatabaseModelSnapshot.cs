@@ -497,6 +497,9 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
 
+                    b.Property<bool?>("IncludeComics")
+                        .HasColumnType("bit");
+
                     b.Property<bool?>("IncludeNumberedGaps")
                         .HasColumnType("bit");
 

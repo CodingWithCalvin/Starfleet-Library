@@ -9,7 +9,7 @@ public static class ProfileEndpoints
     private const string Path = "/api/account/profile";
     public sealed record CollectionVisibility(bool Bio, bool Location, bool FavoriteSeries, bool Avatar);
     public sealed record GuidePreferences(string Numbering, bool PreferredPublisherOnly, int[]? CompleteSeries = null,
-        bool? IncludeNumberedGaps = null, bool? IncludeStoryGaps = null, string? CollectionFormat = null);
+        bool? IncludeNumberedGaps = null, bool? IncludeStoryGaps = null, string? CollectionFormat = null, bool? IncludeComics = null);
     public sealed record EditProfile(string? DisplayName, string? Bio, string? Location, string? FavoriteSeries,
         CollectionVisibility? CollectionVisibility = null);
 
@@ -66,13 +66,13 @@ public static class ProfileEndpoints
                              profile.AvatarSource, profile.AvatarVersion,
                              numbering = profile != null && profile.UseTitanNumbering ? "titan" : "pocket",
                              preferredPublisherOnly = profile != null && profile.PreferredPublisherOnly,
-                             profile.CompleteSeries, profile.IncludeNumberedGaps, profile.IncludeStoryGaps, profile.CollectionFormat,
+                             profile.CompleteSeries, profile.IncludeNumberedGaps, profile.IncludeStoryGaps, profile.CollectionFormat, profile.IncludeComics,
                              collectionVisibility = new CollectionVisibility(profile != null && profile.ShareBio,
                                  profile != null && profile.ShareLocation, profile != null && profile.ShareFavoriteSeries, profile != null && profile.ShareAvatar) }).SingleAsync(ct);
         return Results.Ok(new { row.DisplayName, bio = row.Bio ?? "", location = row.Location ?? "",
             favoriteSeries = row.FavoriteSeries ?? "", avatarSource = row.AvatarSource ?? "initials", avatarUrl = AvatarUrl(row.AvatarVersion),
             row.collectionVisibility, guidePreferences = new GuidePreferences(row.numbering, row.preferredPublisherOnly,
-                row.CompleteSeries ?? [], row.IncludeNumberedGaps ?? false, row.IncludeStoryGaps ?? false, row.CollectionFormat ?? "print") });
+                row.CompleteSeries ?? [], row.IncludeNumberedGaps ?? false, row.IncludeStoryGaps ?? false, row.CollectionFormat ?? "print", row.IncludeComics ?? true) });
     }
 
     private static async Task<IResult> UpdateGuide(GuidePreferences input, HttpContext context, LibraryDatabase db, CancellationToken ct)
@@ -94,12 +94,13 @@ public static class ProfileEndpoints
         if (input.CompleteSeries is { } series) profile.CompleteSeries = series.Distinct().Order().ToArray();
         if (input.IncludeNumberedGaps is { } numbered) profile.IncludeNumberedGaps = numbered;
         if (input.IncludeStoryGaps is { } stories) profile.IncludeStoryGaps = stories;
+        if (input.IncludeComics is { } comics) profile.IncludeComics = comics;
         if (input.CollectionFormat is { } format) profile.CollectionFormat = format;
         profile.Revision = Guid.NewGuid();
         await db.SaveChangesAsync(ct);
         return Results.Ok(input with { CompleteSeries = profile.CompleteSeries ?? [],
             IncludeNumberedGaps = profile.IncludeNumberedGaps ?? false, IncludeStoryGaps = profile.IncludeStoryGaps ?? false,
-            CollectionFormat = profile.CollectionFormat ?? "print" });
+            CollectionFormat = profile.CollectionFormat ?? "print", IncludeComics = profile.IncludeComics ?? true });
     }
 
     private static async Task<MemberProfile> GetOrCreate(LibraryDatabase db, Guid id, CancellationToken ct)

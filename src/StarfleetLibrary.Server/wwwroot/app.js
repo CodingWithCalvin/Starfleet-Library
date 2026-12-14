@@ -1,6 +1,6 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
 import {setSeriesReferences} from './shared/series.js';
-import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-groups';
+import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-comics';
 import {guideCard, shoppingPicker} from './shopping.js?v=guide-order';
 import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
@@ -250,6 +250,7 @@ function guidePreferences(parent, initial, generation, onSaved) {
       <div class="guide-extras">
         <div><label class="check" title="Suggest missing numbers from numbered series you’ve started or filtered by."><input type="checkbox" name="includeNumberedGaps">Numbered gaps</label></div>
         <div><label class="check" title="Suggest missing parts of story arcs you’ve started or filtered by."><input type="checkbox" name="includeStoryGaps">Story arc gaps</label></div>
+        <div><label class="check" title="Suggest titles classified as comics in the Book Catalog."><input type="checkbox" name="includeComics" checked aria-describedby="guide-save-note">Include comics and graphic novels</label></div>
       </div>
     </div>
     <div class="guide-preferences">
@@ -263,7 +264,7 @@ function guidePreferences(parent, initial, generation, onSaved) {
         <option value="any">Any publisher</option><option value="preferred">Preferred publisher only</option></select></label>
         <small>Choose which publishers count toward numbered runs.</small></div>
     </div>
-    <p class="guide-save-note">Settings save automatically. Books marked Wished For keep the format you chose.</p>`;
+    <p class="guide-save-note" id="guide-save-note">Settings save automatically. Wished For titles keep their exact editions, even when comic suggestions are off.</p>`;
   const goals = parent.querySelector('#complete-series');
   const collectionFormat = parent.querySelector('[name=collectionFormat]');
   const numbering = parent.querySelector('[name=numbering]');
@@ -278,7 +279,7 @@ function guidePreferences(parent, initial, generation, onSaved) {
     if (onSaved) $('#guide-format-summary').textContent = label;
     numbering.value = saved?.numbering ?? 'pocket';
     matching.value = saved?.preferredPublisherOnly ? 'preferred' : 'any';
-    for (const field of switches) field.checked = !!saved?.[field.name];
+    for (const field of switches) field.checked = saved?.[field.name] ?? field.defaultChecked;
     const ids = (saved?.completeSeries ?? []).filter(id => seriesNames.has(id))
       .sort((a,b) => compareLabels(seriesNames.get(a), seriesNames.get(b)));
     const names = ids.map(id => seriesNames.get(id));
@@ -311,7 +312,7 @@ function guidePreferences(parent, initial, generation, onSaved) {
   goals.onclick = () => {
     const choices = [...seriesNames].sort((a,b) => compareLabels(a[1],b[1]));
     modal('Complete Series', `<form id="series-goals">
-      <p>Choose one or more series. Your Buying Guide will include every missing catalog title in those series, even standalone books and arcs you haven’t started. Your wishlist stays unchanged.</p>
+      <p>Choose one or more series. Your Buying Guide will suggest missing titles in those series, including standalone books and arcs you haven’t started. Your format and comic preferences apply. Your wishlist stays unchanged.</p>
       <fieldset><legend>Series to complete</legend><div class="goal-list">
         ${choices.map(([id,name]) => `<label class="check"><input type="checkbox" name="completeSeries" value="${id}" ${saved?.completeSeries?.includes(id) ? 'checked' : ''}>${escape(name)}</label>`).join('')}
       </div></fieldset>
@@ -726,7 +727,8 @@ function renderGuide() {
   if (stories) sources.push(arc ? 'missing parts of ' + arc.name : 'story arc gaps');
   const numbering = (numbered || sort === 'number') && (series === null || classicRun(series)) ?
     ` ${publisher} numbering${uk ? ' (TOS and TNG)' : ''}. ${state.guide?.preferredPublisherOnly ? 'Only ' + publisher + ' editions count toward these runs.' : 'Any publisher counts.'}` : '';
-  $('#page-description').textContent = new Intl.ListFormat('en').format(sources) + '.' + scope + numbering;
+  const comicNote = state.guide?.includeComics === false ? ' Comic suggestions are off.' : '';
+  $('#page-description').textContent = new Intl.ListFormat('en').format(sources) + '.' + scope + comicNote + numbering;
   const countLabel = count => `${count} ${count === 1 ? 'title' : 'titles'}`;
   $('#result-count').innerHTML = countLabel(rows.length) + '<span> to look for</span>';
   // Keep the original row index for each edition picker, even after regrouping.
