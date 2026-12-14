@@ -64,6 +64,11 @@ test('the checklist fits wide, tablet, phone and three-column printed pages', as
   await expect(items.first().locator('.tick')).toBeVisible();
   await expect(items.first().getByRole('listitem')).toHaveText('On your wishlist (Paperback)');
   if (browserName === 'chromium') {
+    // Print preview can suppress page margins. The guide itself must reserve
+    // half an inch (48 CSS pixels) on every side, including after a page break.
+    const main = page.getByRole('main');
+    for (const side of ['top','right','bottom','left']) await expect(main).toHaveCSS('padding-' + side, '48px');
+    await expect(main).toHaveCSS('box-decoration-break', 'clone');
     for (const format of ['Letter','A4']) {
       const pdf = await page.pdf({format,path:testInfo.outputPath(format+'.pdf')});
       // Count actual pages in Chromium's PDF, including breaks beyond the first sheet.
