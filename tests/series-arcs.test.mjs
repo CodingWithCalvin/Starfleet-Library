@@ -11,7 +11,8 @@ const arcs = JSON.parse(await readFile(new URL('../src/StarfleetLibrary.Core/Ref
 const novels = parseNumberedReference(await readFile(new URL('../src/StarfleetLibrary.Server/wwwroot/shared/numbered-novels.tsv', import.meta.url), 'utf8'));
 const entry = (title, extra={}) => ({book:{title, series:1, kind:0, format:0, ownership:0, isbn:'', bookNumber:'', ...extra}});
 const assigned = (arc, part, title, extra = {}) => entry(title, {...extra, storyArcId:arc, storyArcPart:part});
-const guide = (entries, series=null, arc='', format=null, print=true) => buyingGuide(entries,novels,arcs,series,format,1,63,print,true,arc);
+const guide = (entries, series=null, arc='', format=null, print=true) =>
+  buyingGuide(entries,novels,arcs,series,format,1,63,print,true,arc,[],{includeNumberedGaps:true,includeStoryGaps:true});
 const filters = {ownership:0,search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title'};
 test('Explicit Dominion War assignments fill the correct TNG and DS9 parts while ebooks stay out of print gaps',()=>{
  const arc=arcs.find(a=>a.id==='dominion-war');

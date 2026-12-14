@@ -5,7 +5,7 @@ Starfleet Library is a web app for managing Star Trek books and comics on your p
 ## Signing in on iPhone
 
 1. Open Starfleet Library in Safari. For a Home Screen icon, open **Share**, choose **Add to Home Screen**, turn on **Open as Web App** and tap **Add**. Depending on your Safari layout, **Share** may be under the page menu. [Apple’s Home Screen instructions](https://support.apple.com/en-hk/guide/iphone/iphea86e5236/27/ios/27)
-2. Open the Home Screen icon or continue in Safari. Choose **Sign in** and use the email and password from your existing Starfleet Library account. **Collection** and **Wishlist** show the copies saved to that account.
+2. Open the Home Screen icon or continue in Safari. Choose **Sign in** and use the email and password from your existing Starfleet Library account. **Collection** shows your owned copies. **Buying Guide → Wishlist** shows the editions you saved.
 3. In a bookstore, open **Buying Guide** to see what’s missing, or tap **Scan barcode** to check a book. Both use the online catalog. [Scanning while shopping](#scanning-while-shopping)
 
 ## Accounts and collections
@@ -95,7 +95,7 @@ Administrators and owners can publish a pending submission with one click. In **
 
 Administrators and owners can use **Catalog status** to find pending submissions, unpublished editions, and withdrawn editions. Open an edition for its submissions and audit history. Choose **Propose correction** to submit a revision. Withdrawing or restoring an edition requires a reason. Existing owners keep their copies when an edition is withdrawn.
 
-Under **Administration → Series & Story Arcs**, administrators and owners can add a series and its short code, rename it, or edit a story arc’s participating series and numbered parts. For a crossover such as *Day of Honor*, select every participating series on the arc and the applicable series on each part. Renaming a series or arc keeps its books linked. The same directory supplies the website, iPhone app, catalog workbooks and Buying Guide.
+Under **Administration → Series & Story Arcs**, administrators and owners can add a series and its short code, rename it, or edit a story arc’s participating series and numbered parts. For a crossover such as *Day of Honor*, select every participating series on the arc and the applicable series on each part. Renaming a series or arc keeps its books linked. The Book Catalog, catalog workbooks and Buying Guide use the same directory.
 
 **Administration → Reports** shows reports awaiting review, oldest first. The tab shows the open count. Inspect the reported edition or submission, then choose **Resolve report** to record the outcome and remove it from the queue.
 
@@ -103,7 +103,7 @@ Under **Administration → Series & Story Arcs**, administrators and owners can 
 
 ### Catalog workbooks
 
-Administrators and owners can download the approved, available editions from **Book Catalog → Catalog workbook** on the website or iPhone. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
+Administrators and owners can download the approved, available editions from **Book Catalog → Catalog workbook**. Use the blank Excel template to collect new titles from contributors. Each row describes one edition. An export includes the edition metadata and identifiers, including references to existing catalog covers.
 
 For new editions, enter a title, format, publisher and either an ISBN or a publisher/issue identifier. Add authors, series, story arc, and other details as available. To correct existing editions, edit the exported rows and keep their Edition ID, Work ID and Version. Blank cells preserve the current values. Enter **No story arc** to clear an assignment. Changing the arc also clears the previous part unless the row includes a new part number. If a row has gone stale, export it again before submitting the correction.
 
@@ -131,7 +131,7 @@ To share a cover, link to the book’s catalog page or a public collection. Cove
 
 ## Scanning while shopping
 
-Open Collection, Wishlist, Buying Guide or Book Catalog on your phone and tap **Scan barcode** beside search. Allow the camera and point it at the ISBN barcode. You can also enter a printed ISBN-10 or ISBN-13, including its hyphens and any final X. The website reads camera frames on the device and sends the decoded number to Starfleet Library for an online catalog lookup.
+Open Collection, Buying Guide or Book Catalog on your phone and tap **Scan barcode** beside search. Allow the camera and point it at the ISBN barcode. You can also enter a printed ISBN-10 or ISBN-13, including its hyphens and any final X. The website reads camera frames on the device and sends the decoded number to Starfleet Library for an online catalog lookup.
 
 Sign in to see how many copies of the scanned edition you own, whether it is on your wishlist, and any other editions of that work in your library. If the ISBN is missing from the catalog, **Check other editions** uses the same ISBN sources as the submission form to find its title and author, then suggests possible matches in your collection and wishlist. You can also search by title or submit the edition for community approval.
 

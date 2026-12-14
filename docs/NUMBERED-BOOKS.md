@@ -2,9 +2,13 @@
 
 ## Wishlist and Buying Guide
 
-On the website, open **Wishlist** and choose **Add from catalog**. On iPhone, tap **+**. Search for a title, author or ISBN, check the format and add the edition you want. Each wish stays linked to the approved catalog edition, so corrections to its details and cover appear on your wishlist.
+Open **Buying Guide** and choose **Add from catalog**. Search for a title, author or ISBN, check the format and add the edition you want. Each wish stays linked to the approved catalog edition, so corrections to its details and cover appear on your wishlist.
 
-The guide looks up missing volumes in the approved Book Catalog. A saved wish takes priority over other printings. Tap a matching title or cover to open the book. On the website, **View editions** lists other matches for that gap. If a matching edition is still missing from the catalog, the gap stays visible. A **Reference ISBN** comes from the numbered list or arc directory and may identify a different format. Printed guide cards omit the artwork to save space.
+**Shopping List** combines your wishes with missing titles in the series you choose. **Wishlist** shows all the copies you saved manually, including editions you've since acquired or that the current shopping filters hide. Open a saved copy to edit it, mark it owned or remove it. Removing a wish can leave the title on your shopping list if it still fills a gap.
+
+For a manual list, leave **Complete Series** empty and both optional suggestions off. To collect all of TNG, choose **The Next Generation** in **Complete Series**. The guide will include other series only when you save a wish for one, select another series to complete or enable extra suggestions.
+
+The guide looks up missing volumes in the approved Book Catalog. A saved wish takes priority over other printings. Tap a matching title or cover to open the book. **View editions** lists other matches for that gap. If a matching edition is still missing from the catalog, the gap stays visible. A **Reference ISBN** comes from the numbered list or arc directory and may identify a different format. Printed guide cards omit the artwork to save space.
 
 The **Buying Guide** groups titles by series. The count beside each heading updates as you search or filter. Within each series, wishlist entries appear first, then other missing titles in alphabetical order. A title can have several reasons and still appears only once. For example, a book on your wishlist can also fill a numbered gap and complete a story arc.
 
@@ -12,19 +16,19 @@ Search by a series name or abbreviation, such as **Deep Space Nine** or **DS9**.
 
 Choose **Series**, **Story / arc collection** or **Format** to narrow the list. On a phone, open **Filters** first. **Print editions only** shows paperback and hardcover needs. With **All formats** selected, switching it off keeps those print needs and includes needs from other formats. Owning an ebook can explain why you still see a missing print volume. Choose **E-book** or **Audiobook** to shop specifically for that format. A hardcover on your wishlist still appears if you own the paperback.
 
-**All series** checks numbered runs you have started. Choose a particular series to set an inclusive **First number** and **Last number**. The suggested classic Pocket Books ranges are TOS 1–97, TNG 1–63, DS9 1–27 and Voyager 1–21. You can choose a custom range for other series. When a range is invalid, the guide can still show wishlist and story-arc entries.
+Turn on **Numbered gaps** to check numbered runs you have started. Choose a particular series to set an inclusive **First number** and **Last number**. The suggested classic Pocket Books ranges are TOS 1–97, TNG 1–63, DS9 1–27 and Voyager 1–21. You can choose a custom range for other series. When a range is invalid, the guide can still show wishlist and story-arc entries.
 
 ### Complete Series
 
-Open **Buying Guide → Complete Series**, select one or more series and choose **Save choices**. On iPhone, open **Filters → Complete Series** and turn on the series you want. You can also manage these choices in **Profile**. They follow your account and start off for every series.
+Open **Buying Guide → Complete Series**, select one or more series and choose **Save choices**. Both **Numbered gaps** and **Story arc gaps** are optional and start off. These settings save to your account and are also available in **Profile**. **Reset filters** keeps these choices.
 
-The guide checks the approved catalog for missing titles in those series, including standalones and arcs you haven’t started. For example, choose **The Next Generation** to include unnumbered TNG books while keeping your usual Voyager gaps. **Publication classification** narrows the results to categories such as relaunch novels, young adult books or omnibuses. Number ranges and US or UK publisher preferences still apply to numbered runs.
+The guide checks the approved catalog for missing titles in those series, including standalones and arcs you haven’t started. **Publication classification** narrows the results to categories such as relaunch novels, young adult books or omnibuses. Number ranges apply only when **Numbered gaps** is on.
 
 With **Print editions only** on, a paperback or hardcover counts toward the goal. Owning only the ebook leaves a print gap when the catalog has a print edition. An omnibus can be a collectible title in its own right. Your saved wishes keep their chosen ISBNs. Turning a goal on or off leaves your wishlist and collection unchanged.
 
 ### Publisher and numbering preferences
 
-Choose **Numbering** and **Count copies from** in **Profile** or the **Buying Guide** filters. Both settings save automatically to your account and follow you between the website and iPhone. The Book Catalog retains each printing’s own series number.
+Choose **Numbering** and **Count copies from** in **Profile** or the **Buying Guide** filters. Both settings save automatically to your account and apply across devices. The Book Catalog retains each printing’s own series number.
 
 | Setting | What the guide checks |
 | --- | --- |
@@ -45,7 +49,7 @@ Open an approved edition, choose **Propose correction** and review **Series** an
 
 ## Titan Books references
 
-The [UK reference](../src/StarfleetLibrary.Server/wwwroot/shared/titan-novels.tsv) contains series ID, Titan number, title, UK ISBN-13 and Pocket number. The website and iPhone share it. It supplies shopping references only and creates no catalog entries.
+The [UK reference](../src/StarfleetLibrary.Server/wwwroot/shared/titan-novels.tsv) contains series ID, Titan number, title, UK ISBN-13 and Pocket number. The guide uses it for shopping references only. It creates no catalog entries.
 
 The [Titan reprints bibliography](https://en.wikipedia.org/wiki/List_of_Star_Trek_novels#Star_Trek_reprints_(1987%E2%80%931993)) lists 62 Original Series reprints. [UK and US edition listings](https://www.porcupinebooks.co.uk/StarTrek.htm) corroborate individual numbers. The unnumbered Giant Novels and the separate [Star Trek Adventures reprints of Bantam books](https://en.wikipedia.org/wiki/List_of_Star_Trek_novels#Star_Trek_Adventures_reprints_(1993%E2%80%931995)) have no place in that sequence.
 
@@ -99,7 +103,7 @@ A lookup can supply a title and author even if the numbering request times out o
 
 ## Multi-part story arcs
 
-In **Buying guide → Filters**, select a **Story / arc collection** to see its missing parts, including sets you have yet to start. With **All story arcs**, the guide suggests gaps in sets you have started in the selected format. The arc list follows the selected series. Choose **All series** to see every arc and check an entire crossover set.
+Turn on **Story arc gaps** to include missing parts of arcs you have started in the selected format. Use **Story / arc collection** to check a specific arc, even if you have yet to start it. The arc list follows the selected series. Choose **All series** to see every arc and check an entire crossover set.
 
 Story-arc parts have their own numbering. For example, *The First Virtue* is Double Helix part 6 and TNG #56. A complete omnibus assigned to the arc with part 0 fills every part when its format matches your shopping filters. An ebook omnibus still leaves gaps in a paperback search.
 

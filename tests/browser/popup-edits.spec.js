@@ -43,6 +43,7 @@ test('a changed definition can be kept, reverted or discarded', async ({page, co
 test('browser Back preserves the draft when staying and navigates when discarding', async ({page, context, baseURL}) => {
   await signIn(context,baseURL);
   await page.goto('/?view=catalog');
+  await page.getByRole('button',{name:'Buying Guide',exact:true}).click();
   await page.getByRole('button',{name:'Wishlist',exact:true}).click();
   await page.getByRole('button',{name:'Submit a book',exact:true}).click();
   const title = page.locator('#definition-form').getByLabel('Title',{exact:true});
@@ -51,10 +52,11 @@ test('browser Back preserves the draft when staying and navigates when discardin
   await expect(page).toHaveURL(/view=wishlist/);
   await expect(title).toHaveValue('Still editing');
   await discardPrompt(page,()=>page.evaluate(()=>history.back()),true);
-  await expect(page.getByRole('heading',{name:'Book Catalog',exact:true})).toBeVisible();
+  await expect(page).toHaveURL(/view=guide/);
+  await expect(page.getByRole('button',{name:'Shopping List',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(title).toBeHidden();
   await page.goForward();
-  await expect(page.getByRole('heading',{name:'Wishlist',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Wishlist',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 
 test('report validation and failed saves retain edits, successful save closes cleanly', async ({page, context, baseURL}) => {

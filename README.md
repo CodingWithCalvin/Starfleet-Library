@@ -1,20 +1,18 @@
 # Starfleet Library
 
-Track Star Trek books and comics on the web and in the native Swift iPhone app. Sign in with your library email and password to open your collection and wishlist on either. Collections start private. [Open Starfleet Library](https://starfleetlibrary.app/)
+Track Star Trek books and comics in a browser on your phone, tablet or computer. Sign in with your library email and password to open your collection and wishlist. Collections start private. [Open Starfleet Library](https://starfleetlibrary.app/)
 
 ## Use it on iPhone
 
-The native iPhone app uses SwiftUI, the iPhone camera and the same account, catalog and collections as the website. A GitHub-hosted Mac builds an unsigned device IPA for personal signing and sideloading. [Build, test and install the iPhone app](ios/README.md)
-
-You can also open Starfleet Library in Safari and choose **Share → Add to Home Screen**. [Safari setup](docs/COMMUNITY-LIBRARY.md#signing-in-on-iphone)
+Open Starfleet Library in Safari and choose **Share → Add to Home Screen** for quick access while shopping. [Safari setup](docs/COMMUNITY-LIBRARY.md#signing-in-on-iphone)
 
 ## Your library
 
 - Search by title, author or ISBN. Filter by series, story arc, format or publication type and browse covers, cards or a table.
 - Keep separate copies and formats of a book. Each copy has its own reading progress, rating and notes. You can also grade each owned paperback or hardcover from Poor to Mint. In cover view, format badges show how many copies you own.
 - Choose a public collection address such as `/u/excelsior`. Members can send friend requests from a public shelf or exchange friend codes to connect privately. [Friends and collection sharing](docs/COMMUNITY-LIBRARY.md#friends-and-public-collections)
-- In **Wishlist**, search the approved Book Catalog by title, author or ISBN and save the edition you want.
-- The **Buying Guide** combines your wishlist with gaps in numbered series and story arcs. Choose [Complete Series](docs/NUMBERED-BOOKS.md#complete-series) to track every missing catalog title in selected series. Filter by format or publication type and print the guide or wishlist from the browser.
+- Open **Buying Guide → Add from catalog** to save a specific edition by title, author or ISBN. Switch to **Wishlist** to edit those saved copies.
+- The **Shopping List** combines your wishes with missing titles from the series you select in [Complete Series](docs/NUMBERED-BOOKS.md#complete-series). Turn on **Numbered gaps** or **Story arc gaps** for extra suggestions. Filter and print either view.
 - On your phone, choose **Scan barcode** beside search and allow camera access to check the edition in your hand. You can also type its ISBN. The website shows the formats you own and any wishlist match. [Scanning while shopping](docs/COMMUNITY-LIBRARY.md#scanning-while-shopping)
 
 ## Import a spreadsheet

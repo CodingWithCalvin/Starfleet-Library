@@ -1,6 +1,17 @@
 import {expect, test} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 
+async function mockGuidePreferences(page, sources = {}) {
+  const guidePreferences = {numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],
+    includeNumberedGaps:false,includeStoryGaps:false,...sources};
+  await page.route('**/api/account/profile', route=>route.fulfill({json:{guidePreferences}}));
+  await page.route('**/api/account/profile/guide', route=>{
+    Object.assign(guidePreferences,route.request().postDataJSON());
+    return route.fulfill({json:guidePreferences});
+  });
+  return guidePreferences;
+}
+
 async function catalog(page) {
   const workId=randomUUID();
   const edition = (format,isbn,cover) => ({
@@ -22,7 +33,9 @@ async function mockCatalog(page,editions,copies) {
   await page.route('**/api/collection', async route=>{
     if (route.request().method()==='POST') {
       const copy=route.request().postDataJSON();
-      copies.push(copy);
+      const existing = copies.find(c => c.id === copy.id);
+      if (existing) Object.assign(existing,copy);
+      else copies.push(copy);
       await route.fulfill({json:copy});
     } else await route.fulfill({json:{copies,editions:editions.filter(e=>copies.some(c=>c.editionId===e.id)),withdrawn:[]}});
   });
@@ -36,6 +49,67 @@ async function mockCatalog(page,editions,copies) {
   await page.route('**/api/covers/*',route=>route.fulfill({contentType:'image/svg+xml',
     body:'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="180"><rect width="120" height="180" fill="#184676"/><text x="12" y="45" fill="white">The Test Run</text></svg>'}));
 }
+
+test('the Buying Guide keeps saved editions editable separately from automatic recommendations', async ({page})=>{
+  const {hardback,paperback,ebook,copies}=await catalog(page);
+  const settings=await mockGuidePreferences(page);
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const cards=page.getByRole('article');
+  const choices=page.getByRole('dialog');
+  const goals=page.getByRole('button',{name:/^Complete Series/});
+  const numbered=page.getByRole('checkbox',{name:'Numbered gaps'});
+  const stories=page.getByRole('checkbox',{name:'Story arc gaps'});
+  await page.setViewportSize({width:320,height:810});
+  await page.goto('/?view=guide');
+  await expect(page.getByRole('heading',{name:'Start your shopping list'})).toBeVisible();
+  await expect(numbered).not.toBeChecked();
+  await expect(stories).not.toBeChecked();
+  await expect(button('Shopping List')).toHaveAttribute('aria-pressed','true');
+  await button('Add from catalog').click();
+  await choices.locator('.shopping-row').filter({hasText:hardback.metadata.isbn}).getByText('Add to wishlist').click();
+  await expect(choices.getByText('On your wishlist')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText(hardback.metadata.isbn);
+  await expect(page.locator('#wish-count')).toHaveText('1');
+  await goals.click();
+  await choices.getByLabel('The Next Generation',{exact:true}).check();
+  await button('Save choices').click();
+  await expect(goals).toContainText('The Next Generation');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText(hardback.metadata.isbn);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await button('Wishlist').click();
+  await expect(button('Wishlist')).toHaveAttribute('aria-pressed','true');
+  await expect(goals).toHaveCount(0);
+  await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('table');
+  await page.getByRole('row').filter({hasText:hardback.metadata.isbn}).getByRole('button',{name:'The Test Run'}).click();
+  await expect(choices.getByLabel('In my library')).toHaveValue('1');
+  page.once('dialog', d => d.accept());
+  await button('Remove this copy').click();
+  await expect(page.getByRole('heading',{name:'Your wishlist is empty'})).toBeVisible();
+  await button('Shopping List').click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Complete Series');
+  await expect(cards).toContainText(paperback.metadata.isbn);
+  await expect(cards).not.toContainText('On your wishlist');
+  await expect(page.locator('#wish-count')).toHaveText('0');
+  expect(copies.filter(c=>!c.deleted).map(c=>c.editionId)).toEqual([ebook.id]);
+  await stories.check();
+  await expect.poll(()=>settings.includeStoryGaps).toBe(true);
+  await numbered.check();
+  await expect.poll(()=>settings.includeNumberedGaps).toBe(true);
+  await page.reload();
+  await expect(stories).toBeChecked();
+  await expect(numbered).toBeChecked();
+  await expect(goals).toContainText('The Next Generation');
+  await page.route('**/api/account/profile/guide',r=>r.fulfill({status:400,json:{error:'Try again.'}}));
+  await stories.uncheck();
+  await expect(stories).toHaveAccessibleDescription(/Try again/);
+  await expect(stories).toBeChecked();
+  await expect(numbered).toBeChecked();
+  expect(settings.completeSeries).toEqual([1]);
+});
 
 test('Wishlist searches approved editions, saves the chosen ISBN once and displays the cover in table view', async ({page})=>{
   const {hardback,copies}=await catalog(page);
@@ -62,6 +136,7 @@ test('Wishlist searches approved editions, saves the chosen ISBN once and displa
 
 test('a print gap uses its catalog edition and offers other printings without substituting the owned ebook',async({page})=>{
   const {paperback,hardback,ebook,copies}=await catalog(page);
+  await mockGuidePreferences(page,{includeNumberedGaps:true});
   await page.goto('/?view=guide');
   await page.getByRole('combobox',{name:'Series',exact:true}).selectOption('1');
   const search=page.getByRole('searchbox',{name:'Search titles, authors or ISBNs'});
@@ -107,12 +182,7 @@ test('Titan #46 is a printing of Pocket #54 and never replaces Pocket #46',async
   const cry=paperback('The Cry of the Onlies','Judy Klass','Pocket Books','46','9780671681678');
   const copies=[];
   await mockCatalog(page,[titan,pocket,cry],copies);
-  let guidePreferences = {numbering:'pocket', preferredPublisherOnly:false};
-  await page.route('**/api/account/profile', route=>route.fulfill({json:{guidePreferences}}));
-  await page.route('**/api/account/profile/guide', route=>{
-    guidePreferences=route.request().postDataJSON();
-    return route.fulfill({json:guidePreferences});
-  });
+  await mockGuidePreferences(page,{includeNumberedGaps:true});
   await page.goto('/?view=guide');
   await page.getByRole('combobox',{name:'Series',exact:true}).selectOption('0');
   const cards=page.getByRole('article');
@@ -185,12 +255,7 @@ test('Complete Series saves multiple goals, uses the catalog and keeps wishes in
   const owned=book('In print',1);
   const copies=[{id:randomUUID(),editionId:wish.id,ownership:1},{id:randomUUID(),editionId:owned.id,ownership:0}];
   await mockCatalog(page,[paperback,other,wish,owned,book('Digital exclusive',1,{format:2})],copies);
-  let guidePreferences={numbering:'pocket',preferredPublisherOnly:false,completeSeries:[]};
-  await page.route('**/api/account/profile',r=>r.fulfill({json:{guidePreferences}}));
-  await page.route('**/api/account/profile/guide',r=>{
-    guidePreferences={...guidePreferences,...r.request().postDataJSON()};
-    return r.fulfill({json:guidePreferences});
-  });
+  const guidePreferences=await mockGuidePreferences(page);
   await page.setViewportSize({width:375,height:770});
   await page.goto('/?view=guide');
   const cards=page.getByRole('article');
@@ -207,6 +272,7 @@ test('Complete Series saves multiple goals, uses the catalog and keeps wishes in
   await save.click();
   await expect(dialog).toBeHidden();
   expect(guidePreferences.completeSeries).toEqual([1,3]);
+  await expect(goals).toContainText('TNG, VOY');
   await expect(cards).toHaveCount(3);
   await expect(cards.filter({hasText:'Standalone'})).toContainText('Complete Series. You’re collecting every title in The Next Generation.');
   await expect(cards.filter({hasText:'Saved wish'})).toHaveCount(1);
@@ -233,6 +299,7 @@ test('Complete Series saves multiple goals, uses the catalog and keeps wishes in
 
 test('a catalog outage leaves the shelf and reference gaps usable',async({page})=>{
   const {copies,hardback}=await catalog(page);
+  await mockGuidePreferences(page,{includeNumberedGaps:true});
   copies.push({id:randomUUID(),editionId:hardback.id,ownership:1,notes:''});
   await page.route('**/api/catalog/shopping',route=>route.fulfill({status:503,json:{}}));
   await page.goto('/?view=guide');

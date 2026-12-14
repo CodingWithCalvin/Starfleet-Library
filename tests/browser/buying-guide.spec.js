@@ -1,6 +1,12 @@
 import {expect, test} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 
+async function mockGuideSources(page, sources) {
+  const guidePreferences = {numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],
+    includeNumberedGaps:false,includeStoryGaps:false,...sources};
+  await page.route('**/api/account/profile', route => route.fulfill({json:{guidePreferences}}));
+}
+
 test('the checklist fits wide, tablet, phone and three-column printed pages', async ({page,browserName}, testInfo) => {
   const editions = Array.from({length:120}, (_, i) => {
     const sequence = String(i + 1).padStart(3,'0');
@@ -78,7 +84,7 @@ test('series headings count distinct titles, place wishes first and follow filte
   // Only Ancient Blood is owned. The other editions are on the wishlist.
   const copies = editions.map(({id},index) => ({id:randomUUID(),editionId:id,ownership:index === 0 ? 0 : 1}));
   await page.route('**/api/account', route => route.fulfill({json:{member:{id:randomUUID(),displayName:'Shopper',hasPassword:true}}}));
-  await page.route('**/api/account/profile', route => route.fulfill({json:{guidePreferences:{numbering:'pocket',preferredPublisherOnly:false}}}));
+  await mockGuideSources(page,{includeStoryGaps:true});
   await page.route('**/api/catalog/shopping', route => route.fulfill({json:{editions}}));
   await page.route('**/api/collection', route => route.fulfill({json:{editions,copies,withdrawn:[]}}));
   await page.goto('/?view=guide');
@@ -129,6 +135,7 @@ test('series headings count distinct titles, place wishes first and follow filte
 });
 
 test('a Day of Honor paperback starts the crossover when shopping for DS9 books', async ({page}) => {
+  await mockGuideSources(page,{includeStoryGaps:true});
   const id = randomUUID();
   const edition = {id, workId:randomUUID(), version:1, metadata:{title:'Ancient Blood', authors:'Diane Carey',
     isbn:'9780671002381', series:1, kind:0, format:0, bookNumber:'', storyArcId:'day-of-honor', storyArcPart:1}};
@@ -162,6 +169,7 @@ test('a Day of Honor paperback starts the crossover when shopping for DS9 books'
 });
 
 test('shopping list explains overlapping reasons, preserves print gaps and reconciles digital filters', async ({page}) => {
+  await mockGuideSources(page,{includeNumberedGaps:true,includeStoryGaps:true});
   const editions = [], copies = [];
   function add(title, isbn, format, ownership, bookNumber = '', storyArcPart = null) {
     const editionId = randomUUID();
