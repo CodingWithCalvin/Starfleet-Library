@@ -489,10 +489,7 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .HasColumnType("nvarchar(1000)");
 
                     b.PrimitiveCollection<string>("CompleteSeries")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("nvarchar(max)")
-                        .HasDefaultValueSql("'[]'");
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("FavoriteSeries")
                         .IsRequired()

@@ -54,12 +54,24 @@ internal static class ProfileChecks
         }
         Check(HasGuide(initial, "pocket", false), "New members must use Pocket numbering and accept any publisher.");
         var guidePath = Path + "/guide";
+        // Existing profiles receive a null column when Complete Series is added without a backfill.
+        db.MemberProfiles.Add(new MemberProfile { MemberId = member.Id, CompleteSeries = null,
+            UseTitanNumbering = true, PreferredPublisherOnly = true, Bio = "Existing profile" });
+        await db.SaveChangesAsync();
+        Check(HasGuide(await Read(await client.GetAsync(Path)), "titan", true),
+            "An upgraded profile should retain its guide settings and start with no series goals.");
+        var legacy = await Read(await client.PutAsJsonAsync(guidePath, new { numbering = "titan", preferredPublisherOnly = true }));
+        Check(legacy.GetProperty("completeSeries").GetArrayLength() == 0 && legacy.GetProperty("numbering").GetString() == "titan" &&
+            legacy.GetProperty("preferredPublisherOnly").GetBoolean(), "An older client must receive empty goals for an upgraded profile.");
         var uk = new { numbering = "titan", preferredPublisherOnly = true, completeSeries = new[] { 1, 0, 1 } };
         Check((await visitor.PutAsJsonAsync(guidePath, uk)).StatusCode == HttpStatusCode.Unauthorized, "Anonymous guide updates must be rejected.");
         var updated = await Read(await client.PutAsJsonAsync(guidePath, uk));
         Check(updated.GetProperty("numbering").GetString() == "titan" && updated.GetProperty("preferredPublisherOnly").GetBoolean() &&
             updated.GetProperty("completeSeries").EnumerateArray().Select(id => id.GetInt32()).SequenceEqual([0, 1]),
             "Guide update failed to return distinct series goals in stable order.");
+        var upgraded = await Read(await client.GetAsync(Path));
+        Check(HasGuide(upgraded, "titan", true, 0, 1) && upgraded.GetProperty("bio").GetString() == "Existing profile",
+            "An upgraded profile could not save its first goals without losing other preferences.");
         using var invalidGoal = await client.PutAsJsonAsync(guidePath, new { numbering = "pocket", preferredPublisherOnly = false,
             completeSeries = new[] { 1, 999999 } });
         Check(invalidGoal.StatusCode == HttpStatusCode.BadRequest &&

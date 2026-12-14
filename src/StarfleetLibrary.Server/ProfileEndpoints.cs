@@ -90,7 +90,7 @@ public static class ProfileEndpoints
         if (input.CompleteSeries is { } series) profile.CompleteSeries = series.Distinct().Order().ToArray();
         profile.Revision = Guid.NewGuid();
         await db.SaveChangesAsync(ct);
-        return Results.Ok(input with { CompleteSeries = profile.CompleteSeries });
+        return Results.Ok(input with { CompleteSeries = profile.CompleteSeries ?? [] });
     }
 
     private static async Task<MemberProfile> GetOrCreate(LibraryDatabase db, Guid id, CancellationToken ct)
