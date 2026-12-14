@@ -57,7 +57,7 @@ for (const view of Object.keys(pageLayouts)) {
     if (layoutValues.includes(saved)) pageLayouts[view] = saved;
   } catch {}
 }
-const state = {account:null, editions:[], shopping:[], catalogDefinitions:[], copies:[], ownEditions:[], withdrawn:[], proposals:[], arcs:[], novels:[], view:'catalog', filters:{}, generation:0};
+const state = {account:null, editions:[], shopping:[], catalogDefinitions:[], copies:[], ownEditions:[], withdrawn:[], proposals:[], arcs:[], novels:[], view:null, filters:{}, generation:0};
 const passwordLink = readPasswordLink();
 const passwords = passwordDialogs({api, modal, busy, finishSignIn, rememberDestination, refreshAccount});
 const memberMenu = accountMenu(() => passwords.login());
@@ -450,7 +450,7 @@ async function navigate(view, push=true) {
     return;
   }
   if(view!=='catalog'&&!(view==='shared'&&sharedRoute?.type!=='friend')&&!state.account?.member){renderSignIn();return;}
-  $('#content').innerHTML='<p class="empty">Loading…</p>';
+  $('#content').innerHTML='<p class="empty" role="status">Loading…</p>';
   try {
     if(view==='profile'){
       const member=state.account.member;
@@ -1990,11 +1990,14 @@ async function loadPage() {
   clearCollectionProfile();
   state.shared=null;
   hidePublicFriendship();
+  $('.header-actions').hidden = true;
+  $('#page-heading').hidden = true;
+  $('nav').inert = true;
   $('#account-button').disabled = true;
   $('#shopping-tools').hidden=true;$('#controls').hidden=true;$('#submit-book').hidden=true;$('#wishlist-add').hidden=true;$('#share-collection').hidden=true;$('#guide-actions').hidden=true;
-  $('#page-title').textContent='Starfleet Library';$('#page-description').textContent='';$('#result-count').textContent='';
+  $('#result-count').textContent='';
   message('');
-  $('#content').innerHTML = '<p class="empty">Loading the library…</p>';
+  $('#content').innerHTML = '<p class="empty" role="status">Loading…</p>';
   try {
     await loadInitialView();
     $('#account-button').disabled = false;
@@ -2011,7 +2014,11 @@ async function loadInitialView() {
   $('#classification').innerHTML=choiceOptions(publicationChoices,'All classifications');
   $('#format').innerHTML=options(formats,'All formats');$('#reading').innerHTML=options(readingStates,'All reading states');
   // Preserve filters separately for each view; opening and closing details never resets them.
-  restoreFilters();const query=new URLSearchParams(location.search);
+  if (state.view) restoreFilters();
+  const query = new URLSearchParams(location.search);
+  $('.header-actions').hidden = false;
+  $('#page-heading').hidden = false;
+  $('nav').inert = false;
   await navigate(viewFromLocation(query.has('definition')?'catalog':account.member?'collection':'catalog'),false);
   if(query.has('definition')){
     const id=query.get('definition');
