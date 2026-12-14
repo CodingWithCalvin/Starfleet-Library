@@ -21,7 +21,7 @@ On the website, choose **Import Collection** and download the Excel template. En
 
 ## Community catalog
 
-Use **Incomplete Metadata** to find approved editions that need corrections. Choose a series such as **The Next Generation (TNG)**, narrow the list by missing field, or search by title, author, ISBN, publisher identifier or series. The filters apply across all pages and stay in place while you review a correction.
+Use **Incomplete Metadata** to find approved editions that need corrections. To focus on TNG novels without covers, choose **The Next Generation (TNG)** under **Series**, **Books** under **Type**, **All novels** under **Publication classification** and **Cover image** under **Missing field**. You can also search by title, author, ISBN, publisher identifier or series. This browser remembers your search and filters separately for each account. **Reset filters** clears the saved choices.
 
 Administrators and owners can export the approved catalog to Excel or import contributed book details under **Book Catalog → Catalog workbook**. Imported editions and corrections enter the review queue. [Working with catalog workbooks](docs/COMMUNITY-LIBRARY.md#catalog-workbooks)
 

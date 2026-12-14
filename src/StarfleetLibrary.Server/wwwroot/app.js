@@ -1,4 +1,4 @@
-import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationChoices, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
+import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
 import {setSeriesReferences} from './shared/series.js';
 import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-groups';
 import {guideCard, shoppingPicker} from './shopping.js?v=guide-order';
@@ -14,7 +14,8 @@ import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile,
 import {escape, memberIdentity} from './member-avatar.js';
 import {authorField as authorPickerField, authorPicker, authorLinks, authorOptions, loadAuthors} from './author-picker.js';
 import {publisherDirectory, publisherField, publisherPicker} from './publisher-picker.js';
-import {showIncompleteMetadata} from './incomplete-metadata.js?v=filters';
+import {showIncompleteMetadata} from './incomplete-metadata.js?v=remember-filters';
+import {choiceOptions, classificationOptions, kindOptions} from './filter-options.js';
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
 import {renderCatalogTable, toggleCatalogWork} from './catalog-table.js';
 import {reviewMetadata} from './review-metadata.js';
@@ -22,11 +23,6 @@ import {editCover} from './cover-editor.js';
 import {watchPopupForm, forgetPopupForm, mayLeavePopup, beginPopupSave, sendingPopupChanges} from './popup-edits.js';
 
 const $ = selector => document.querySelector(selector);
-function choiceOptions(entries, prompt) {
-  const choices = [...entries].sort((a, b) => compareLabels(a[1], b[1]));
-  if (prompt !== undefined) choices.unshift(['', prompt]);
-  return choices.map(([value, label]) => `<option value="${escape(value)}">${escape(label)}</option>`).join('');
-}
 const options = (labels, prompt) => choiceOptions(labels.entries(), prompt);
 const copyConditions=['Poor','Fair','Good','Very Good','Near Mint','Mint'];
 const physicalFormat = format => format === 0 || format === 1;
@@ -477,7 +473,7 @@ async function navigate(view, push=true) {
     }
     if(view==='incomplete'){
       await showIncompleteMetadata($('#content'), $('#result-count'), api, () => generation===state.generation,
-        filters().metadata ??= {});
+        filters().metadata ??= {}, state.account.member.id);
       return;
     }
     if(view==='shared'){
@@ -2012,7 +2008,8 @@ async function loadPage() {
 async function loadInitialView() {
   const [account,directory]=await Promise.all([api('/api/account'),api('/api/catalog/references')]);
   applyAccount(account);applyReferences(directory);
-  $('#classification').innerHTML=choiceOptions(publicationChoices,'All classifications');
+  $('#kind').innerHTML=kindOptions;
+  $('#classification').innerHTML=classificationOptions;
   $('#format').innerHTML=options(formats,'All formats');$('#reading').innerHTML=options(readingStates,'All reading states');
   // Preserve filters separately for each view; opening and closing details never resets them.
   if (state.view) restoreFilters();

@@ -22,7 +22,8 @@ internal static class IncompleteCatalogChecks
         using var denied = await guest.GetAsync(Url);
         Check(denied.StatusCode == HttpStatusCode.Unauthorized, "Anonymous visitors entered metadata review.");
         foreach (var invalid in new[] { "?reason=storyArcId", "?skip=-1", "?take=0", "?take=101",
-            "?series=-1", "?series=2147483647", "?search=" + new string('x', 201) })
+            "?series=-1", "?series=2147483647", "?search=" + new string('x', 201),
+            "?kind=-1", "?kind=2", "?classification=14", "?classification=novel", "?classification=00" })
         {
             using var response = await member.GetAsync(Url + invalid);
             Check(response.StatusCode == HttpStatusCode.BadRequest, "The queue accepted an invalid filter or page.");
@@ -117,5 +118,40 @@ internal static class IncompleteCatalogChecks
         Check((await PageAsync($"?series={(int)TrekSeries.Titan}&search=TitanReview")).Items.Single().Edition.Id == branded.Id &&
             (await PageAsync($"?series={(int)TrekSeries.Other}&search=TitanReview")).Total == 0,
             "The series filter disagreed with the catalog's title-prefix classification.");
+
+        const string prefix = "?search=ClassificationFixture";
+        var sample = empty with { Title = "Classification fixture", BookNumber = "# 12" };
+        var examples = Enum.GetValues<PublicationType>().ToDictionary(type => type, type => Add(sample with
+        {
+            PublicationType = type,
+            Kind = type == PublicationType.Comic ? BookKind.Comic : BookKind.Book,
+            BookNumber = type switch { PublicationType.Novel => "1001", PublicationType.OriginalNovel => "", _ => sample.BookNumber },
+            IsYoungAdult = type is PublicationType.FilmNovelization or PublicationType.Comic,
+            IsRelaunch = type is PublicationType.OriginalNovel or PublicationType.Novella
+        }));
+        var arcOmnibus = Add(sample with { StoryArcId = "day-of-honor", StoryArcPart = 0 });
+        await db.SaveChangesAsync();
+
+        async Task Expect(string filter, params Definition[] expected)
+        {
+            var matches = await PageAsync(prefix + filter);
+            Check(matches.Total == expected.Length && matches.Items.Select(i => i.Edition.Id).ToHashSet().SetEquals(expected.Select(d => d.Id)),
+                $"Incorrect Incomplete Metadata results for {filter}.");
+        }
+        foreach (var (type, example) in examples)
+            await Expect($"&classification={(int)type}", type == PublicationType.Omnibus ? [example, arcOmnibus] : [example]);
+
+        await Expect("&kind=1", examples[PublicationType.Comic]);
+        await Expect("&kind=0&classification=1");
+        await Expect("&classification=novels", examples[PublicationType.Novel], examples[PublicationType.OriginalNovel],
+            examples[PublicationType.EpisodeNovelization], examples[PublicationType.FilmNovelization]);
+        await Expect("&classification=numbered", examples[PublicationType.EpisodeNovelization], examples[PublicationType.FilmNovelization]);
+        await Expect("&classification=young-adult", examples[PublicationType.Comic], examples[PublicationType.FilmNovelization]);
+        await Expect("&classification=relaunch", examples[PublicationType.OriginalNovel], examples[PublicationType.Novella]);
+        await Expect("&classification=young-adult&kind=0&reason=cover&series=1", examples[PublicationType.FilmNovelization]);
+        var numbered = await PageAsync(prefix + "&kind=0&classification=numbered&series=1&reason=cover&skip=1&take=1");
+        Check(numbered.Total == 2 && numbered.Items.Length == 1, "Classification was not applied before counting and paging.");
+        Check((await PageAsync("?kind=1&classification=novels")).Total == 0,
+            "Books and comics were mixed when no text or series filters were selected.");
     }
 }

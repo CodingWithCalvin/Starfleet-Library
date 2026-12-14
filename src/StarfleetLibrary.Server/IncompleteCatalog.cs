@@ -8,11 +8,16 @@ internal static class IncompleteCatalog
 {
     private sealed record ReviewItem(CatalogEdition Edition, List<string> Reasons);
 
-    internal static async Task<IResult> List(string? reason, int? series, string? search, int? skip, int? take,
-        LibraryDatabase db, CancellationToken ct)
+    internal static async Task<IResult> List(string? reason, int? series, string? search, int? kind, string? classification,
+        int? skip, int? take, LibraryDatabase db, CancellationToken ct)
     {
         if (reason is not (null or "" or "authors" or "authorCredits" or "cover" or "identifier" or "pageCount" or "publicationYear" or "publisher"))
             return Results.BadRequest(new { field = "reason", error = "Choose a known missing field." });
+        if (kind is int value && !Enum.IsDefined((BookKind)value))
+            return Results.BadRequest(new { field = "kind", error = "Choose books or comics." });
+        var matchesPublication = PublicationFilter(classification);
+        if (matchesPublication is null)
+            return Results.BadRequest(new { field = "classification", error = "Choose a known publication classification." });
         if (skip < 0) return Results.BadRequest(new { field = "skip", error = "The page offset must be zero or greater." });
         if (take is < 1 or > 100) return Results.BadRequest(new { field = "take", error = "Request between 1 and 100 editions." });
 
@@ -29,6 +34,8 @@ internal static class IncompleteCatalog
 
         bool Matches(EditionMetadata metadata)
         {
+            if (kind.HasValue && (int)metadata.Kind != kind) return false;
+            if (!matchesPublication(metadata)) return false;
             if (references is null) return true;
             // Match the catalog's title-prefix rule only for editions filed under Other.
             var main = metadata.Series == TrekSeries.Other
@@ -61,6 +68,30 @@ internal static class IncompleteCatalog
         var covers = await WorkCovers.ResolveAsync(db, page.Select(item => item.Edition.WorkId), ct);
         return Results.Ok(new { total, items = page.Select(item => item with {
             Edition = item.Edition with { FeaturedCoverAssetId = covers.GetValueOrDefault(item.Edition.WorkId) } }) });
+    }
+
+    // Keep the server-side queue consistent with publicationChoices and matchesPublication in shared/catalog.js.
+    private static Predicate<EditionMetadata>? PublicationFilter(string? choice)
+    {
+        static bool Omnibus(EditionMetadata m) => m.PublicationType == PublicationType.Omnibus ||
+            (m.StoryArcId != "none" && m.StoryArcPart == 0);
+        static bool Novel(EditionMetadata m) => m.Kind == BookKind.Book && !Omnibus(m) &&
+            m.PublicationType is PublicationType.Novel or PublicationType.OriginalNovel or
+                PublicationType.EpisodeNovelization or PublicationType.FilmNovelization;
+
+        return choice switch
+        {
+            null or "" => _ => true,
+            "novels" => Novel,
+            "numbered" => m => Novel(m) && NumberedBooks.ParseNumber(m.BookNumber) is not null,
+            "young-adult" => m => m.IsYoungAdult == true,
+            "relaunch" => m => m.IsRelaunch == true,
+            "0" => m => m.PublicationType == PublicationType.Novel && !Omnibus(m),
+            "8" => Omnibus,
+            _ when int.TryParse(choice, out var id) && choice == id.ToString() && Enum.IsDefined((PublicationType)id)
+                => m => m.PublicationType == (PublicationType)id,
+            _ => null
+        };
     }
 
     private static List<string> Missing(EditionMetadata metadata)
