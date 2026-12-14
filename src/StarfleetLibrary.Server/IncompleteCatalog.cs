@@ -8,25 +8,52 @@ internal static class IncompleteCatalog
 {
     private sealed record ReviewItem(CatalogEdition Edition, List<string> Reasons);
 
-    internal static async Task<IResult> List(string? reason, int? skip, int? take, LibraryDatabase db, CancellationToken ct)
+    internal static async Task<IResult> List(string? reason, int? series, string? search, int? skip, int? take,
+        LibraryDatabase db, CancellationToken ct)
     {
         if (reason is not (null or "" or "authors" or "authorCredits" or "cover" or "identifier" or "pageCount" or "publicationYear" or "publisher"))
             return Results.BadRequest(new { field = "reason", error = "Choose a known missing field." });
         if (skip < 0) return Results.BadRequest(new { field = "skip", error = "The page offset must be zero or greater." });
         if (take is < 1 or > 100) return Results.BadRequest(new { field = "take", error = "Request between 1 and 100 editions." });
 
+        var text = search?.Trim() ?? "";
+        if (text.Length > 200) return Results.BadRequest(new { field = "search", error = "Search is too long." });
+        var references = series.HasValue || text.Length > 0 ? await ReferenceDirectory.ReadAsync(db, ct) : null;
+        if (series is int id && references?.FindSeries((TrekSeries)id) is null)
+            return Results.BadRequest(new { field = "series", error = "Choose a known series." });
+
+        var key = CatalogSearch.SearchKey(text);
+        var isbn = IsbnUtility.Canonical(key);
+        bool Contains(string? value) => !string.IsNullOrEmpty(value) && CatalogSearch.SearchKey(value).Contains(key, StringComparison.Ordinal);
+        var matchingSeries = references?.Series.Where(s => Contains(s.Code) || Contains(s.Name)).Select(s => s.Id).ToHashSet();
+
+        bool Matches(EditionMetadata metadata)
+        {
+            if (references is null) return true;
+            // Match the catalog's title-prefix rule only for editions filed under Other.
+            var main = metadata.Series == TrekSeries.Other
+                ? BookClassification.MainSeries(new Book { Title = metadata.Title }, references)
+                : metadata.Series;
+            if (series.HasValue && series != (int)main) return false;
+            if (text.Length == 0) return true;
+            return key.Length > 0 && (matchingSeries!.Contains((int)main) || Contains(metadata.Title) || Contains(metadata.Authors) ||
+                Contains(metadata.Isbn) || Contains(metadata.PublisherIdentifier) || Contains(metadata.BookNumber) ||
+                isbn != null && IsbnUtility.Canonical(metadata.Isbn) == isbn);
+        }
+
         var offset = skip ?? 0;
         var limit = take ?? 50;
         var total = 0;
         var page = new List<ReviewItem>(limit);
         // Evaluate the approved metadata in one ordered stream on both providers. Only the requested page is retained.
-        var active = db.Definitions.AsNoTracking().Where(d => d.Version > 0 && !d.Withdrawn && d.ApprovedMetadata != null)
+        var active = LinkedEditions.Available(db)
             .OrderBy(d => d.Title).ThenBy(d => d.Id).Select(d => new { d.Id, d.WorkId, d.Version, d.ApprovedMetadata });
         await foreach (var row in active.AsAsyncEnumerable().WithCancellation(ct))
         {
             var metadata = CatalogEndpoints.ApprovedMetadata(row.ApprovedMetadata!);
             var reasons = Missing(metadata);
             if (reasons.Count == 0 || !string.IsNullOrEmpty(reason) && !reasons.Contains(reason)) continue;
+            if (!Matches(metadata)) continue;
             if (total >= offset && page.Count < limit)
                 page.Add(new(new CatalogEdition(row.Id, row.WorkId, row.Version, metadata), reasons));
             total++;

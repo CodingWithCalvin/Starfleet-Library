@@ -14,7 +14,7 @@ import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile,
 import {escape, memberIdentity} from './member-avatar.js';
 import {authorField as authorPickerField, authorPicker, authorLinks, authorOptions, loadAuthors} from './author-picker.js';
 import {publisherDirectory, publisherField, publisherPicker} from './publisher-picker.js';
-import {showIncompleteMetadata} from './incomplete-metadata.js';
+import {showIncompleteMetadata} from './incomplete-metadata.js?v=filters';
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
 import {renderCatalogTable, toggleCatalogWork} from './catalog-table.js';
 import {reviewMetadata} from './review-metadata.js';
@@ -476,7 +476,8 @@ async function navigate(view, push=true) {
       await showFriends({api,busy,escape,message,current:()=>generation===state.generation});return;
     }
     if(view==='incomplete'){
-      await showIncompleteMetadata($('#content'), $('#result-count'), api, () => generation===state.generation);
+      await showIncompleteMetadata($('#content'), $('#result-count'), api, () => generation===state.generation,
+        filters().metadata ??= {});
       return;
     }
     if(view==='shared'){
