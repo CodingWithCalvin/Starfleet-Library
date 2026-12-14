@@ -14,12 +14,14 @@ enum ShelfText {
 
     static func searchable(_ text: String) -> String { words(text).replacingOccurrences(of: " ", with: "") }
 
-    static func guideTitle(_ text: String, series: Int) -> String {
+    static func guideTitle(_ text: String, series: Int, stripRunAnnotation: Bool = true) -> String {
         let brands = #"(?:the )?(?:next generation|original series|animated series)|deep space (?:nine|9)|voyager|enterprise|discovery|picard|strange new worlds|titan|new frontier|vanguard|seekers|(?:starfleet )?corps of engineers|department of temporal investigations|lower decks|prodigy"#
         var original = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
         original = original.replacingOccurrences(of: #"['’]"#, with: "", options: .regularExpression)
         // Some Pocket titles include an annotation such as "(The Lost Years, Book 2)".
-        original = original.replacingOccurrences(of: #"\s*\((?:[^()]+, book \d+|novelization)\)\s*$"#, with: "", options: .regularExpression)
+        if stripRunAnnotation {
+            original = original.replacingOccurrences(of: #"\s*\((?:[^()]+, book \d+|novelization)\)\s*$"#, with: "", options: .regularExpression)
+        }
         if let suffix = original.range(of: #"\s*[\[(]([^\[\]()]+)[\])]\s*$"#, options: .regularExpression) {
             let label = words(String(original[suffix]))
             if label.range(of: "^(?:star trek(?: (?:\(brands)))?|(?:\(brands)))(?: (?:book )?[0-9]+)?$", options: .regularExpression) != nil {

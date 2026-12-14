@@ -540,3 +540,139 @@ test('wishes keep the specific catalog edition and separate unrelated works with
   assert.equal(result.items[0].title,'Same title');
   assert.equal(result.items[0].isbn,paperback.metadata.isbn);
 });
+
+const completeGuide = (catalog, {shelf = [], goals = [1], series = null, format = null, physical = true,
+  stories = [], arc = '', first = 1, last = 63, ...filters} = {}) =>
+  buyingGuide(shelf, novels, stories, series, format, first, last, physical, true, arc, catalog,
+    {completeSeries:goals, ...filters});
+
+test('Complete Series adds approved standalones and unstarted parts without changing the shelf or wishes', () => {
+  const arc = {id:'cold-equations', name:'Cold Equations', series:[1],
+    parts:[{number:1,title:'The Persistence of Memory'},{number:2,title:'Silent Weapons'}]};
+  const part = edition('one',arc.parts[0].title,{storyArcId:arc.id,storyArcPart:1});
+  const standalone = edition('rain','A Hard Rain',{isbn:'9780743419260'});
+  const wish = edition('wish','Voyager wish',{series:3});
+  const catalog = [standalone,part,wish,edition('other','Another series',{series:3}),
+    {...edition('pending',arc.parts[1].title,{storyArcId:arc.id,storyArcPart:2}),version:0},
+    {...edition('retired','Withdrawn'),withdrawn:true}];
+  const options = {shelf:[copy(wish,1)],stories:[arc]};
+  const before = structuredClone({catalog,options});
+  const report = completeGuide(catalog,options);
+  assert.deepEqual(report.items.map(i=>i.title),['Voyager wish','A Hard Rain','The Persistence of Memory']);
+  assert.deepEqual(report.items.map(i=>i.onWishlist),[true,false,false]);
+  assert.match(shoppingList(report),/A Hard Rain.*Complete Series.*The Next Generation/);
+  assert.deepEqual(report.items[1].editions,[standalone]);
+  assert.deepEqual({catalog,options},before);
+  assert.deepEqual(completeGuide(catalog,{...options,goals:[]}).items.map(i=>i.title),['Voyager wish']);
+  assert.deepEqual(completeGuide([],options).items.map(i=>i.title),['Voyager wish']);
+});
+
+test('Complete Series honors linked print formats, exact wishes and digital-only releases', () => {
+  const paper = edition('paper','A Hard Rain',{isbn:'9780743419260'});
+  const hard = edition('hard','A different cover title',{format:1,isbn:'9780306406157'},paper.workId);
+  const ebook = edition('ebook','A Hard Rain',{format:2,isbn:'9780743419277'},paper.workId);
+  const short = edition('short','Digital exclusive',{format:2,publicationType:11});
+  const view = (shelf, options = {}) => completeGuide([paper,hard,ebook,short],{shelf,...options}).items;
+  const [gap] = view([copy(ebook)]);
+  assert.deepEqual(gap.editions,[paper,hard]);
+  assert.deepEqual(gap.ownedFormats,['E-book']);
+  assert.deepEqual(view([copy(ebook)],{physical:false}).map(i=>i.title),['A Hard Rain','Digital exclusive']);
+  assert.deepEqual(view([copy(ebook)],{format:2,physical:false}).map(i=>i.editions),[[short]]);
+  assert.deepEqual(view([copy(hard),copy(hard)]),[]);
+  assert.deepEqual(view([copy(hard)],{format:0}).map(i=>i.editions),[[paper]]);
+  const wished = view([copy(ebook),copy(hard,1)]);
+  assert.equal(wished.length,1);
+  assert.equal(wished[0].onWishlist,true);
+  assert.equal(wished[0].isbn,hard.metadata.isbn);
+});
+
+test('Complete Series groups obvious reprints without hiding distinct adaptations and publication types', () => {
+  const first = edition('first','The Q Continuum',{authors:'Greg Cox',publicationType:8});
+  const later = edition('later','Star Trek: The Q Continuum',{authors:'Greg Cox',publicationType:8,format:1});
+  const otherAuthor = edition('other','The Q Continuum',{authors:'Another Writer',publicationType:8});
+  const original = edition('novel','The Q Continuum',{authors:'Greg Cox',publicationType:10});
+  const comic = edition('comic','The Q Continuum',{authors:'Greg Cox',kind:1,publicationType:1});
+  const adult = edition('adult','Nemesis',{authors:'A Writer',publicationType:7});
+  const youth = edition('ya','Nemesis',{authors:'A Writer',publicationType:7,isYoungAdult:true});
+  const catalog = [first,later,otherAuthor,original,comic,adult,youth];
+  const rows = completeGuide(catalog).items;
+  assert.equal(rows.length,6);
+  assert.deepEqual(rows.find(i=>i.editions.includes(first)).editions,[first,later]);
+  const remaining = completeGuide(catalog,{shelf:[copy(later),copy(adult)]}).items;
+  assert.deepEqual(remaining.map(i=>i.editions[0].id).sort(),['comic','novel','other','ya']);
+  const wished = completeGuide([first,later],{shelf:[copy(later,1)]}).items;
+  assert.equal(wished.length,1);
+  assert.equal(wished[0].editions[0],later);
+});
+
+test('Complete Series reconciles linked titles and alternate printings in any catalog order', () => {
+  const hard = edition('hard','Alternate cover title',{authors:'Greg Cox',format:1},'first');
+  const paper = edition('paper','The Q Continuum',{authors:'Greg Cox'},'first');
+  const reprint = edition('reprint','The Q Continuum',{authors:'Greg Cox'},'second');
+  for (const catalog of [[hard,reprint,paper],[hard,paper,reprint],[reprint,hard,paper]]) {
+    const items = completeGuide(catalog).items;
+    assert.equal(items.length,1);
+    assert.deepEqual(items[0].editions.map(e=>e.id).sort(),['hard','paper','reprint']);
+    assert.deepEqual(completeGuide(catalog,{shelf:[copy(paper)]}).items,[]);
+  }
+});
+
+test('Complete Series never hides a specific wish due to a title and author match', () => {
+  const original = edition('early','Genesis Force',{authors:'John Vornholt',isbn:'9780743465021'});
+  const reprint = edition('new','Genesis Force',{authors:'John Vornholt',isbn:'9781416577188'});
+  const result = completeGuide([original,reprint],{shelf:[copy(original),copy(reprint,1)]});
+  assert.equal(result.items.length,1);
+  assert.equal(result.items[0].isbn,reprint.metadata.isbn);
+  assert.ok(result.items[0].onWishlist);
+});
+
+test('Complete Series recognizes an owned edition by ID when the work ID and author are unavailable', () => {
+  const book = edition('one','Rare printing',{},null);
+  assert.deepEqual(completeGuide([book]).items.map(i=>i.editions),[[book]]);
+  assert.deepEqual(completeGuide([book],{shelf:[copy(book)]}).items,[]);
+  assert.equal(completeGuide([book],{shelf:[copy(book,1)]}).items.length,1);
+});
+
+test('Complete Series respects directory membership, multiple goals, publication, kind and arc filters', () => {
+  const custom = {id:92,name:'Academy',code:'AC',titlePrefixes:['Academy']};
+  setSeriesReferences([...seriesDirectory,custom]);
+  try {
+    const story = {id:'term',name:'Term',series:[92],parts:[{number:1,title:'Academy: Opening Day'}]};
+    const first = edition('first',story.parts[0].title,{series:7,isYoungAdult:true,publicationType:10,storyArcId:story.id,storyArcPart:1});
+    const comic = edition('comic','Illustrated',{series:92,kind:1,publicationType:1});
+    const relaunch = edition('relaunch','Afterwards',{series:0,publicationType:10,isRelaunch:true});
+    const catalog = [first,comic,relaunch,edition('outside','A different shelf')];
+    const view = filters => completeGuide(catalog,{goals:[0,92],stories:[story],...filters}).items;
+    const ids = filters => view(filters).map(i=>i.editions[0].id).sort();
+    assert.deepEqual(guideSections(view({})).map(g=>g.name),['Academy','The Original Series']);
+    assert.deepEqual(ids({series:92,last:0}),['comic','first']);
+    assert.deepEqual(ids({classification:'relaunch'}),['relaunch']);
+    assert.deepEqual(ids({classification:'young-adult'}),['first']);
+    assert.deepEqual(ids({kind:'1'}),['comic']);
+    assert.deepEqual(ids({arc:story.id}),['first']);
+  } finally { setSeriesReferences(seriesDirectory); }
+});
+
+test('Complete Series merges a wish with a numbered arc gap and keeps other numbers outside the range', () => {
+  const arc = {id:'pair',name:'Pair',series:[1],parts:[{number:1,title:'Ghost Ship'},{number:2,title:'The Peacekeepers'}]};
+  const first = edition('one','Ghost Ship',{bookNumber:'1',storyArcId:arc.id,storyArcPart:1});
+  const second = edition('two','The Peacekeepers',{bookNumber:'2',storyArcId:arc.id,storyArcPart:2});
+  const outside = edition('third','The Children of Hamlin',{bookNumber:'3'});
+  const options = {series:1,last:2,stories:[arc],shelf:[copy(first),copy(second,1)]};
+  const items = completeGuide([first,second,outside],options).items;
+  assert.equal(items.length,1);
+  assert.deepEqual(items[0].editions,[second]);
+  assert.ok(items[0].onWishlist);
+  assert.match(items[0].reasons.join(' '),/Missing TNG #2/);
+  assert.match(items[0].reasons.join(' '),/Missing Pair/);
+});
+
+test('Complete Series keeps Titan runs within verified numbers and respects publisher matching', () => {
+  const late = edition('late','The Forgotten War',{publisher:'Pocket Books',bookNumber:'57'});
+  const standAlone = edition('other','The Valiant',{publisher:'Pocket Books',format:1});
+  const goals = completeGuide([late,standAlone],{...titanGuide,preferredPublisherOnly:true});
+  assert.deepEqual(goals.items.map(i=>i.editions),[[standAlone]]);
+  const strict = {...titanGuide,preferredPublisherOnly:true,completeSeries:[0]};
+  assert.deepEqual(flagGuide([copy(usFlag)],strict).items.map(i=>i.editions),[[ukFlag]]);
+  assert.deepEqual(flagGuide([copy(ukFlag)],strict).items,[]);
+});

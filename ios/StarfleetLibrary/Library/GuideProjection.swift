@@ -5,6 +5,17 @@ struct GuideFilter: Equatable {
     var printOnly = true
     var first = 1
     var last = 97
+
+    fileprivate func includes(_ row: ShelfRow) -> Bool {
+        (shelf.kind < 0 || shelf.kind == row.metadata["kind"].int) && row.classification.matches(shelf.publication)
+    }
+
+    fileprivate func includesReference(_ key: String) -> Bool {
+        guard shelf.kind != 1 else { return false }
+        if shelf.publication == .all { return true }
+        let numbered: [PublicationFilter] = [.allNovels, .numberedNovels, .type(.novel)]
+        return key.hasPrefix("number:") && numbered.contains(shelf.publication)
+    }
 }
 
 struct GuideSeries: Hashable {
@@ -200,12 +211,14 @@ private struct GuideCatalog {
     var editions = [String: [ShelfRow]]()
     var runs = [String: RunBook]()
     var numberedParts = [PartID: RunBook]()
+    var linkedParts = [String: PartID]()
     var ends = [Int: Int]()
 
     init(_ approved: [ShelfRow], numbering: GuideNumbering) {
         var conflicts = Set<PartID>()
         for group in Dictionary(grouping: approved, by: \.work).values {
             let parts = Set(group.flatMap { $0.membership.parts })
+            if parts.count == 1, let work = group.first?.work { linkedParts[work] = parts.first }
             for row in group {
                 if let run = numbering.number(for: row) {
                     runs[row.id] = run
@@ -227,17 +240,8 @@ private struct GuideCatalog {
         for part in conflicts { numberedParts.removeValue(forKey: part) }
     }
 
-    func match(key: String, part: PartID?, scope: GuideScope, formats: [Int]?, series: Int,
-               preferred: GuidePublisher?, strict: Bool) -> (row: ShelfRow, exact: Bool)? {
-        let slot = part.map { "arc:\($0.arc):\($0.number)" } ?? key
-        guard let options = editions[slot] else { return nil }
-        let rows = options.filter { row in
-            guard series < 0 || row.series == series else { return false }
-            if strict, let preferred { return row.published(by: preferred) }
-            return true
-        }
-        let matches = rows.filter { scope.contains($0.format) && (formats?.contains($0.format) ?? true) }
-        let best = (matches.isEmpty ? rows : matches).min { lhs, rhs in
+    static func best(_ rows: [ShelfRow], preferred: GuidePublisher?) -> ShelfRow? {
+        rows.min { lhs, rhs in
             if let preferred, lhs.published(by: preferred) != rhs.published(by: preferred) {
                 return lhs.published(by: preferred)
             }
@@ -246,7 +250,52 @@ private struct GuideCatalog {
             if left != right { return !left }
             return lhs.id < rhs.id
         }
-        return best.map { ($0, !matches.isEmpty) }
+    }
+}
+
+// Build a separate index for completion goals. Omnibuses and comics are
+// collectible titles even when they do not fill a numbered or story arc gap.
+private struct GuideCompletion {
+    struct Group {
+        let number: RunBook?
+        var editions: [ShelfRow] = []
+    }
+
+    var groups = [Int: [String: Group]]()
+    private var works = [String: String]()
+    private var aliases = [String: String]()
+
+    private func alias(_ row: ShelfRow) -> String? {
+        let m = row.metadata
+        guard m["kind"].int == 0, ShelfText.number(m["bookNumber"].text) == nil,
+              m["storyArcPart"].int <= 0, !row.guideCredits.isEmpty else { return nil }
+        let title = ShelfText.guideTitle(row.title, series: row.series, stripRunAnnotation: false)
+        let authors = row.guideCredits.sorted().joined(separator: ",")
+        return "\(title)|\(authors)|\(m["publicationType"].int)|\(m["isYoungAdult"].flag)"
+    }
+
+    mutating func add(_ row: ShelfRow, number: RunBook?, slot: String?) {
+        let work = "\(row.series):\(row.work)"
+        let signature = slot == nil && number == nil ? alias(row) : nil
+        let alternate = signature.flatMap { aliases[$0] }
+        let existing = works[work] ?? alternate ?? ("work:" + row.work)
+        let key = number?.id ?? slot ?? existing
+        // A linked edition can bridge two groups already seen in the catalog.
+        if let alternate, alternate != key,
+           let prior = groups[row.series]?.removeValue(forKey: alternate) {
+            for edition in prior.editions {
+                works["\(edition.series):\(edition.work)"] = key
+                if let old = alias(edition) { aliases[old] = key }
+            }
+            groups[row.series, default: [:]][key, default: Group(number: number)].editions += prior.editions
+        }
+        works[work] = key
+        if let signature { aliases[signature] = key }
+        groups[row.series, default: [:]][key, default: Group(number: number)].editions.append(row)
+    }
+
+    func key(for row: ShelfRow) -> String? {
+        works["\(row.series):\(row.work)"] ?? alias(row).flatMap { aliases[$0] }
     }
 }
 
@@ -282,15 +331,14 @@ struct GuideProjection {
     private var ownedParts = [PartID: Owned]()
     private var entries = [Entry]()
     private var slots = [PartID: Slot]()
+    private var completion = GuideCompletion()
     private let reference: ShelfReference
     private let catalog: GuideCatalog
 
     init(rows: [ShelfRow], reference: ShelfReference, catalog editions: [ShelfRow] = []) {
         self.reference = reference
-        let approved = editions.filter {
-            CatalogStatus.approved.includes($0.edition) && !$0.classification.isOmnibus &&
-                $0.metadata["kind"].int == 0 && !$0.title.isEmpty
-        }
+        let available = editions.filter { CatalogStatus.approved.includes($0.edition) && !$0.title.isEmpty }
+        let approved = available.filter { !$0.classification.isOmnibus && $0.metadata["kind"].int == 0 }
         let numbering = GuideNumbering(approved, reference: reference)
         let catalog = GuideCatalog(approved, numbering: numbering)
         self.catalog = catalog
@@ -303,6 +351,12 @@ struct GuideProjection {
                     ?? numbering.titleMatch(part.title, series: s)
                 slots[pid] = Slot(id: number?.id ?? "arc:\(arc.id):\(part.number)", isbn: isbns.first ?? "", number: number)
             }
+        }
+        for row in available {
+            let part = row.classification.isOmnibus || row.metadata["kind"].int == 1 ? nil
+                : row.membership.parts.first ?? catalog.linkedParts[row.work]
+            let slot = part.flatMap { slots[$0] }
+            completion.add(row, number: catalog.runs[row.id] ?? slot?.number, slot: slot?.id)
         }
         for row in rows {
             let ownedCopy = row.copy["ownership"].int == 0
@@ -342,6 +396,17 @@ struct GuideProjection {
         var warnings = Set<String>()
         var arcGapOwnership = [String: Owned]()
         let selectedRunSlots = Set(slots.compactMap { $0.key.arc == arcFilter ? $0.value.number?.id : nil })
+        let goals = preferences.completeSeries.filter { series < 0 || $0 == series }
+        var owned = self.owned
+        func completionKey(_ entry: Entry) -> String {
+            guard goals.contains(entry.row.series), entry.id.hasPrefix("work:") else { return entry.id }
+            return completion.key(for: entry.row) ?? entry.id
+        }
+        let collection = entries.filter { $0.row.copy["ownership"].int == 0 }
+        for entry in collection where goals.contains(entry.row.series) {
+            let key = completionKey(entry)
+            if key != entry.id { owned[key, default: Owned()].record(entry.row) }
+        }
 
         func addGap(_ key: String, title: String, isbn: String, reason: String, context: String, started: Bool,
                     run: Int?, partSeries: [Int] = [],
@@ -350,6 +415,10 @@ struct GuideProjection {
             if let publisher, preferences.preferredPublisherOnly {
                 if present.copiesByPublisher[publisher.name.lowercased()]?.contains(where: scope.contains) == true { return }
             } else if present.individual.union(present.omnibus).contains(where: scope.contains) { return }
+            let slot = part.map { "arc:\($0.arc):\($0.number)" } ?? key
+            let candidates = (catalog.editions[slot] ?? []).filter { series < 0 || $0.series == series }
+            let eligible = candidates.filter(f.includes)
+            if eligible.isEmpty && (!candidates.isEmpty || !f.includesReference(key)) { return }
             if part != nil {
                 arcGapOwnership[key, default: Owned()].individual.formUnion(present.individual)
                 arcGapOwnership[key, default: Owned()].omnibus.formUnion(present.omnibus)
@@ -361,14 +430,18 @@ struct GuideProjection {
             if item.edition == nil {
                 // The all-format pass can add reasons, but must preserve an existing print target.
                 let target = item.hasPrintGap && scope.format == -1 ? GuideScope(format: -2) : scope
-                if let match = catalog.match(key: key, part: part, scope: target, formats: formats, series: series,
-                                             preferred: item.numberedPublisher, strict: preferences.preferredPublisherOnly) {
-                    catalogSeries = match.row.series
-                    if match.exact {
-                        item.use(match.row)
+                let rows = eligible.filter { row in
+                    guard let publisher = item.numberedPublisher, preferences.preferredPublisherOnly else { return true }
+                    return row.published(by: publisher)
+                }
+                let matches = rows.filter { target.contains($0.format) && (formats?.contains($0.format) ?? true) }
+                if let match = GuideCatalog.best(matches.isEmpty ? rows : matches, preferred: item.numberedPublisher) {
+                    catalogSeries = match.series
+                    if !matches.isEmpty {
+                        item.use(match)
                     } else {
                         // An ebook can identify the title but cannot supply the print ISBN.
-                        item.title = match.row.title
+                        item.title = match.title
                         item.isbn = ""
                     }
                 } else if item.isbn.isEmpty && (part == nil || item.numberedPublisher == nil) {
@@ -393,20 +466,23 @@ struct GuideProjection {
             results[key] = item
         }
 
-        for e in entries where e.row.copy["ownership"].int == 1 && (series < 0 || e.row.series == series) && selected.contains(e.row.format) && (arcFilter.isEmpty || e.row.membership.arcs.contains(arcFilter)) {
-            if let have = owned[e.id], have.individual.contains(e.row.format) {
+        for e in entries where e.row.copy["ownership"].int == 1 {
+            guard series < 0 || e.row.series == series, selected.contains(e.row.format),
+                  arcFilter.isEmpty || e.row.membership.arcs.contains(arcFilter), f.includes(e.row) else { continue }
+            let key = completionKey(e)
+            // A tentative title match must never satisfy a wish for a different work.
+            if let have = self.owned[e.id], have.individual.contains(e.row.format) {
                 let exactID = e.row.edition["id"].text
                 if e.numbered == nil || !RunBook.classic(e.row.series) || exactID.isEmpty || have.editionIDs.contains(exactID) { continue }
             }
-            var item = results[e.id] ?? GuideItem(id: e.id, title: e.row.title, kind: e.row.metadata["kind"].int)
+            var item = results[key] ?? GuideItem(id: key, title: e.row.title, kind: e.row.metadata["kind"].int)
             item.wishes.insert(e.row.format)
             if e.row.format < (item.edition?.format ?? Int.max) {
                 item.use(e.row)
                 item.series = GuideSeries.resolve([e.row.series], in: reference)
             }
-            results[e.id] = item
+            results[key] = item
         }
-        let collection = entries.filter { $0.row.copy["ownership"].int == 0 }
         for scope in scopes {
             let startedRuns = Set(collection.filter { scope.contains($0.row.format) }.compactMap { $0.numbered?.series })
             let runs: Set<Int> = series < 0 ? startedRuns : [series]
@@ -459,6 +535,9 @@ struct GuideProjection {
                 }
             }
         }
+        for goal in goals {
+            addCatalogGaps(goal, filter: f, preferences: preferences, scopes: scopes, owned: owned, results: &results)
+        }
         let selectedOwned = collection.filter { (series < 0 || $0.row.series == series) && selected.contains($0.row.format) }
         for arc in reference.arcs where (series < 0 || arc.series.contains(series)) && (arcFilter.isEmpty || arcFilter == arc.id) {
             let count = selectedOwned.filter { e in
@@ -497,5 +576,41 @@ struct GuideProjection {
             return $0.title.localizedStandardCompare($1.title) == .orderedAscending
         }
         return ShoppingGuide(items: items, warnings: warnings.sorted())
+    }
+
+    private func addCatalogGaps(_ series: Int, filter: GuideFilter, preferences: GuidePreferences,
+                                scopes: [GuideScope], owned: [String: Owned], results: inout [String: GuideItem]) {
+        guard let groups = completion.groups[series], let name = reference.series(id: series)?.name else { return }
+        for (key, group) in groups {
+            let publisher = group.number != nil && RunBook.classic(series) ? preferences.numbering : nil
+            if let number = group.number {
+                let position = publisher == .titan ? reference.titanByWork[key]?.number : number.number
+                guard let position, filter.shelf.series < 0 || (position >= filter.first && position <= filter.last) else { continue }
+            }
+            let strict = preferences.preferredPublisherOnly ? publisher : nil
+            let candidates = group.editions.filter { row in
+                filter.includes(row) && (filter.shelf.arc.isEmpty || row.membership.arcs.contains(filter.shelf.arc))
+                    && (strict.map { row.published(by: $0) } ?? true)
+            }
+            let held = owned[key] ?? Owned()
+            let formats = strict.map { held.copiesByPublisher[$0.name.lowercased()] ?? [] } ?? held.individual.union(held.omnibus)
+            // The broad guide keeps a print gap when only a digital copy is owned.
+            for scope in scopes where !formats.contains(where: scope.contains) {
+                let options = candidates.filter { scope.contains($0.format) }
+                guard let best = GuideCatalog.best(options, preferred: publisher) else { continue }
+                var item = results[key] ?? GuideItem(id: key, title: best.title, kind: best.metadata["kind"].int)
+                if item.edition == nil && (!item.hasPrintGap || scope.format != -1) { item.use(best) }
+                if item.wishes.isEmpty && item.reasons.isEmpty {
+                    item.series = GuideSeries.resolve([series], in: reference)
+                    item.reasons.append("Complete Series")
+                    item.gapContexts["Complete Series"] = "You’re collecting every title in \(name)."
+                }
+                if let publisher { item.numberedPublisher = publisher }
+                if scope.format == -2 { item.hasPrintGap = true }
+                item.targetFormats.insert(scope.label)
+                results[key] = item
+                break
+            }
+        }
     }
 }

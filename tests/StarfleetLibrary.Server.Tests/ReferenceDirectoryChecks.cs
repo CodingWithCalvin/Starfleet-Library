@@ -26,6 +26,10 @@ internal static class ReferenceDirectoryChecks
         await Expect(member.PostAsJsonAsync(Root + "/series", input), HttpStatusCode.Forbidden);
         var series = await Read<CatalogSeries>(admin.PostAsJsonAsync(Root + "/series", input));
         Check(series.Id >= references.Series.Length && series.Code == "RFX", "A new series did not receive a distinct ID and display code.");
+        var goals = await Read<JsonElement>(member.PutAsJsonAsync("/api/account/profile/guide",
+            new { numbering = "pocket", preferredPublisherOnly = false, completeSeries = new[] { series.Id } }));
+        Check(goals.GetProperty("completeSeries").EnumerateArray().Single().GetInt32() == series.Id,
+            "The guide did not accept the new series from the live directory.");
         await Expect(admin.PostAsJsonAsync(Root + "/series", new { name = "Reference fixture!", code = "ALT" }), HttpStatusCode.Conflict, "name");
         await Expect(admin.PostAsJsonAsync(Root + "/series", new { name = "Different series", code = "RFX" }), HttpStatusCode.Conflict, "code");
         await Expect(admin.PostAsJsonAsync(Root + "/series", new { name = "RFX", code = "ALPHA" }), HttpStatusCode.Conflict, "name");

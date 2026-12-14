@@ -154,7 +154,7 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
       <div class="actions"><button type="submit"></button></div></form>
     </section>
     <section class="profile-card"><h2>Buying Guide</h2>
-      <p class="muted">Choose how to check numbered runs across your devices. Titan Books covers The Original Series and The Next Generation. Wishlist and story arc checks stay independent.</p>
+      <p class="muted">Use Complete Series to track every missing catalog title in your favorite series. Numbering and publisher settings apply to numbered runs. Titan Books covers The Original Series and The Next Generation.</p>
       <div id="profile-guide" class="form-grid"></div>
       <small class="muted">Changes save automatically.</small>
     </section>
