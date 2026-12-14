@@ -50,7 +50,7 @@ async function mockCatalog(page,editions,copies) {
     body:'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="180"><rect width="120" height="180" fill="#184676"/><text x="12" y="45" fill="white">The Test Run</text></svg>'}));
 }
 
-test('the Buying Guide keeps saved editions editable separately from automatic recommendations', async ({page})=>{
+test('the Buying Guide combines editable wishes with automatic recommendations on one card', async ({page})=>{
   const {hardback,paperback,ebook,copies}=await catalog(page);
   const settings=await mockGuidePreferences(page);
   const button=name=>page.getByRole('button',{name,exact:true});
@@ -61,17 +61,18 @@ test('the Buying Guide keeps saved editions editable separately from automatic r
   const stories=page.getByRole('checkbox',{name:'Story arc gaps'});
   await page.setViewportSize({width:320,height:810});
   await page.goto('/?view=guide');
-  await expect(page.getByRole('heading',{name:'Start your shopping list'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Start your Buying Guide'})).toBeVisible();
   await expect(numbered).not.toBeChecked();
   await expect(stories).not.toBeChecked();
-  await expect(button('Shopping List')).toHaveAttribute('aria-pressed','true');
+  await expect(button('Shopping List')).toHaveCount(0);
+  await expect(button('Wishlist')).toHaveCount(0);
   await button('Add from catalog').click();
   await choices.locator('.shopping-row').filter({hasText:hardback.metadata.isbn}).getByText('Add to wishlist').click();
   await expect(choices.getByText('On your wishlist')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText(hardback.metadata.isbn);
-  await expect(page.locator('#wish-count')).toHaveText('1');
+  await expect(cards.getByText('Wished For',{exact:true})).toBeVisible();
   await goals.click();
   await choices.getByLabel('The Next Generation',{exact:true}).check();
   await button('Save choices').click();
@@ -79,21 +80,17 @@ test('the Buying Guide keeps saved editions editable separately from automatic r
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText(hardback.metadata.isbn);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  await button('Wishlist').click();
-  await expect(button('Wishlist')).toHaveAttribute('aria-pressed','true');
-  await expect(goals).toHaveCount(0);
-  await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('table');
-  await page.getByRole('row').filter({hasText:hardback.metadata.isbn}).getByRole('button',{name:'The Test Run'}).click();
+  await expect(cards).toContainText('Complete Series');
+  await expect(cards.getByText('Wished For',{exact:true})).toHaveCount(1);
+  await cards.getByRole('button',{name:'Edit wish'}).click();
   await expect(choices.getByLabel('In my library')).toHaveValue('1');
   page.once('dialog', d => d.accept());
   await button('Remove this copy').click();
-  await expect(page.getByRole('heading',{name:'Your wishlist is empty'})).toBeVisible();
-  await button('Shopping List').click();
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText('Complete Series');
   await expect(cards).toContainText(paperback.metadata.isbn);
   await expect(cards).not.toContainText('On your wishlist');
-  await expect(page.locator('#wish-count')).toHaveText('0');
+  await expect(cards.getByText('Wished For',{exact:true})).toHaveCount(0);
   expect(copies.filter(c=>!c.deleted).map(c=>c.editionId)).toEqual([ebook.id]);
   await stories.check();
   await expect.poll(()=>settings.includeStoryGaps).toBe(true);
@@ -117,7 +114,7 @@ test('the Buying Guide keeps saved editions editable separately from automatic r
   expect(settings.completeSeries).toEqual([1]);
 });
 
-test('Wishlist searches approved editions, saves the chosen ISBN once and displays the cover in table view', async ({page})=>{
+test('a wishlist bookmark opens the combined guide and saves the chosen ISBN once', async ({page})=>{
   const {hardback,copies}=await catalog(page);
   await page.setViewportSize({width:360,height:840});
   await page.goto('/?view=wishlist');
@@ -135,9 +132,35 @@ test('Wishlist searches approved editions, saves the chosen ISBN once and displa
   expect(copies).toHaveLength(2);
   expect(copies[1]).toMatchObject({editionId:hardback.id,ownership:1});
   await page.keyboard.press('Escape');
-  await page.getByRole('combobox',{name:'Layout',exact:true}).selectOption('table');
-  const row=page.getByRole('row').filter({hasText:hardback.metadata.isbn});
+  await expect(page).toHaveURL(/view=guide/);
+  const row=page.getByRole('article').filter({hasText:hardback.metadata.isbn});
+  await expect(row.getByText('Wished For',{exact:true})).toBeVisible();
   await expect(row.getByRole('img')).toHaveAttribute('src','/api/covers/hard');
+});
+
+test('a combined card opens each saved format independently, even when already owned', async ({page}) => {
+  const {copies,hardback,ebook}=await catalog(page);
+  await mockGuidePreferences(page);
+  const digital = {id:randomUUID(),editionId:ebook.id,ownership:1,notes:'Replace this edition'};
+  copies.push({id:randomUUID(),editionId:hardback.id,ownership:1,notes:'Shop for this'},digital);
+  await page.goto('/?view=guide');
+  const card=page.getByRole('article');
+  await expect(card).toHaveCount(1);
+  await expect(card.getByText('Wished For',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Show all formats'}).click();
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('[data-edit-copy]')).toHaveCount(2);
+  await card.getByRole('button',{name:/Edit wish · E-book/}).click();
+  await expect(page.locator('#copy-form textarea')).toHaveValue(digital.notes);
+  await page.keyboard.press('Escape');
+  await card.getByRole('button',{name:/Edit wish · Hardcover/}).click();
+  await expect(page.locator('#copy-form textarea')).toHaveValue('Shop for this');
+  await page.getByLabel('In my library').selectOption('0');
+  await page.getByRole('button',{name:'Save copy'}).click();
+  await expect(card.locator('[data-edit-copy]')).toHaveCount(1);
+  await expect(card.locator('[data-edit-copy]')).toHaveAttribute('data-edit-copy',digital.id);
+  expect(copies.find(c=>c.editionId===hardback.id).ownership).toBe(0);
+  expect(digital.ownership).toBe(1);
 });
 
 test('a print gap uses its catalog edition and offers other printings without substituting the owned ebook',async({page})=>{

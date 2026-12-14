@@ -44,19 +44,17 @@ test('browser Back preserves the draft when staying and navigates when discardin
   await signIn(context,baseURL);
   await page.goto('/?view=catalog');
   await page.getByRole('button',{name:'Buying Guide',exact:true}).click();
-  await page.getByRole('button',{name:'Wishlist',exact:true}).click();
   await page.getByRole('button',{name:'Submit a book',exact:true}).click();
   const title = page.locator('#definition-form').getByLabel('Title',{exact:true});
   await title.fill('Still editing');
   await discardPrompt(page,()=>page.evaluate(()=>history.back()),false);
-  await expect(page).toHaveURL(/view=wishlist/);
+  await expect(page).toHaveURL(/view=guide/);
   await expect(title).toHaveValue('Still editing');
   await discardPrompt(page,()=>page.evaluate(()=>history.back()),true);
-  await expect(page).toHaveURL(/view=guide/);
-  await expect(page.getByRole('button',{name:'Shopping List',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page).toHaveURL(/view=catalog/);
   await expect(title).toBeHidden();
   await page.goForward();
-  await expect(page.getByRole('button',{name:'Wishlist',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page).toHaveURL(/view=guide/);
 });
 
 test('report validation and failed saves retain edits, successful save closes cleanly', async ({page, context, baseURL}) => {

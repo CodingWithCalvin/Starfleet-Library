@@ -1,10 +1,10 @@
 # Numbered books and missing volumes
 
-## Wishlist and Buying Guide
+## Buying Guide
 
-Open **Buying Guide** and choose **Add from catalog**. Search for a title, author or ISBN, check the format and add the edition you want. Each wish stays linked to the approved catalog edition, so corrections to its details and cover appear on your wishlist.
+Open **Buying Guide** and choose **Add from catalog**. Search for a title, author or ISBN, check the format and add the edition you want. Each wish stays linked to the approved catalog edition, so corrections to its details and cover appear in your guide.
 
-**Shopping List** combines your wishes with missing titles in the series you choose. **Wishlist** shows all the copies you saved manually, including editions you've since acquired or that the current shopping filters hide. Open a saved copy to edit it, mark it owned or remove it. Removing a wish can leave the title on your shopping list if it still fills a gap.
+The **Buying Guide** marks manually saved editions **Wished For**. A wish that also fills a series or story gap appears once with both reasons. Choose **Edit wish** to update the saved copy, mark it owned or remove it. Removing the wish leaves the title visible if it still fills a gap. Turn off **Print editions only** to see digital wishes.
 
 For a manual list, leave **Complete Series** empty and both optional suggestions off. To collect all of TNG, choose **The Next Generation** in **Complete Series**. The guide will include other series only when you save a wish for one, select another series to complete or enable extra suggestions.
 

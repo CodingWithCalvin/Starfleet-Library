@@ -314,8 +314,6 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   const scopes = selected === any ? [print, any] : [selected];
   const items = new Map();
   const owned = books.filter(({book}) => book.ownership === 0);
-  const ownedEditions = new Set(owned.map(({book}) => book.editionId));
-  const ownedPrintings = new Set(owned.filter(({book}) => book.workId).map(({book}) => book.workId + ':' + book.format));
   const warnings = new Set();
   const inSeries = book => series == null || book.series === series;
   function itemFor(key, title, kind = 0) {
@@ -337,14 +335,9 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   }
   for (const {book, key, number} of books) {
     if (book.ownership !== 1 || !inSeries(book) || !matchesBook(book) || !selected.matches(book.format) || (arcId && !inArc(arcs, book, arcId))) continue;
-    // An explicit wish is for that individual edition/format, even when its contents are in a collected omnibus.
-    if (ownership.get(key)?.individual.has(book.format)) {
-      // A title/author match can cover a goal, but must never hide an explicit
-      // wish for a different printing. Linked copies retain normal coverage.
-      const alternate = goals.has(book.series) && key.startsWith('work:') && book.workId &&
-        !ownedPrintings.has(book.workId + ':' + book.format);
-      if (!book.editionId || ownedEditions.has(book.editionId) || (!alternate && !(number && classicRun(number.series)))) continue;
-    }
+    // A saved catalog edition stays editable until its owner changes or removes the wish.
+    // A reference-only match, without an edition, is satisfied by the owned format.
+    if (!book.editionId && ownership.get(key)?.individual.has(book.format)) continue;
     const item = itemFor(key, book.title, book.kind ?? 0);
     item.series ??= book.series;
     if (book.editionId) item.wishes.add(index.byId.get(book.editionId));
@@ -436,7 +429,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     item.series ??= run;
     if (classic) item.numberedGap = true;
     for (const edition of candidates) item.candidates.add(edition);
-    if (!item.gaps.size && !item.wishlistFormats.size) {
+    if (!item.gaps.size) {
       item.gaps.set('Complete Series', `You’re collecting every title in ${seriesNames.get(run)}.`);
     }
     item.gapFormats.add(scope.label);
@@ -506,7 +499,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     const preferredISBN = numberedGap && editions.length && !preferred(editions[0].metadata) &&
       (format == null || format === 0) && reference?.isbn && reference.isbn !== isbn
       ? `${publisher} ISBN ${reference.isbn}` : '';
-    return {key, title, series:group, isbn, isbnIsReference, numbering, preferredISBN, kind, onWishlist, wishlistFormats, gapFormats, formats:[...needed], reasons, formatReason, ownedFormats, editions};
+    return {key, title, series:group, isbn, isbnIsReference, numbering, preferredISBN, kind, onWishlist, wishedEditionIds:[...exact].map(e => e.id), wishlistFormats, gapFormats, formats:[...needed], reasons, formatReason, ownedFormats, editions};
   });
   return {items:rows.filter(Boolean).sort((a,b) => Number(b.onWishlist) - Number(a.onWishlist) || a.title.localeCompare(b.title)), warnings:[...warnings]};
 }

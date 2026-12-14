@@ -9,16 +9,14 @@ test('desktop library views expose filters directly', async ({page, context, bas
   await expect(series).toBeVisible();
   const nav = page.getByRole('navigation', {name:'Library', exact:true});
   await expect(nav.getByRole('button', {name:'Wishlist'})).toHaveCount(0);
-  for (const view of ['Collection', 'Buying Guide', 'Wishlist', 'Book Catalog']) {
-    const group = view === 'Wishlist' ? page.getByRole('group',{name:'Buying Guide views'}) : nav;
-    await group.getByRole('button', {name:view, exact:true}).click();
-    const title = view === 'Wishlist' ? 'Buying Guide' : view;
+  for (const title of ['Collection', 'Buying Guide', 'Book Catalog']) {
+    await nav.getByRole('button', {name:title, exact:true}).click();
     await expect(page.getByRole('heading', {level:1, name:title, exact:true})).toBeVisible();
     await expect(nav.getByRole('button',{name:title, exact:true})).toHaveAttribute('aria-current','page');
     await expect(series).toBeVisible();
     await expect(page.getByRole('combobox', {name:'Format', exact:true})).toBeVisible();
     await expect(page.getByRole('button', {name:'Filters', exact:true})).toHaveCount(0);
-    if (view === 'Buying Guide') await expect(page.getByLabel('Print editions only')).toBeVisible();
+    if (title === 'Buying Guide') await expect(page.getByLabel('Print editions only')).toBeVisible();
   }
   await page.getByRole('button', {name:'Friends', exact:true}).click();
   await expect(series).toBeHidden();
