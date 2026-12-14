@@ -832,6 +832,43 @@ test('Complete Series recognizes an owned edition by ID when the work ID and aut
   assert.equal(completeGuide([book],{shelf:[copy(book,1)]}).items.length,1);
 });
 
+test('opting out of comic suggestions preserves exact wishes, active filters and the printable list', () => {
+  const book = edition('prose','Novel',{publicationType:10});
+  const comic = edition('issue','Comic issue',{kind:1,publicationType:1});
+  const digital = edition('digital','Graphic novel',{kind:1,publicationType:1,format:2,isbn:'9780306406157'});
+  const print = edition('print','Graphic novel',{kind:1,publicationType:1},digital.workId);
+  const catalog = [book, comic, digital, print, edition('legacy','Legacy comic',{publicationType:1})];
+  const original = structuredClone(catalog);
+  const view = filters => completeGuide(catalog,{shelf:[copy(digital,1)],...filters});
+  const defaults = view({});
+  assert.deepEqual(defaults,view({includeComics:true}));
+  assert.equal(defaults.items.length,4);
+  assert.deepEqual(defaults.items[0].editions,[digital,print]);
+  const filtered = view({includeComics:false});
+  assert.deepEqual(filtered.items.map(i=>i.editions),[[digital],[book]]);
+  assert.deepEqual(filtered.items[0].wishedEditionIds,[digital.id]);
+  assert.deepEqual(filtered.items[0].gapFormats,[]);
+  assert.equal(filtered.items[0].isbn,digital.metadata.isbn);
+  assert.match(shoppingList(filtered),/Graphic novel.*9780306406157/);
+  assert.doesNotMatch(shoppingList(filtered),/Comic issue|Legacy comic/);
+  assert.deepEqual(view({includeComics:false,kind:'1'}).items.map(i=>i.editions),[[digital]]);
+  assert.deepEqual(view({includeComics:false,kind:'0'}).items.map(i=>i.editions),[[book]]);
+  assert.deepEqual(view({includeComics:false,classification:'1',format:0}).items,[]);
+  assert.deepEqual(catalog,original);
+});
+
+test('excluded comic-only story parts never reappear as reference gaps or displace numbered novels', () => {
+  const story = {id:'pair',name:'Pair',series:[1],parts:[{number:1,title:'Illustrated'},{number:2,title:'Second'}]};
+  const comic = edition('issue','Illustrated',{storyArcId:story.id,storyArcPart:1,kind:1,publicationType:1,bookNumber:'1'});
+  const novel = edition('novel','Ghost Ship',{bookNumber:'1',publicationType:10});
+  const view = catalog => completeGuide(catalog,{...bothGaps,series:1,last:1,stories:[story],arc:story.id,includeComics:false});
+  assert.deepEqual(view([comic]).items.map(i=>i.title),['Second']);
+  const prose = edition('prose','First',{storyArcId:story.id,storyArcPart:1,publicationType:10});
+  assert.deepEqual(view([comic,prose]).items.map(i=>i.title),['First','Second']);
+  const guide = completeGuide([comic,novel],{includeComics:false,includeNumberedGaps:true,series:1,last:1});
+  assert.deepEqual(guide.items.map(i=>i.editions),[[novel]]);
+});
+
 test('Complete Series respects directory membership, multiple goals, publication, kind and arc filters', () => {
   const custom = {id:92,name:'Academy',code:'AC',titlePrefixes:['Academy']};
   setSeriesReferences([...seriesDirectory,custom]);

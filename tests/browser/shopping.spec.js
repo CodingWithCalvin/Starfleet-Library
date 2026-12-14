@@ -337,6 +337,50 @@ test('Complete Series saves multiple goals, uses the catalog and keeps wishes in
   await expect(page.getByLabel('Collection format')).toHaveValue('any');
 });
 
+test('comic suggestions default on and can be excluded without losing saved comic wishes', async ({page})=>{
+  const edition=(title,kind)=>({id:randomUUID(),workId:randomUUID(),version:1,metadata:{
+    title,kind,publicationType:kind===1?1:10,series:1,format:0,authors:'Jo Rivera'
+  }});
+  const novel=edition('Standalone novel',0), automatic=edition('Suggested graphic novel',1), wish=edition('Saved comic',1);
+  const copies=[{id:randomUUID(),editionId:wish.id,ownership:1}];
+  await mockCatalog(page,[novel,automatic,wish],copies);
+  // Saved settings from before this option existed omit includeComics.
+  const settings=await mockGuidePreferences(page,{completeSeries:[1]});
+  await page.goto('/?view=guide');
+  const config=page.locator('#shopping-tools summary');
+  const comics=page.getByRole('checkbox',{name:'Include comics and graphic novels',exact:true});
+  const cards=page.getByRole('article');
+  const suggestion=cards.filter({hasText:automatic.metadata.title});
+  const saved=cards.filter({hasText:wish.metadata.title});
+  await config.click();
+  await expect(comics).toBeChecked();
+  await expect(cards).toHaveCount(3);
+  await expect(suggestion).toContainText('Complete Series');
+
+  await comics.uncheck();
+  await expect.poll(()=>settings.includeComics).toBe(false);
+  await expect(cards).toHaveCount(2);
+  await expect(suggestion).toHaveCount(0);
+  await expect(saved).toContainText('Wished For');
+  await expect(saved.getByRole('button',{name:'Edit wish'})).toBeVisible();
+  await page.reload();
+  await config.click();
+  await expect(comics).not.toBeChecked();
+  await expect(cards).toHaveCount(2);
+  await page.emulateMedia({media:'print'});
+  await expect(suggestion).toHaveCount(0);
+  await expect(saved.getByText('Wished For',{exact:true})).toBeVisible();
+  await expect(cards.filter({hasText:novel.metadata.title})).toBeVisible();
+  await page.emulateMedia({media:'screen'});
+
+  await comics.check();
+  await expect.poll(()=>settings.includeComics).toBe(true);
+  await expect(suggestion).toBeVisible();
+  await expect(cards).toHaveCount(3);
+  expect(copies).toHaveLength(1);
+  expect(copies[0]).toMatchObject({editionId:wish.id,ownership:1});
+});
+
 test('configuration saves an edition goal independently of mobile filters and recovers from failed saves',async({page})=>{
   const {copies}=await catalog(page);
   const settings=await mockGuidePreferences(page,{completeSeries:[1]});

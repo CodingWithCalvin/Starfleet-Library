@@ -15,6 +15,7 @@ public sealed class MemberProfile
     public int[]? CompleteSeries { get; set; } = [];
     public bool? IncludeNumberedGaps { get; set; }
     public bool? IncludeStoryGaps { get; set; }
+    public bool? IncludeComics { get; set; }
     public string? CollectionFormat { get; set; }
     public string AvatarSource { get; set; } = "initials";
     public byte[]? AvatarJpeg { get; set; }

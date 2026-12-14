@@ -6,7 +6,7 @@ Open **Buying Guide** and choose **Add from catalog**. Search for a title, autho
 
 The **Buying Guide** marks manually saved editions **Wished For**. A wish that also fills a series or story gap appears once with both reasons. Choose **Edit wish** to update the saved copy, mark it owned or remove it. Removing the wish leaves the title visible if it still fills a gap. Your wishes keep their exact editions even when you choose a different collection format.
 
-For a manual list, leave **Complete Series** empty and both optional suggestions off. To collect all of TNG, choose **The Next Generation** in **Complete Series**. The guide will include other series only when you save a wish for one, select another series to complete or enable extra suggestions.
+For a manual list, leave **Complete Series** empty and turn off **Numbered gaps** and **Story arc gaps**. To collect all of TNG, choose **The Next Generation** in **Complete Series**. The guide will include other series only when you save a wish for one, select another series to complete or enable extra suggestions.
 
 The guide looks up missing volumes in the approved Book Catalog. A saved wish takes priority over other printings. Tap a matching title or cover to open the book. **View editions** lists other matches for that gap. If a matching edition is still missing from the catalog, the gap stays visible. A **Reference ISBN** comes from the numbered list or arc directory and may identify a different format. Printed guide cards omit the artwork to save space.
 
@@ -45,6 +45,8 @@ Turn on **Numbered gaps** to check numbered runs you have started. Choose a part
 ### Complete Series
 
 Open **Buying Guide → Configuration → Complete Series**, select one or more series and choose **Save choices**. Both **Numbered gaps** and **Story arc gaps** are optional and start off.
+
+**Include comics and graphic novels** starts on. Turn it off in **Configuration** or **Profile** to exclude titles classified as comics from automatic suggestions on screen and in print. Comics you added yourself stay in the guide under **Wished For**. The preference follows your account across devices.
 
 The guide checks the approved catalog for missing titles in those series, including standalones and arcs you haven’t started. **Publication classification** narrows the results to categories such as relaunch novels, young adult books or omnibuses. Number ranges apply only when **Numbered gaps** is on.
 
