@@ -295,7 +295,7 @@ export function guideSections(items) {
   return [...sections.values()].sort((a,b) => compareLabels(a.name,b.name));
 }
 
-export function buyingGuide(entries, novels, arcs, series, format, first, last, physicalOnly = false, startedArcsOnly = true, arcId = '', catalog = [], preferences = {}) {
+export function buyingGuide(entries, novels, arcs, series, format, first, last, startedArcsOnly = true, arcId = '', catalog = [], preferences = {}) {
   const {includeNumberedGaps = false, includeStoryGaps = false} = preferences;
   const uk = preferences.numbering === 'titan';
   const preferred = uk ? titan : pocket;
@@ -307,11 +307,12 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   const matchesKind = kind => preferences.kind == null || preferences.kind === '' || Number(preferences.kind) === (kind ?? 0);
   const matchesBook = book => matchesKind(book.kind) && matchesPublication(book, preferences.classification);
   const selectedArcKeys = new Set(reports.find(({arc}) => arc.id === arcId)?.slots.map(slot => slot.key));
-  const print = {label:'Print', matches:printFormat};
-  const any = {label:'Any format', matches:() => true};
-  const selected = format != null ? {label:formats[format], matches:value => value === format} : physicalOnly ? print : any;
-  // Broadening the list retains print runs and also finds runs begun in any format.
-  const scopes = selected === any ? [print, any] : [selected];
+  // A temporary format filter overrides the collection goal for this view only.
+  const goal = preferences.collectionFormat ?? 'print';
+  const selected = format != null ? {label:formats[format], matches:value => value === format} :
+    goal === 'any' ? {label:'Any format', matches:value => formats[value] != null} :
+    goal === 'printOrEbook' ? {label:'Print or e-book', matches:value => printFormat(value) || value === 2} :
+    {label:'Print', matches:printFormat};
   const items = new Map();
   const owned = books.filter(({book}) => book.ownership === 0);
   const warnings = new Set();
@@ -320,21 +321,21 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     if (!items.has(key)) items.set(key, {key, title, series, isbn:'', kind, isbnIsReference:true, wishes:new Set(), candidates:new Set(), wishlistFormats:new Set(), gaps:new Map(), gapFormats:new Set()});
     return items.get(key);
   }
-  function addGap(key, title, isbn, reason, context, started, scope, allowedFormats, slot = key) {
+  function addGap(key, title, isbn, reason, context, allowedFormats, slot = key) {
     const item = itemFor(key, title);
     for (const edition of index.bySlot.get(slot) ?? []) {
       if (series == null || mainSeries(edition.metadata) === series) item.candidates.add(edition);
     }
     item.isbn ||= isbn;
-    // Print and all-format runs can identify the same gap. Prefer the scope where the member owns a book.
-    if (started || !item.gaps.has(reason)) item.gaps.set(reason, context);
+    item.gaps.set(reason, context);
     if (allowedFormats?.length) {
-      for (const value of allowedFormats.filter(scope.matches)) item.gapFormats.add(formats[value]);
-    } else item.gapFormats.add(scope.label);
+      for (const value of allowedFormats.filter(selected.matches)) item.gapFormats.add(formats[value]);
+    } else item.gapFormats.add(selected.label);
     return item;
   }
+  // Explicit wishes are independent of the default goal, but still respect filters.
   for (const {book, key, number} of books) {
-    if (book.ownership !== 1 || !inSeries(book) || !matchesBook(book) || !selected.matches(book.format) || (arcId && !inArc(arcs, book, arcId))) continue;
+    if (book.ownership !== 1 || !inSeries(book) || !matchesBook(book) || (format != null && book.format !== format) || (arcId && !inArc(arcs, book, arcId))) continue;
     // A saved catalog edition stays editable until its owner changes or removes the wish.
     // A reference-only match, without an edition, is satisfied by the owned format.
     if (!book.editionId && ownership.get(key)?.individual.has(book.format)) continue;
@@ -348,8 +349,8 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       item.isbnIsReference = false;
     } else item.isbn ||= number?.isbn ?? '';
   }
-  function addNumberedGaps(scope) {
-    const startedSeries = new Set(owned.filter(({book, number}) => number && scope.matches(book.format)).map(({number}) => number.series));
+  function addNumberedGaps() {
+    const startedSeries = new Set(owned.filter(({book, number}) => number && selected.matches(book.format)).map(({number}) => number.series));
     const seriesToCheck = series == null ? startedSeries : [series];
     for (const run of seriesToCheck) {
       const useTitan = uk && classicRun(run);
@@ -375,26 +376,26 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
         if (arcId && !selectedArcKeys.has(key)) continue;
         const held = ownership.get(key);
         const qualifying = strict ? preferredOwnership.get(key) ?? [] : held ? [...held.individual, ...held.omnibus] : [];
-        if ([...qualifying].some(scope.matches)) continue;
+        if ([...qualifying].some(selected.matches)) continue;
         const label = `${seriesCodes.get(run)} #${number}`;
-        const item = addGap(key, novel?.title ?? label + ' (title unknown)', novel?.isbn ?? '', 'Missing ' + label, context, started, scope);
+        const item = addGap(key, novel?.title ?? label + ' (title unknown)', novel?.isbn ?? '', 'Missing ' + label, context);
         item.series ??= run;
         if (classicRun(run)) item.numberedGap = true;
       }
     }
   }
-  function addStoryGaps(scope) {
+  function addStoryGaps() {
     for (const {arc, slots, unmatched} of reports) {
       if ((series != null && !arc.series.includes(series)) || (arcId && arc.id !== arcId)) continue;
-      const available = slots.filter(({part}) => !part.formats || part.formats.some(scope.matches));
-      const started = available.some(slot => slot.owned.some(({book}) => scope.matches(book.format))) ||
-        unmatched.some(({book}) => scope.matches(book.format));
+      const available = slots.filter(({part}) => !part.formats || part.formats.some(selected.matches));
+      const started = available.some(slot => slot.owned.some(({book}) => selected.matches(book.format))) ||
+        unmatched.some(({book}) => selected.matches(book.format));
       if (!arcId && startedArcsOnly && !started) continue;
       const context = started ? 'You started this arc.' : arcId ? 'You selected this arc.' : 'You included unstarted arcs.';
       for (const {part, key, isbn, owned, run} of available) {
-        if (!includesSeries(arc, part, series) || owned.some(({book}) => scope.matches(book.format))) continue;
+        if (!includesSeries(arc, part, series) || owned.some(({book}) => selected.matches(book.format))) continue;
         const detail = part.label ?? `part ${part.number} of ${arc.parts.length}`;
-        const item = addGap(key, part.title, isbn, `Missing ${arc.name} · ${detail}`, context, started, scope, part.formats, arcKey(arc.id, part.number));
+        const item = addGap(key, part.title, isbn, `Missing ${arc.name} · ${detail}`, context, part.formats, arcKey(arc.id, part.number));
         item.series ??= run;
         item.partSeries = part.series ?? arc.series;
       }
@@ -402,10 +403,8 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   }
   // Both indexes still resolve owned copies, wishes and goals when the
   // corresponding suggestions are switched off.
-  for (const scope of scopes) {
-    if (includeNumberedGaps) addNumberedGaps(scope);
-    if (includeStoryGaps) addStoryGaps(scope);
-  }
+  if (includeNumberedGaps) addNumberedGaps();
+  if (includeStoryGaps) addStoryGaps();
   // Goals supplement the guide without creating wishes or inventing titles
   // for formats that have no approved edition. Keep exact wishes first.
   for (const [key, {series:run, number, editions}] of complete) {
@@ -422,8 +421,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     const held = ownership.get(key);
     const ownedFormats = strict ? [...(preferredOwnership.get(key) ?? [])] :
       held ? [...held.individual, ...held.omnibus] : [];
-    const scope = scopes.find(s => !ownedFormats.some(s.matches) && candidates.some(e => s.matches(e.metadata.format)));
-    if (!scope) continue;
+    if (ownedFormats.some(selected.matches) || !candidates.some(e => selected.matches(e.metadata.format))) continue;
     const book = candidates[0].metadata;
     const item = itemFor(key, book.title, book.kind ?? 0);
     item.series ??= run;
@@ -432,7 +430,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     if (!item.gaps.size) {
       item.gaps.set('Complete Series', `You’re collecting every title in ${seriesNames.get(run)}.`);
     }
-    item.gapFormats.add(scope.label);
+    item.gapFormats.add(selected.label);
   }
   if (includeStoryGaps) for (const {arc, unmatched} of reports) {
     if ((series != null && !arc.series.includes(series)) || (arcId && arc.id !== arcId)) continue;
@@ -444,11 +442,14 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   const rows = [...items.values()].map(({key, title, series, partSeries, isbn, isbnIsReference, kind, numberedGap, wishlistFormats:wishes, gaps, gapFormats:targets, wishes:exact, candidates}) => {
     const wishlistFormats = formats.filter(label => wishes.has(label));
     const onWishlist = wishlistFormats.length > 0;
-    if (targets.size > 1) targets.delete(any.label);
+    // A narrower story-part requirement or a qualifying wish already conveys the goal.
+    if (targets.size > 1) targets.delete(selected.label);
     const gapFormats = [...targets];
-    const needed = new Set([...wishlistFormats, ...gapFormats]);
-    if (needed.size > 1) needed.delete(any.label);
-    if (wishlistFormats.some(label => label === formats[0] || label === formats[1])) needed.delete(print.label);
+    const needed = new Set(wishlistFormats);
+    for (const label of gapFormats) {
+      if (format == null && label === selected.label && formats.some((name, value) => wishes.has(name) && selected.matches(value))) continue;
+      needed.add(label);
+    }
     const reasons = [...gaps].map(([gap, context]) => `${gap}. ${context}`);
     if (onWishlist) reasons.unshift(`On your wishlist (${wishlistFormats.join(', ')})`);
     const held = ownership.get(key);
@@ -459,11 +460,8 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     if (heldFormats.size) {
       if (format != null && !heldFormats.has(format)) {
         formatReason = `No ${formats[format].toLowerCase()} copy in your collection.`;
-      } else if (format == null && ![...heldFormats].some(printFormat)) {
-        if (physicalOnly) formatReason = 'Print editions only is on. You have no print copy.';
-        else if (gapFormats.some(label => [print.label, formats[0], formats[1]].includes(label))) {
-          formatReason = 'Missing a print copy for this run.';
-        }
+      } else if (format == null && gaps.size && ![...heldFormats].some(selected.matches)) {
+        formatReason = goal === 'printOrEbook' ? 'Your goal is a print copy or an e-book.' : 'Your goal is a print copy.';
       }
     }
     const strict = numberedGap && preferences.preferredPublisherOnly;
@@ -472,8 +470,8 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       const reference = key.startsWith('number:') ? {kind:0, publicationType:0, bookNumber:key.split(':')[2]} : {kind};
       if (candidates.size ? ![...candidates].some(e => matchesBook(e.metadata)) : !matchesBook(reference)) return null;
     }
-    const choices = eligible.filter(e => !exact.has(e) &&
-      (targets.has(any.label) || targets.has(formats[e.metadata.format]) || (targets.has(print.label) && printFormat(e.metadata.format))));
+    const choices = eligible.filter(e => !exact.has(e) && selected.matches(e.metadata.format) &&
+      (targets.has(selected.label) || targets.has(formats[e.metadata.format])));
     // Never substitute an alternate edition for a specific wishlist ISBN.
     const order = numberedGap ? (a,b) => Number(preferred(b.metadata)) - Number(preferred(a.metadata)) || editionOrder(a,b) : editionOrder;
     const editions = [...exact, ...choices.sort(order)];

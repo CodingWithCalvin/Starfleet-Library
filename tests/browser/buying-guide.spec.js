@@ -5,6 +5,10 @@ async function mockGuideSources(page, sources) {
   const guidePreferences = {numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],
     includeNumberedGaps:false,includeStoryGaps:false,...sources};
   await page.route('**/api/account/profile', route => route.fulfill({json:{guidePreferences}}));
+  await page.route('**/api/account/profile/guide', route => {
+    Object.assign(guidePreferences,route.request().postDataJSON());
+    return route.fulfill({json:guidePreferences});
+  });
 }
 
 test('the checklist fits wide, tablet, phone and three-column printed pages', async ({page,browserName}, testInfo) => {
@@ -168,7 +172,7 @@ test('a Day of Honor paperback starts the crossover when shopping for DS9 books'
   await expect(arc.locator('option[value="day-of-honor"]')).toHaveCount(1);
 });
 
-test('shopping list explains overlapping reasons, preserves print gaps and reconciles digital filters', async ({page}) => {
+test('collection format changes numbered and arc gaps while preserving exact wishes', async ({page}) => {
   await mockGuideSources(page,{includeNumberedGaps:true,includeStoryGaps:true});
   const editions = [], copies = [];
   function add(title, isbn, format, ownership, bookNumber = '', storyArcPart = null) {
@@ -186,7 +190,7 @@ test('shopping list explains overlapping reasons, preserves print gaps and recon
   await page.goto('/?view=guide');
 
   const format = page.getByRole('combobox',{name:'Format',exact:true});
-  const printOnly = page.getByRole('checkbox',{name:'Print editions only'});
+  const goal = page.getByRole('combobox',{name:'Collection format'});
   const row = page.getByRole('article').filter({has:page.getByRole('heading',{name:/The First Virtue/})});
   const digitalWish = page.getByRole('heading',{name:'Digital wishlist fixture'});
   await page.getByRole('combobox',{name:'Series',exact:true}).selectOption('1');
@@ -203,30 +207,32 @@ test('shopping list explains overlapping reasons, preserves print gaps and recon
   const reference = page.getByRole('article').filter({has:page.getByRole('heading',{name:/Double or Nothing/})});
   await expect(reference).toContainText(/Reference ISBN 978\d{10}/);
   await expect(context).toContainText('Already owned as E-book');
-  await expect(context).toContainText('Print editions only is on. You have no print copy.');
-  await expect(digitalWish).toHaveCount(0);
+  await expect(context).toContainText('Your goal is a print copy.');
+  await expect(digitalWish).toBeVisible();
   await page.emulateMedia({media:'print'});
   await expect(why).toBeVisible();
   await expect(format).toBeHidden();
   await page.emulateMedia({media:'screen'});
 
-  await printOnly.uncheck();
+  await page.locator('#shopping-tools summary').click();
+  await goal.selectOption('printOrEbook');
   await expect(row).toHaveCount(1);
+  await expect(why.getByRole('listitem')).toHaveText(['On your wishlist (Paperback)']);
   await expect(digitalWish).toBeVisible();
-  await expect(page.locator('#page-description')).toContainText('Print gaps stay on the list');
-  await expect(context).toContainText('Missing a print copy for this run.');
-  await expect(context).not.toContainText('Print editions only is on.');
+  await expect(context).not.toContainText('Your goal is a print copy.');
   await format.selectOption({label:'Paperback'});
   await expect(context).toContainText('No paperback copy in your collection.');
-  await expect(context).not.toContainText('Print editions only is on.');
-  await printOnly.check();
+  await expect(digitalWish).toHaveCount(0);
   await format.selectOption({label:'E-book'});
-  await expect(printOnly).not.toBeChecked();
+  await expect(goal).toHaveValue('printOrEbook');
   await expect(digitalWish).toBeVisible();
   await expect(row).toHaveCount(0);
   await format.selectOption({label:'Audiobook'});
-  await printOnly.check();
-  await expect(format).toHaveValue('');
+  await goal.selectOption('print');
+  await expect(page.locator('#guide-format-summary')).toHaveText('Print only');
+  await expect(format).toHaveValue('3');
   await expect(digitalWish).toHaveCount(0);
-  await expect(row).toBeVisible();
+  await format.selectOption('');
+  await expect(context).toContainText('Your goal is a print copy.');
+  await expect(digitalWish).toBeVisible();
 });

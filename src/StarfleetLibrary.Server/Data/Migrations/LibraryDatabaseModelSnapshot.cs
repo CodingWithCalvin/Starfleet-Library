@@ -485,6 +485,10 @@ namespace StarfleetLibrary.Server.Data.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("CollectionFormat")
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
                     b.PrimitiveCollection<string>("CompleteSeries")
                         .HasColumnType("nvarchar(max)");
 

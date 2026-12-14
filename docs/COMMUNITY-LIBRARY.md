@@ -5,7 +5,7 @@ Starfleet Library is a web app for managing Star Trek books and comics on your p
 ## Signing in on iPhone
 
 1. Open Starfleet Library in Safari. For a Home Screen icon, open **Share**, choose **Add to Home Screen**, turn on **Open as Web App** and tap **Add**. Depending on your Safari layout, **Share** may be under the page menu. [Apple’s Home Screen instructions](https://support.apple.com/en-hk/guide/iphone/iphea86e5236/27/ios/27)
-2. Open the Home Screen icon or continue in Safari. Choose **Sign in** and use the email and password from your existing Starfleet Library account. **Collection** shows your owned copies. **Buying Guide → Wishlist** shows the editions you saved.
+2. Open the Home Screen icon or continue in Safari. Choose **Sign in** and use the email and password from your existing Starfleet Library account. **Collection** shows your owned copies. **Buying Guide** marks saved editions **Wished For**. Open **Configuration** to choose which series and formats to collect.
 3. In a bookstore, open **Buying Guide** to see what’s missing, or tap **Scan barcode** to check a book. Both use the online catalog. [Scanning while shopping](#scanning-while-shopping)
 
 ## Accounts and collections

@@ -12,8 +12,8 @@ const entry = (title, extra = {}) => ({book:{title, series:1, kind:0, format:0, 
 const assigned = (arc, part, title, extra = {}) => entry(title, {...extra, storyArcId:arc, storyArcPart:part});
 const bothGaps = {includeNumberedGaps:true,includeStoryGaps:true};
 const guideWithGaps = (entries, reference, stories, series, format, first, last, physical, startedOnly, arc, catalog, preferences) =>
-  buyingGuide(entries, reference, stories, series, format, first, last, physical, startedOnly, arc, catalog,
-    {...bothGaps, ...preferences});
+  buyingGuide(entries, reference, stories, series, format, first, last, startedOnly, arc, catalog,
+    {...bothGaps, collectionFormat:physical === false ? 'any' : 'print', ...preferences});
 const guide = (entries, first, last, format = null, physical = true, series = 1) => guideWithGaps(entries, novels, arcs, series, format, first, last, physical);
 test('owning the first DS9 Avatar paperback puts only Book Two on its buying guide', () => {
   const first = assigned('avatar', 1, 'Avatar, Book One', {series:2, isbn:'074340050X'});
@@ -72,7 +72,6 @@ test('gap explanations distinguish collection evidence from explicit filters', (
   assert.deepEqual(reasons(scopedGuide([],false,'')),[
     number+'You selected the TNG numbered range.',part+'You included unstarted arcs.'
   ]);
-  // Both scopes generate the same gaps, but only the broader scope has a matching owned book.
   const firstDigital = assigned(arc.id, 1, arc.parts[0].title,{isbn:arc.parts[0].isbns[0], format:2});
   assert.deepEqual(reasons(scopedGuide([firstDigital],true,arc.id)),[
     number+'You own other numbered TNG books.',part+'You started this arc.'
@@ -110,23 +109,23 @@ test('hardcover wishes survive paperback ownership; ebooks do not fill print gap
   assert.equal(guide([paper,wish],1,1,0).items.length,0);
   assert.equal(guide([entry(novel.title,{isbn:novel.isbn,format:2})],1,1).items.length,1);
   const digital = entry(novel.title,{isbn:novel.isbn,format:2});
-  const stillNeeded = guide([digital],1,1,null,false).items;
+  const stillNeeded = guide([digital],1,1).items;
   assert.equal(stillNeeded.length,1);
   assert.deepEqual(stillNeeded[0].formats,['Print']);
   assert.deepEqual(stillNeeded[0].ownedFormats,['E-book']);
   assert.deepEqual(stillNeeded[0].reasons,['Missing TNG #1. You selected the TNG numbered range.']);
-  assert.equal(stillNeeded[0].formatReason,'Missing a print copy for this run.');
-  assert.equal(guide([digital],1,1).items[0].formatReason,'Print editions only is on. You have no print copy.');
+  assert.equal(stillNeeded[0].formatReason,'Your goal is a print copy.');
+  assert.deepEqual(guide([digital],1,1,null,false).items,[]);
   assert.equal(guide([digital],1,1,1).items[0].formatReason,'No hardcover copy in your collection.');
   assert.equal(guide([digital],1,1,2,false).items.length,0);
   const omnibus = assigned('double-helix', 0, 'Double Helix Omnibus',{format:2});
-  const omnibusNeeds = guide([omnibus],51,56,null,false);
+  const omnibusNeeds = guide([omnibus],51,56);
   assert.equal(omnibusNeeds.items.length,6);
   assert.ok(omnibusNeeds.items.every(item => item.ownedFormats.join() === 'E-book (omnibus)'));
-  assert.ok(omnibusNeeds.items.every(item => item.formatReason === 'Missing a print copy for this run.'));
+  assert.ok(omnibusNeeds.items.every(item => item.formatReason === 'Your goal is a print copy.'));
   assert.match(shoppingList(omnibusNeeds), /Already own: E-book \(omnibus\)/);
   assert.equal(guide([omnibus],51,56,2,false).items.length,0);
-  assert.equal(guide([omnibus],51,56).items.length,6);
+  assert.equal(guide([omnibus],51,56,null,false).items.length,0);
   assert.equal(guide([entry('Star Trek: The Next Generation: '+novel.title)],1,1).items.length,0);
 });
 test('invalid ranges preserve wishlist and arcs, comics do not fill novel gaps', () => {
@@ -139,7 +138,7 @@ test('invalid ranges preserve wishlist and arcs, comics do not fill novel gaps',
   assert.equal(guide([entry('My comic',{series:8,kind:1,bookNumber:'1'})],1,1,null,true,8).items.length,1);
   assert.ok(!guide([entry('Unknown',{bookNumber:'56'}), entry('Infection')],56,56).items.some(i => i.key === 'number:1:56'));
 });
-test('broadening a shopping list keeps every print need and includes digitally started runs and digital wishes', () => {
+test('accepting all formats counts digitally started runs and preserves digital wishes under both goals', () => {
   const tng = novels.find(n => n.series === 1 && n.number === 1);
   const ds9 = novels.find(n => n.series === 2 && n.number === 1);
   const entries = [
@@ -151,11 +150,11 @@ test('broadening a shopping list keeps every print need and includes digitally s
   ];
   const print = guide(entries,1,63,null,true,null), broad = guide(entries,1,63,null,false,null);
   const printKeys = new Set(print.items.map(i=>i.key)), broadKeys = new Set(broad.items.map(i=>i.key));
-  assert.ok([...printKeys].every(k=>broadKeys.has(k)));
+  assert.ok(printKeys.has('number:1:51') && !broadKeys.has('number:1:51'));
   assert.equal(broadKeys.size,broad.items.length);
   assert.ok(broad.items.some(i=>i.key==='number:2:2' && !printKeys.has(i.key) && i.formats.includes('Any format')));
-  assert.ok(broad.items.some(i=>i.title==='A digital-only wish' && !printKeys.has(i.key)));
-  const infection = broad.items.find(i=>i.key==='number:1:51');
+  assert.ok(broad.items.some(i=>i.title==='A digital-only wish' && printKeys.has(i.key)));
+  const infection = print.items.find(i=>i.key==='number:1:51');
   assert.deepEqual(infection.ownedFormats,['E-book']);
   assert.deepEqual(infection.reasons,['Missing TNG #51. You own other numbered TNG books.']);
   const remaining = broad.items.find(i=>i.key==='number:1:52');
@@ -187,7 +186,7 @@ test('wishlist and arc identification do not turn a filled or out-of-range numbe
 
 test('an electronic wishlist target does not hide a separate print gap for the same work', () => {
   const n = novels.find(x=>x.series===1 && x.number===10);
-  const report = guide([entry(n.title,{isbn:n.isbn,format:2,ownership:1})],10,10,null,false);
+  const report = guide([entry(n.title,{isbn:n.isbn,format:2,ownership:1})],10,10);
   assert.equal(report.items.length,1);
   const item = report.items[0];
   assert.deepEqual(item.wishlistFormats,['E-book']);
@@ -201,16 +200,17 @@ test('an electronic wishlist target does not hide a separate print gap for the s
   assert.deepEqual(others, []);
 });
 
-test('eight e-books in a 97-book series leave all 96 print needs on the broader list', () => {
+test('eight e-books and a paperback in a 97-book series leave 96 print gaps or 88 reading gaps', () => {
   const firstNine = novels.filter(n=>n.series===0 && n.number<=9);
   assert.equal(firstNine.length,9);
   const entries = firstNine.map(n=>entry(n.title,{series:0,format:n.number===1 ? 0 : 2,isbn:n.isbn}));
-  const report = physical => guideWithGaps(entries,novels,[],0,null,1,97,physical);
-  const print = report(true), broad = report(false);
+  const report = collectionFormat => guideWithGaps(entries,novels,[],0,null,1,97,true,true,'',[],{collectionFormat});
+  const print = report('print'), broad = report('printOrEbook');
   assert.equal(print.items.length,96);
-  assert.deepEqual(broad.items.map(i=>i.key),print.items.map(i=>i.key));
-  assert.equal(broad.items.filter(i=>i.ownedFormats.includes('E-book')).length,8);
-  assert.ok(broad.items.every(i=>i.formats.join()==='Print'));
+  assert.equal(print.items.filter(i=>i.ownedFormats.includes('E-book')).length,8);
+  assert.equal(broad.items.length,88);
+  assert.ok(broad.items.every(i=>!i.ownedFormats.length && i.formats.join()==='Print or e-book'));
+  assert.deepEqual(broad.items.map(i=>i.key),report('any').items.map(i=>i.key));
 });
 
 test('curated reference ISBNs are distinguished from the ISBN on a wished edition', () => {
@@ -507,7 +507,7 @@ test('numbered and explicit arc metadata merge catalog-only parts while preservi
   const catalog = [first,second,audio];
   const before = JSON.stringify(catalog);
   const shelf = [copy(first),copy(audio,1),copy(audio,1)];
-  const report = guideWithGaps(shelf,[],[arc],null,null,1,1,false,true,'',catalog);
+  const report = guideWithGaps(shelf,[],[arc],null,null,1,1,true,true,'',catalog);
   assert.equal(suggestedNumberEnd([copy(first)],20,catalog),2);
   assert.equal(report.items.length,1);
   const item = report.items[0];
@@ -545,9 +545,9 @@ test('wishes keep the specific catalog edition and separate unrelated works with
   assert.equal(result.items[0].isbn,paperback.metadata.isbn);
 });
 
-const completeGuide = (catalog, {shelf = [], goals = [1], series = null, format = null, physical = true,
+const completeGuide = (catalog, {shelf = [], goals = [1], series = null, format = null,
   stories = [], arc = '', first = 1, last = 63, ...filters} = {}) =>
-  buyingGuide(shelf, novels, stories, series, format, first, last, physical, true, arc, catalog,
+  buyingGuide(shelf, novels, stories, series, format, first, last, true, arc, catalog,
     {completeSeries:goals, ...filters});
 
 test('A started run and arc add nothing to manual wishes until each gap source is enabled', () => {
@@ -558,7 +558,7 @@ test('A started run and arc add nothing to manual wishes until each gap source i
   const wish = edition('wish','Saved wish',{series:3});
   const shelf = [copy(owned),copy(wish,1)];
   const catalog = [owned,part,numbered,wish];
-  const defaults = buyingGuide(shelf,novels,[arc],null,null,1,2,true,true,'',catalog);
+  const defaults = buyingGuide(shelf,novels,[arc],null,null,1,2,true,'',catalog);
   assert.deepEqual(defaults.items.map(i=>i.editions),[[wish]]);
   const view = options => completeGuide(catalog,{shelf,stories:[arc],series:1,last:2,goals:[],...options})
     .items.map(i=>i.editions);
@@ -647,14 +647,62 @@ test('Complete Series honors linked print formats, exact wishes and digital-only
   const [gap] = view([copy(ebook)]);
   assert.deepEqual(gap.editions,[paper,hard]);
   assert.deepEqual(gap.ownedFormats,['E-book']);
-  assert.deepEqual(view([copy(ebook)],{physical:false}).map(i=>i.title),['A Hard Rain','Digital exclusive']);
-  assert.deepEqual(view([copy(ebook)],{format:2,physical:false}).map(i=>i.editions),[[short]]);
+  assert.deepEqual(view([copy(ebook)],{collectionFormat:'printOrEbook'}).map(i=>i.title),['Digital exclusive']);
+  assert.deepEqual(view([copy(ebook)],{format:2}).map(i=>i.editions),[[short]]);
   assert.deepEqual(view([copy(hard),copy(hard)]),[]);
   assert.deepEqual(view([copy(hard)],{format:0}).map(i=>i.editions),[[paper]]);
   const wished = view([copy(ebook),copy(hard,1)]);
   assert.equal(wished.length,1);
   assert.equal(wished[0].onWishlist,true);
   assert.equal(wished[0].isbn,hard.metadata.isbn);
+});
+
+test('the saved goal counts qualifying copies across complete series, numbered and story gaps', () => {
+  const arc = {id:'pair', name:'Pair', series:[1], parts:[{number:1,title:'Ghost Ship'},{number:2,title:'The Peacekeepers'}]};
+  const first = edition('first','Ghost Ship',{bookNumber:'1',storyArcId:arc.id,storyArcPart:1});
+  const linked = [0,1,2,3].map(format => edition('second-' + format,'The Peacekeepers',
+    {bookNumber:'2',storyArcId:arc.id,storyArcPart:2,format},'second'));
+  const [paper,hard,ebook,audio] = linked;
+  const view = (copies,collectionFormat,format = null) => completeGuide([first,...linked],{
+    ...bothGaps, stories:[arc], shelf:[copy(first),...copies], series:1, last:2, collectionFormat, format
+  }).items;
+  const [print] = view([copy(ebook)]);
+  assert.deepEqual(print.editions,[paper,hard]);
+  assert.deepEqual(print.formats,['Print']);
+  assert.equal(print.formatReason,'Your goal is a print copy.');
+  assert.equal(print.reasons.length,2);
+  assert.deepEqual(view([copy(ebook)],'printOrEbook'),[]);
+  const [reading] = view([copy(audio)],'printOrEbook');
+  assert.deepEqual(reading.formats,['Print or e-book']);
+  assert.deepEqual(reading.editions,[paper,hard,ebook]);
+  assert.equal(reading.formatReason,'Your goal is a print copy or an e-book.');
+  assert.deepEqual(view([copy(audio)],'any'),[]);
+  assert.deepEqual(view([],'any')[0].editions,linked);
+  assert.deepEqual(view([copy(ebook)],'any',0).map(i=>i.editions),[[paper]]);
+  assert.deepEqual(view([copy(ebook)],'any'),[]);
+});
+
+test('exact wishes stay editable outside the collection goal and respect an explicit format filter', () => {
+  const paper = edition('paper','A Hard Rain');
+  const ebook = edition('ebook','A Hard Rain',{format:2},paper.workId);
+  const audio = edition('audio','A Hard Rain',{format:3},paper.workId);
+  const catalog = [paper,ebook,audio];
+  const view = (shelf,options = {}) => completeGuide(catalog,{shelf,...options}).items;
+  const [manual] = view([copy(ebook),copy(audio,1)],{goals:[]});
+  assert.deepEqual(manual.wishedEditionIds,[audio.id]);
+  assert.deepEqual(manual.editions,[audio]);
+  assert.equal(manual.formatReason,'');
+  assert.deepEqual(manual.formats,['Audiobook']);
+  const [combined] = view([copy(audio,1)],{collectionFormat:'printOrEbook'});
+  assert.deepEqual(combined.editions,[audio,paper,ebook]);
+  assert.deepEqual(combined.formats,['Audiobook','Print or e-book']);
+  const [preferred] = view([copy(ebook,1)],{collectionFormat:'printOrEbook'});
+  assert.deepEqual(preferred.formats,['E-book']);
+  assert.deepEqual(preferred.editions,[ebook,paper]);
+  assert.deepEqual(view([copy(audio,1)],{format:3}).map(i=>i.editions),[[audio]]);
+  const [filtered] = view([copy(audio,1)],{format:0});
+  assert.equal(filtered.onWishlist,false);
+  assert.deepEqual(filtered.editions,[paper]);
 });
 
 test('Complete Series groups obvious reprints without hiding distinct adaptations and publication types', () => {

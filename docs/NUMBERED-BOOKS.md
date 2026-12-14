@@ -4,7 +4,7 @@
 
 Open **Buying Guide** and choose **Add from catalog**. Search for a title, author or ISBN, check the format and add the edition you want. Each wish stays linked to the approved catalog edition, so corrections to its details and cover appear in your guide.
 
-The **Buying Guide** marks manually saved editions **Wished For**. A wish that also fills a series or story gap appears once with both reasons. Choose **Edit wish** to update the saved copy, mark it owned or remove it. Removing the wish leaves the title visible if it still fills a gap. Turn off **Print editions only** to see digital wishes.
+The **Buying Guide** marks manually saved editions **Wished For**. A wish that also fills a series or story gap appears once with both reasons. Choose **Edit wish** to update the saved copy, mark it owned or remove it. Removing the wish leaves the title visible if it still fills a gap. Your wishes keep their exact editions even when you choose a different collection format.
 
 For a manual list, leave **Complete Series** empty and both optional suggestions off. To collect all of TNG, choose **The Next Generation** in **Complete Series**. The guide will include other series only when you save a wish for one, select another series to complete or enable extra suggestions.
 
@@ -14,21 +14,35 @@ The **Buying Guide** groups titles by series. The count beside each heading upda
 
 Search by a series name or abbreviation, such as **Deep Space Nine** or **DS9**. Each part of a crossover appears under its own series when known. **Multiple series** collects parts shared by several series when the guide cannot identify a single one. Choose **Print this list** to take the grouped checklist shopping.
 
-Choose **Series**, **Story / arc collection** or **Format** to narrow the list. On a phone, open **Filters** first. **Print editions only** shows paperback and hardcover needs. With **All formats** selected, switching it off keeps those print needs and includes needs from other formats. Owning an ebook can explain why you still see a missing print volume. Choose **E-book** or **Audiobook** to shop specifically for that format. A hardcover on your wishlist still appears if you own the paperback.
+### Configuration
+
+Open **Buying Guide → Configuration** to choose your collection format, series, extra suggestions, numbering and publisher. The same settings appear in **Profile** and save to your account across devices. The collapsed panel shows your saved format.
+
+| Collection format | What counts toward a series or fills a gap |
+| --- | --- |
+| Print only (default) | Paperback or hardcover |
+| Print or e-book | Paperback, hardcover or e-book |
+| Any format | Paperback, hardcover, e-book or audiobook |
+
+For example, if you own an e-book and the catalog also lists a paperback, **Print only** keeps the paperback on your list. **Print or e-book** counts your e-book and clears the gap. If you also wished for the paperback, that wish remains visible.
+
+### Filters
+
+Use **Series**, **Story / arc collection**, **Type** and **Publication classification** to narrow the list. On a phone, open **Filters** first. Choose a specific **Format** to check for copies in that format, even if you own another edition. Select **Use configuration** or **Reset filters** to return to your saved format. Resetting filters keeps all your configuration choices.
 
 Turn on **Numbered gaps** to check numbered runs you have started. Choose a particular series to set an inclusive **First number** and **Last number**. The suggested classic Pocket Books ranges are TOS 1–97, TNG 1–63, DS9 1–27 and Voyager 1–21. You can choose a custom range for other series. When a range is invalid, the guide can still show wishlist and story-arc entries.
 
 ### Complete Series
 
-Open **Buying Guide → Complete Series**, select one or more series and choose **Save choices**. Both **Numbered gaps** and **Story arc gaps** are optional and start off. These settings save to your account and are also available in **Profile**. **Reset filters** keeps these choices.
+Open **Buying Guide → Configuration → Complete Series**, select one or more series and choose **Save choices**. Both **Numbered gaps** and **Story arc gaps** are optional and start off.
 
 The guide checks the approved catalog for missing titles in those series, including standalones and arcs you haven’t started. **Publication classification** narrows the results to categories such as relaunch novels, young adult books or omnibuses. Number ranges apply only when **Numbered gaps** is on.
 
-With **Print editions only** on, a paperback or hardcover counts toward the goal. Owning only the ebook leaves a print gap when the catalog has a print edition. An omnibus can be a collectible title in its own right. Your saved wishes keep their chosen ISBNs. Turning a goal on or off leaves your wishlist and collection unchanged.
+An omnibus can be a collectible title in its own right. Your saved wishes keep their chosen ISBNs. Turning a goal on or off leaves your wishlist and collection unchanged.
 
 ### Publisher and numbering preferences
 
-Choose **Numbering** and **Count copies from** in **Profile** or the **Buying Guide** filters. Both settings save automatically to your account and apply across devices. The Book Catalog retains each printing’s own series number.
+Choose **Numbering** and **Count copies from** in **Profile** or **Buying Guide → Configuration**. The Book Catalog retains each printing’s own series number.
 
 | Setting | What the guide checks |
 | --- | --- |

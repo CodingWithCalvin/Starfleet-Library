@@ -12,7 +12,7 @@ const novels = parseNumberedReference(await readFile(new URL('../src/StarfleetLi
 const entry = (title, extra={}) => ({book:{title, series:1, kind:0, format:0, ownership:0, isbn:'', bookNumber:'', ...extra}});
 const assigned = (arc, part, title, extra = {}) => entry(title, {...extra, storyArcId:arc, storyArcPart:part});
 const guide = (entries, series=null, arc='', format=null, print=true) =>
-  buyingGuide(entries,novels,arcs,series,format,1,63,print,true,arc,[],{includeNumberedGaps:true,includeStoryGaps:true});
+  buyingGuide(entries,novels,arcs,series,format,1,63,true,arc,[],{collectionFormat:print?'print':'any',includeNumberedGaps:true,includeStoryGaps:true});
 const filters = {ownership:0,search:'',series:'',arc:'',format:'',kind:'',reading:'',sort:'title'};
 test('Explicit Dominion War assignments fill the correct TNG and DS9 parts while ebooks stay out of print gaps',()=>{
  const arc=arcs.find(a=>a.id==='dominion-war');
@@ -25,6 +25,7 @@ test('Explicit Dominion War assignments fill the correct TNG and DS9 parts while
  assert.equal(guide(books,null,arc.id).items.length,3);
  assert.deepEqual(guide(books,1,arc.id).items.map(i=>i.title),['Tunnel Through the Stars']);
  assert.equal(guide(books,null,arc.id,2,false).items.length,0);
+ assert.equal(guide(books,null,arc.id,null,false).items.length,0);
 });
 test('main series retain old IDs and recognize explicitly branded imports without overwriting saved classifications', () => {
   assert.equal(seriesNames.get(1),'The Next Generation'); assert.equal(seriesCodes.get(8),'SNW'); assert.equal(seriesCodes.get(9),'TITAN');

@@ -60,6 +60,9 @@ test('a member manages their profile, avatar, appearance and account', async ({p
   });
 
   await test.step('share numbered-run preferences between Profile and the Buying Guide', async () => {
+    const preference = page.getByRole('combobox',{name:'Collection format'});
+    await expect(preference).toHaveValue('print');
+    await preference.selectOption('printOrEbook');
     const numbered = page.getByRole('checkbox',{name:'Numbered gaps',exact:true});
     const stories = page.getByRole('checkbox',{name:'Story arc gaps',exact:true});
     await expect(numbered).toBeChecked({checked:false});
@@ -72,8 +75,10 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await numbering.selectOption('titan');
     await matching.selectOption('preferred');
     await expect.poll(async () => (await currentProfile()).guidePreferences)
-      .toEqual({numbering:'titan',preferredPublisherOnly:true,completeSeries:[],includeNumberedGaps:true,includeStoryGaps:false});
+      .toEqual({collectionFormat:'printOrEbook',numbering:'titan',preferredPublisherOnly:true,completeSeries:[],includeNumberedGaps:true,includeStoryGaps:false});
     await page.goto('/?view=guide');
+    await page.locator('#shopping-tools summary').click();
+    await expect(preference).toHaveValue('printOrEbook');
     await expect(numbered).toBeChecked();
     await expect(stories).not.toBeChecked();
     const filters = page.getByRole('button',{name:'Filters',exact:true});
@@ -81,7 +86,9 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await expect(numbering).toHaveValue('titan');
     await expect(matching).toHaveValue('preferred');
     const series = page.getByRole('combobox',{name:'Series',exact:true});
+    await expect(page.getByLabel('First number')).toBeHidden();
     await series.selectOption('0');
+    await expect(page.getByLabel('First number')).toBeVisible();
     await expect(page.getByLabel('Last number')).toHaveValue('62');
     await expect(page.getByRole('article')).toHaveCount(62);
     await series.selectOption('1');
@@ -94,9 +101,11 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await numbering.selectOption('pocket');
     await expect(page.getByLabel('Last number')).toHaveValue('27');
     await matching.selectOption('any');
+    await preference.selectOption('any');
     await expect.poll(async () => (await currentProfile()).guidePreferences)
-      .toEqual({numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],includeNumberedGaps:true,includeStoryGaps:false});
+      .toEqual({collectionFormat:'any',numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],includeNumberedGaps:true,includeStoryGaps:false});
     await page.goto('/?view=profile');
+    await expect(preference).toHaveValue('any');
     await expect(numbered).toBeChecked();
     await expect(stories).not.toBeChecked();
     await expect(numbering).toHaveValue('pocket');

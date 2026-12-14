@@ -154,9 +154,7 @@ export function showProfile({content, member, profile, api, busy, modal, closeMo
       <div class="actions"><button type="submit"></button></div></form>
     </section>
     <section class="profile-card"><h2>Buying Guide</h2>
-      <p class="muted">Your Buying Guide includes books marked Wished For and missing books from each series you choose. Turn on numbered gaps or story arc gaps for suggestions from other series and arcs you’ve started.</p>
-      <div id="profile-guide" class="form-grid"></div>
-      <small class="muted">Changes save automatically.</small>
+      <div id="profile-guide"></div>
     </section>
     <section class="profile-card" id="profile-security"><h2>Sign-in and security</h2>
       <p class="member-email"></p>

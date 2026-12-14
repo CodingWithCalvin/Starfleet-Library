@@ -2,7 +2,7 @@ import {expect, test} from '@playwright/test';
 import {randomUUID} from 'node:crypto';
 
 async function mockGuidePreferences(page, sources = {}) {
-  const guidePreferences = {numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],
+  const guidePreferences = {numbering:'pocket',preferredPublisherOnly:false,completeSeries:[],collectionFormat:'print',
     includeNumberedGaps:false,includeStoryGaps:false,...sources};
   await page.route('**/api/account/profile', route=>route.fulfill({json:{guidePreferences}}));
   await page.route('**/api/account/profile/guide', route=>{
@@ -62,6 +62,8 @@ test('the Buying Guide combines editable wishes with automatic recommendations o
   await page.setViewportSize({width:320,height:810});
   await page.goto('/?view=guide');
   await expect(page.getByRole('heading',{name:'Start your Buying Guide'})).toBeVisible();
+  const config = page.locator('#shopping-tools summary');
+  await config.click();
   await expect(numbered).not.toBeChecked();
   await expect(stories).not.toBeChecked();
   await expect(button('Shopping List')).toHaveCount(0);
@@ -97,6 +99,7 @@ test('the Buying Guide combines editable wishes with automatic recommendations o
   await numbered.check();
   await expect.poll(()=>settings.includeNumberedGaps).toBe(true);
   await page.reload();
+  await config.click();
   await expect(stories).toBeChecked();
   await expect(numbered).toBeChecked();
   await expect(goals).toContainText('The Next Generation');
@@ -147,8 +150,7 @@ test('a combined card opens each saved format independently, even when already o
   const card=page.getByRole('article');
   await expect(card).toHaveCount(1);
   await expect(card.getByText('Wished For',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Show all formats'}).click();
-  await expect(card).toHaveCount(1);
+  await expect(page.locator('#guide-format-summary')).toHaveText('Print only');
   await expect(card.locator('[data-edit-copy]')).toHaveCount(2);
   await card.getByRole('button',{name:/Edit wish · E-book/}).click();
   await expect(page.locator('#copy-form textarea')).toHaveValue(digital.notes);
@@ -237,6 +239,8 @@ test('Titan #46 is a printing of Pocket #54 and never replaces Pocket #46',async
   await expect(number46).toContainText(cry.metadata.isbn);
   await expect(cards.filter({hasText:/TOS #54\b/})).toHaveCount(0);
   await expect(flag).toHaveCount(0);
+  const configuration=page.locator('#shopping-tools summary');
+  await configuration.click();
   const numbering=page.getByRole('combobox',{name:'Numbering',exact:true});
   const matching=page.getByRole('combobox',{name:'Count copies from'});
   await matching.selectOption('preferred');
@@ -257,6 +261,7 @@ test('Titan #46 is a printing of Pocket #54 and never replaces Pocket #46',async
   await expect(flag).toContainText('Titan Books #46 · Pocket Books #54');
   await expect(flag).toContainText(titan.metadata.isbn);
   await expect(flag).not.toContainText(pocket.metadata.isbn);
+  await configuration.click();
   await matching.selectOption('any');
   await expect(flag.getByRole('button',{name:'View 2 editions'})).toBeVisible();
   await expect(flag).toContainText(titan.metadata.isbn);
@@ -294,6 +299,8 @@ test('Complete Series saves multiple goals, uses the catalog and keeps wishes in
   const tng=dialog.getByRole('checkbox',{name:'The Next Generation',exact:true});
   const voy=dialog.getByRole('checkbox',{name:'Voyager',exact:true});
   const save=dialog.getByRole('button',{name:'Save choices'});
+  const configuration=page.locator('#shopping-tools summary');
+  await configuration.click();
   await goals.click();
   expect(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1)).toBeTruthy();
   await tng.check();
@@ -315,8 +322,11 @@ test('Complete Series saves multiple goals, uses the catalog and keeps wishes in
   await expect(cards).toContainText('Standalone');
   await page.getByRole('button',{name:'Reset filters'}).click();
   await expect(cards).toHaveCount(3);
+  await configuration.click();
   await goals.click();
   await expect(tng).toBeChecked();
+  // A format saved on another device must survive a series-only change.
+  guidePreferences.collectionFormat = 'any';
   await tng.uncheck();
   await voy.uncheck();
   await save.click();
@@ -324,6 +334,52 @@ test('Complete Series saves multiple goals, uses the catalog and keeps wishes in
   await expect(cards).toContainText('Saved wish');
   expect(copies).toHaveLength(2);
   expect(guidePreferences.completeSeries).toEqual([]);
+  await expect(page.getByLabel('Collection format')).toHaveValue('any');
+});
+
+test('configuration saves an edition goal independently of mobile filters and recovers from failed saves',async({page})=>{
+  const {copies}=await catalog(page);
+  const settings=await mockGuidePreferences(page,{completeSeries:[1]});
+  await page.setViewportSize({width:320,height:800});
+  await page.goto('/?view=guide');
+  const config=page.locator('#shopping-tools summary');
+  const goal=page.getByRole('combobox',{name:'Collection format'});
+  const filters=page.getByRole('button',{name:'Filters',exact:true});
+  const format=page.getByRole('combobox',{name:'Format',exact:true});
+  const card=page.getByRole('article');
+  await expect(card).toContainText('Your goal is a print copy.');
+  await expect(config).toContainText('Print only');
+  await expect(goal).toBeHidden();
+  await config.click();
+  await expect(format).toBeHidden();
+  await expect(goal.locator('option')).toHaveText(['Any format','Print only','Print or e-book']);
+  await goal.selectOption('printOrEbook');
+  await expect(config).toContainText('Print or e-book');
+  await expect(card).toHaveCount(0);
+  await expect(goal).toHaveAccessibleDescription(/Audiobooks don’t count/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await config.click();
+  await filters.click();
+  await format.selectOption({label:'Paperback'});
+  await expect(card).toContainText('No paperback copy in your collection.');
+  expect(settings.collectionFormat).toBe('printOrEbook');
+  await page.getByRole('button',{name:'Reset filters'}).click();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(config).toContainText('Print or e-book');
+  await expect(card).toHaveCount(0);
+  await config.click();
+  await expect(goal).toHaveValue('printOrEbook');
+  await page.route('**/api/account/profile/guide',route=>route.fulfill({status:400,json:{error:'Try again.'}}));
+  await goal.selectOption('print');
+  await expect(goal).toHaveAccessibleDescription(/Try again/);
+  await expect(goal).toHaveValue('printOrEbook');
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/^Complete Series/})).toContainText('The Next Generation');
+  expect(copies).toHaveLength(1);
+  await page.emulateMedia({media:'print'});
+  await expect(config).toBeHidden();
+  await expect(goal).toBeHidden();
 });
 
 test('a catalog outage leaves the shelf and reference gaps usable',async({page})=>{

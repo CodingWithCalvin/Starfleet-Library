@@ -68,6 +68,8 @@ internal static class DevelopmentDatabase
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE MemberProfiles ADD COLUMN IncludeNumberedGaps INTEGER NULL");
             if (!columns.Contains(nameof(MemberProfile.IncludeStoryGaps)))
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE MemberProfiles ADD COLUMN IncludeStoryGaps INTEGER NULL");
+            if (!columns.Contains(nameof(MemberProfile.CollectionFormat)))
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE MemberProfiles ADD COLUMN CollectionFormat TEXT NULL");
         }
         var proposalColumns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('Proposals')").ToListAsync();
         if (!proposalColumns.Contains(nameof(Proposal.BaseMetadata)))
