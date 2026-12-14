@@ -21,10 +21,11 @@ internal static class IncompleteCatalogChecks
         }
         using var denied = await guest.GetAsync(Url);
         Check(denied.StatusCode == HttpStatusCode.Unauthorized, "Anonymous visitors entered metadata review.");
-        foreach (var invalid in new[] { "?reason=storyArcId", "?skip=-1", "?take=0", "?take=101" })
+        foreach (var invalid in new[] { "?reason=storyArcId", "?skip=-1", "?take=0", "?take=101",
+            "?series=-1", "?series=2147483647", "?search=" + new string('x', 201) })
         {
             using var response = await member.GetAsync(Url + invalid);
-            Check(response.StatusCode == HttpStatusCode.BadRequest, "The queue accepted an invalid field or page.");
+            Check(response.StatusCode == HttpStatusCode.BadRequest, "The queue accepted an invalid filter or page.");
         }
 
         var original = await PageAsync("?take=100");
@@ -34,7 +35,7 @@ internal static class IncompleteCatalogChecks
         using var savedAuthor = await member.PostAsJsonAsync("/api/catalog/authors", new { name = "Credited author" });
         savedAuthor.EnsureSuccessStatusCode();
         var authorId = (await savedAuthor.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        var complete = new EditionMetadata { Title = work.Title, Authors = "Credited author", AuthorIds = [authorId], Publisher = "Pocket Books",
+        var complete = new EditionMetadata { Title = work.Title, Series = TrekSeries.OriginalSeries, Authors = "Credited author", AuthorIds = [authorId], Publisher = "Pocket Books",
             PublicationYear = "1994", PublisherIdentifier = "local edition identifier", CoverAssetId = coverId, Format = BookFormat.Paperback, PageCount = 224 };
         Definition Add(EditionMetadata metadata, bool withdrawn = false, long version = 1)
         {
@@ -43,7 +44,7 @@ internal static class IncompleteCatalogChecks
             db.Add(definition);
             return definition;
         }
-        var empty = new EditionMetadata { Title = work.Title, Authors = " \t ", Format = BookFormat.Hardcover };
+        var empty = new EditionMetadata { Title = work.Title, Series = TrekSeries.NextGeneration, Authors = " \t ", Format = BookFormat.Hardcover };
         var first = Add(empty);
         var second = Add(empty with { Publisher = null! });
         var year = Add(complete with { PublicationYear = "" });
@@ -79,6 +80,26 @@ internal static class IncompleteCatalogChecks
             a.Items.Single().Edition.Id == repeated.Items.Single().Edition.Id && b.Items.Single().Edition.Id != a.Items.Single().Edition.Id,
             "Filtered paging changed totals, repeated a row, or lost the stable tie-break.");
 
+        const string filtered = "?series=1&reason=cover&search=REVIEW-fixture&take=1";
+        var pageOne = await PageAsync(filtered);
+        var pageTwo = await PageAsync(filtered + "&skip=1");
+        Check(pageOne.Total == 2 && pageTwo.Total == 2 &&
+            new[] { pageOne.Items.Single().Edition.Id, pageTwo.Items.Single().Edition.Id }.ToHashSet().SetEquals([first.Id, second.Id]),
+            "Search, series and missing fields were not applied together before counting and paging.");
+        Check((await PageAsync("?series=0&search=ReviewFixture&reason=cover")).Total == 0 &&
+            (await PageAsync("?series=0&search=Credited-Author&reason=publicationYear")).Items.Single().Edition.Id == year.Id &&
+            (await PageAsync("?search=local-edition-identifier")).Items.Single().Edition.Id == year.Id,
+            "Series zero, author search or publisher identifier search selected an incorrect edition.");
+        foreach (var term in new[] { "t.n.g.", "Next%20Generation" })
+        {
+            var results = await PageAsync("?search=" + term + "&reason=identifier&take=100");
+            Check(results.Items.Any(i => i.Edition.Id == first.Id) && results.Items.Any(i => i.Edition.Id == second.Id),
+                "The review search missed a series code or name.");
+        }
+        foreach (var term in new[] { "0-553-57340-3", "9780553573404" })
+            Check((await PageAsync("?search=" + term)).Items.Single().Edition.Id == comic.Id, "Equivalent ISBNs disagreed.");
+        Check((await PageAsync("?search=---")).Total == 0, "Punctuation alone matched every edition.");
+
         var fix = new CatalogEndpoints.Submission(complete, year.Id, year.Version, null, null);
         using var submission = await member.PostAsJsonAsync("/api/proposals", fix);
         submission.EnsureSuccessStatusCode();
@@ -90,5 +111,11 @@ internal static class IncompleteCatalogChecks
         var corrected = await PageAsync("?take=100");
         Check(corrected.Total == all.Total - 1 && corrected.Items.All(i => i.Edition.Id != year.Id),
             "The queue retained a corrected edition after publication.");
+
+        var branded = Add(empty with { Series = TrekSeries.Other, Title = "Star Trek: Titan — Review" });
+        await db.SaveChangesAsync();
+        Check((await PageAsync($"?series={(int)TrekSeries.Titan}&search=TitanReview")).Items.Single().Edition.Id == branded.Id &&
+            (await PageAsync($"?series={(int)TrekSeries.Other}&search=TitanReview")).Total == 0,
+            "The series filter disagreed with the catalog's title-prefix classification.");
     }
 }

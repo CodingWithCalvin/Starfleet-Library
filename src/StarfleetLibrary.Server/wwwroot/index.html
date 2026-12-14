@@ -34,14 +34,14 @@
     })();
   </script>
   <link rel="manifest" href="/site.webmanifest"><link rel="apple-touch-icon" href="/email/starfleet-library.png">
-  <link rel="icon" href="/shared/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css?v=guide-order">
-  <script type="module" src="/app.js?v=guide-order"></script>
+  <link rel="icon" href="/shared/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css?v=library-start">
+  <script type="module" src="/app.js?v=library-start"></script>
 </head>
 <body>
   <a href="#main" class="skip">Skip to library</a>
   <header class="masthead">
     <a class="brand" href="/"><img src="/shared/logo.svg" alt=""><span>STARFLEET <b>LIBRARY</b></span></a>
-    <div class="header-actions">
+    <div class="header-actions" hidden>
       <button id="guest-preferences" data-go="profile" hidden>Preferences</button>
       <div class="account-dropdown">
         <button id="account-button" type="button" disabled>Sign In</button>
@@ -52,14 +52,14 @@
       </div>
     </div>
   </header>
-  <div class="app-shell"><nav aria-label="Library"><p class="nav-label">YOUR LIBRARY</p><button data-view="collection">Collection</button><button data-view="guide">Buying Guide</button><button data-view="import">Import Collection</button><p class="nav-label">COMMUNITY</p><button data-view="friends">Friends</button><button data-view="catalog">Book Catalog</button><button data-view="incomplete">Incomplete Metadata</button><button data-view="reviews">Review Submissions</button><button data-view="submissions">My Submissions</button><button data-view="members" id="admin-nav" hidden>Administration</button></nav>
-  <main id="main" tabindex="-1"><div id="page-heading">
+  <div class="app-shell"><nav aria-label="Library" inert><p class="nav-label">YOUR LIBRARY</p><button data-view="collection">Collection</button><button data-view="guide">Buying Guide</button><button data-view="import">Import Collection</button><p class="nav-label">COMMUNITY</p><button data-view="friends">Friends</button><button data-view="catalog">Book Catalog</button><button data-view="incomplete">Incomplete Metadata</button><button data-view="reviews">Review Submissions</button><button data-view="submissions">My Submissions</button><button data-view="members" id="admin-nav" hidden>Administration</button></nav>
+  <main id="main" tabindex="-1"><div id="page-heading" hidden>
     <div class="heading-copy"><p class="eyebrow">A SHARED UNIVERSE. YOUR OWN LIBRARY.</p>
       <div class="heading-identity"><span id="collection-avatar" class="avatar" aria-hidden="true" hidden></span>
-        <div><h1 id="page-title">Book Catalog</h1><p id="page-description"></p></div>
+        <div><h1 id="page-title"></h1><p id="page-description"></p></div>
       </div>
       <div id="collection-profile" hidden></div>
-    </div><button id="wishlist-add" class="primary" hidden>Add from catalog</button><button id="submit-book" class="primary">Submit a book</button></div>
+    </div><button id="wishlist-add" class="primary" hidden>Add from catalog</button><button id="submit-book" class="primary" hidden>Submit a book</button></div>
     <div id="public-friendship" aria-live="polite" hidden></div>
     <p id="notice" class="notice" role="status" hidden></p>
     <details id="shopping-tools" hidden>
@@ -92,7 +92,7 @@
         </button>
       </div>
     </div>
-    <section id="content" aria-label="Library results"><p class="empty">Loading the catalog…</p></section>
+    <section id="content" aria-label="Library results"><p class="empty" role="status">Loading…</p></section>
   </main></div>
   <section id="appearance-settings" class="profile-card" hidden>
     <h2>Appearance</h2>

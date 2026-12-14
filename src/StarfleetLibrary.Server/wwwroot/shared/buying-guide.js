@@ -284,6 +284,29 @@ function guideSeries(series, edition, partSeries = []) {
   return {id, name:seriesNames.get(id), code:seriesCodes.get(id)};
 }
 
+// A numbered novel can also be part of an arc. Its series number takes
+// precedence so the same card never appears in two groups.
+function guideGroups(items) {
+  const numbered = {name:'Numbered series', items:[]};
+  const other = {name:'Other titles', items:[]};
+  const arcs = new Map();
+  for (const item of items) {
+    if (item.seriesNumber != null) numbered.items.push(item);
+    else if (item.storyArcName) {
+      const id = item.storyArcId ?? item.storyArcName;
+      if (!arcs.has(id)) arcs.set(id, {name:item.storyArcName, items:[]});
+      arcs.get(id).items.push(item);
+    } else other.items.push(item);
+  }
+  const byTitle = (a,b) => compareLabels(a.title,b.title);
+  const part = item => item.storyArcPart > 0 ? item.storyArcPart : Infinity;
+  numbered.items.sort((a,b) => a.seriesNumber - b.seriesNumber || byTitle(a,b));
+  const stories = [...arcs.values()].sort((a,b) => compareLabels(a.name,b.name));
+  for (const group of stories) group.items.sort((a,b) => part(a) - part(b) || byTitle(a,b));
+  other.items.sort(byTitle);
+  return [numbered, ...stories, other].filter(group => group.items.length);
+}
+
 // Sort each new section independently so the original report and edition pickers
 // keep their original order. Alphabetical mode retains the priority of wishes.
 export function guideSections(items, sort = 'title') {
@@ -295,8 +318,8 @@ export function guideSections(items, sort = 'title') {
   }
   if (sort === 'number') {
     for (const section of sections.values()) {
-      section.items.sort((a,b) => (a.seriesNumber ?? Infinity) - (b.seriesNumber ?? Infinity) ||
-        compareLabels(a.title, b.title));
+      section.groups = guideGroups(section.items);
+      section.items = section.groups.flatMap(group => group.items);
     }
   }
   return [...sections.values()].sort((a,b) => compareLabels(a.name,b.name));
@@ -313,6 +336,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   const {books, reports, ownership, preferredOwnership, complete} = shelfIndex(entries, arcs, numbers, index, preferred, goals);
   const matchesKind = kind => preferences.kind == null || preferences.kind === '' || Number(preferences.kind) === (kind ?? 0);
   const matchesBook = book => matchesKind(book.kind) && matchesPublication(book, preferences.classification);
+  const arcNames = new Map(arcs.map(arc => [arc.id, arc.name]));
   const selectedArcKeys = new Set(reports.find(({arc}) => arc.id === arcId)?.slots.map(slot => slot.key));
   // A temporary format filter overrides the collection goal for this view only.
   const goal = preferences.collectionFormat ?? 'print';
@@ -355,6 +379,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     if (!book.editionId && ownership.get(key)?.individual.has(book.format)) continue;
     const item = itemFor(key, book.title, book.kind ?? 0);
     item.series ??= book.series;
+    item.story ??= book;
     if (book.editionId) item.wishes.add(index.byId.get(book.editionId));
     item.wishlistFormats.add(formats[book.format]);
     const editionIsbn = arcIsbnKey(book.isbn);
@@ -412,6 +437,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
         const item = addGap(key, part.title, isbn, `Missing ${arc.name} · ${detail}`, context, part.formats, arcKey(arc.id, part.number));
         item.series ??= run;
         item.partSeries = part.series ?? arc.series;
+        item.story ??= {storyArcId:arc.id, storyArcPart:part.number};
       }
     }
   }
@@ -453,7 +479,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   }
   const uncertain = !includeNumberedGaps || arcId ? 0 : owned.filter(({book, number}) => !number && inSeries(book) && (book.kind ?? 0) === 0 && selected.matches(book.format)).length;
   if (uncertain) warnings.add(`${uncertain} owned editions have no recognized series number. Review numbering; some may be unnumbered releases.`);
-  const rows = [...items.values()].map(({key, title, series, partSeries, isbn, isbnIsReference, kind, numberedGap, wishlistFormats:wishes, gaps, gapFormats:targets, wishes:exact, candidates}) => {
+  const rows = [...items.values()].map(({key, title, series, partSeries, story, isbn, isbnIsReference, kind, numberedGap, wishlistFormats:wishes, gaps, gapFormats:targets, wishes:exact, candidates}) => {
     const wishlistFormats = formats.filter(label => wishes.has(label));
     const onWishlist = wishlistFormats.length > 0;
     // A narrower story-part requirement or a qualifying wish already conveys the goal.
@@ -512,7 +538,14 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       (format == null || format === 0) && reference?.isbn && reference.isbn !== isbn
       ? `${publisher} ISBN ${reference.isbn}` : '';
     const seriesNumber = runPosition(key, group.id);
-    return {key, title, series:group, seriesNumber, isbn, isbnIsReference, numbering, preferredISBN, kind, onWishlist, wishedEditionIds:[...exact].map(e => e.id), wishlistFormats, gapFormats, formats:[...needed], reasons, formatReason, ownedFormats, editions};
+    // The displayed edition controls the assignment. Only use the wish or
+    // reference part when the card has no catalog edition.
+    const source = primary?.metadata ?? story;
+    const storyArcId = hasStoryArc(source?.storyArcId) ? source.storyArcId : null;
+    const storyArcName = arcNames.get(storyArcId) ?? null;
+    const storyArcPart = storyArcId ? source.storyArcPart ?? null : null;
+    return {key, title, series:group, seriesNumber, storyArcId, storyArcName, storyArcPart,
+      isbn, isbnIsReference, numbering, preferredISBN, kind, onWishlist, wishedEditionIds:[...exact].map(e => e.id), wishlistFormats, gapFormats, formats:[...needed], reasons, formatReason, ownedFormats, editions};
   });
   return {items:rows.filter(Boolean).sort((a,b) => Number(b.onWishlist) - Number(a.onWishlist) || a.title.localeCompare(b.title)), warnings:[...warnings]};
 }

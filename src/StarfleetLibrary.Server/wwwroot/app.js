@@ -1,6 +1,6 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationChoices, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
 import {setSeriesReferences} from './shared/series.js';
-import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-order';
+import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-groups';
 import {guideCard, shoppingPicker} from './shopping.js?v=guide-order';
 import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
@@ -14,7 +14,7 @@ import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile,
 import {escape, memberIdentity} from './member-avatar.js';
 import {authorField as authorPickerField, authorPicker, authorLinks, authorOptions, loadAuthors} from './author-picker.js';
 import {publisherDirectory, publisherField, publisherPicker} from './publisher-picker.js';
-import {showIncompleteMetadata} from './incomplete-metadata.js';
+import {showIncompleteMetadata} from './incomplete-metadata.js?v=filters';
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
 import {renderCatalogTable, toggleCatalogWork} from './catalog-table.js';
 import {reviewMetadata} from './review-metadata.js';
@@ -57,7 +57,7 @@ for (const view of Object.keys(pageLayouts)) {
     if (layoutValues.includes(saved)) pageLayouts[view] = saved;
   } catch {}
 }
-const state = {account:null, editions:[], shopping:[], catalogDefinitions:[], copies:[], ownEditions:[], withdrawn:[], proposals:[], arcs:[], novels:[], view:'catalog', filters:{}, generation:0};
+const state = {account:null, editions:[], shopping:[], catalogDefinitions:[], copies:[], ownEditions:[], withdrawn:[], proposals:[], arcs:[], novels:[], view:null, filters:{}, generation:0};
 const passwordLink = readPasswordLink();
 const passwords = passwordDialogs({api, modal, busy, finishSignIn, rememberDestination, refreshAccount});
 const memberMenu = accountMenu(() => passwords.login());
@@ -450,7 +450,7 @@ async function navigate(view, push=true) {
     return;
   }
   if(view!=='catalog'&&!(view==='shared'&&sharedRoute?.type!=='friend')&&!state.account?.member){renderSignIn();return;}
-  $('#content').innerHTML='<p class="empty">Loading…</p>';
+  $('#content').innerHTML='<p class="empty" role="status">Loading…</p>';
   try {
     if(view==='profile'){
       const member=state.account.member;
@@ -476,7 +476,8 @@ async function navigate(view, push=true) {
       await showFriends({api,busy,escape,message,current:()=>generation===state.generation});return;
     }
     if(view==='incomplete'){
-      await showIncompleteMetadata($('#content'), $('#result-count'), api, () => generation===state.generation);
+      await showIncompleteMetadata($('#content'), $('#result-count'), api, () => generation===state.generation,
+        filters().metadata ??= {});
       return;
     }
     if(view==='shared'){
@@ -697,11 +698,16 @@ function renderGuide() {
     {...state.guide, classification:f.classification, kind:f.kind});
   const matches = bookSearch(f.search);
   const sort = $('#guide-sort').value;
-  const numberLabel = item => item.seriesNumber == null ? '' : `${item.series.code || item.series.name} #${item.seriesNumber}`;
+  function numberLabel(item) {
+    if (item.seriesNumber != null) return `${item.series.code || item.series.name} #${item.seriesNumber}`;
+    if (!item.storyArcName) return '';
+    if (item.storyArcPart === 0) return 'Omnibus';
+    return item.storyArcPart > 0 ? `Part ${item.storyArcPart}` : '';
+  }
   const rows = report.items.filter(item =>
     (f.kind === '' || item.kind === Number(f.kind)) &&
     ((item.onWishlist && matches('Wished For')) || matches(item.title) || matches(item.series.name) || matches(item.series.code) ||
-      matches(item.isbn) || matches(numberLabel(item)) || matches(item.numbering) || matches(item.preferredISBN) ||
+      matches(item.isbn) || matches(item.storyArcName) || matches(numberLabel(item)) || matches(item.numbering) || matches(item.preferredISBN) ||
       item.editions.some(({metadata:m}) => matches(m.authors) || matches(m.title) || matches(m.isbn) || matches(m.publisherIdentifier)) || item.reasons.some(matches) || matches(item.formatReason) ||
       item.formats.some(matches) || item.ownedFormats.some(matches)));
 
@@ -741,20 +747,15 @@ function renderGuide() {
   function grid(items, label) {
     const content = `<div class="guide-grid">${items.map(item => cards.get(item.key)).join('')}</div>`;
     if (!label) return content;
-    return `<div class="guide-subgroup" role="group" aria-label="${label}">
-      <p>${label} <span>${countLabel(items.length)}</span></p>${content}
+    return `<div class="guide-subgroup" role="group" aria-label="${escape(label)}">
+      <p>${escape(label)} <span>${countLabel(items.length)}</span></p>${content}
     </div>`;
   }
-  const sections = guideSections(rows, sort).map(({name, items}, index) => {
-    const split = sort === 'number' ? items.findIndex(item => item.seriesNumber == null) : -1;
-    const groups = split > 0
-      ? grid(items.slice(0, split), 'Numbered series') + grid(items.slice(split), 'Other titles')
-      : grid(items);
-    return `<section class="guide-section" aria-labelledby="guide-series-${index}">
+  const sections = guideSections(rows, sort).map(({name, items, groups}, index) =>
+    `<section class="guide-section" aria-labelledby="guide-series-${index}">
       <h2 id="guide-series-${index}">${escape(name)} <span>${countLabel(items.length)}</span></h2>
-      ${groups}
-    </section>`;
-  }).join('');
+      ${groups ? groups.map(group => grid(group.items, group.name)).join('') : grid(items)}
+    </section>`).join('');
   const empty = !goals.length && !numbered && !stories && !activeCopies().some(copy=>copy.ownership===1)
     ? '<div class="empty"><h2>Start your Buying Guide</h2><p>Choose Add from catalog to save an edition or open Configuration to choose a series to complete.</p></div>'
     : '<p class="empty">No titles match this selection.</p>';
@@ -1990,11 +1991,14 @@ async function loadPage() {
   clearCollectionProfile();
   state.shared=null;
   hidePublicFriendship();
+  $('.header-actions').hidden = true;
+  $('#page-heading').hidden = true;
+  $('nav').inert = true;
   $('#account-button').disabled = true;
   $('#shopping-tools').hidden=true;$('#controls').hidden=true;$('#submit-book').hidden=true;$('#wishlist-add').hidden=true;$('#share-collection').hidden=true;$('#guide-actions').hidden=true;
-  $('#page-title').textContent='Starfleet Library';$('#page-description').textContent='';$('#result-count').textContent='';
+  $('#result-count').textContent='';
   message('');
-  $('#content').innerHTML = '<p class="empty">Loading the library…</p>';
+  $('#content').innerHTML = '<p class="empty" role="status">Loading…</p>';
   try {
     await loadInitialView();
     $('#account-button').disabled = false;
@@ -2011,7 +2015,11 @@ async function loadInitialView() {
   $('#classification').innerHTML=choiceOptions(publicationChoices,'All classifications');
   $('#format').innerHTML=options(formats,'All formats');$('#reading').innerHTML=options(readingStates,'All reading states');
   // Preserve filters separately for each view; opening and closing details never resets them.
-  restoreFilters();const query=new URLSearchParams(location.search);
+  if (state.view) restoreFilters();
+  const query = new URLSearchParams(location.search);
+  $('.header-actions').hidden = false;
+  $('#page-heading').hidden = false;
+  $('nav').inert = false;
   await navigate(viewFromLocation(query.has('definition')?'catalog':account.member?'collection':'catalog'),false);
   if(query.has('definition')){
     const id=query.get('definition');

@@ -61,6 +61,9 @@ internal static class ReferenceDirectoryChecks
         var approved = await visitor.GetFromJsonAsync<CatalogEdition>($"/api/catalog/{first.GetProperty("editionId").GetGuid()}");
         Check(approved!.Version == 1 && (int)approved.Metadata.Series == series.Id &&
             approved.Metadata.StoryArcId == arc.Id && approved.Metadata.StoryArcPart == 1, "A published edition lost its custom series or arc identifiers.");
+        var review = await member.GetFromJsonAsync<JsonElement>($"/api/catalog/incomplete?series={series.Id}&search=reference-fixture-renamed");
+        Check(review.GetProperty("items").EnumerateArray().Single().GetProperty("edition").GetProperty("id").GetGuid() == approved.Id,
+            "Incomplete Metadata failed to filter by a newly assigned series ID and its current name.");
         await Submit(0, 2);
 
         string path = $"{Root}/arcs/{arc.Id}";

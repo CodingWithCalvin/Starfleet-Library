@@ -12,7 +12,13 @@ The guide looks up missing volumes in the approved Book Catalog. A saved wish ta
 
 The **Buying Guide** groups titles by series. The count beside each heading updates as you search or filter. A title can have several reasons and still appears only once. For example, a book on your wishlist can also fill a numbered gap and complete a story arc.
 
-Use **Sort** beside the title count. **Alphabetical** puts your wishes first and sorts titles alphabetically within each group. **Numbered series** puts missing volumes in number order within each series, including wishes. The badge on each card follows the numbering you chose in **Configuration**. Other titles follow alphabetically. A story arc part number alone doesn’t give a book a series number.
+Use **Sort** beside the title count. **Alphabetical** puts your wishes first and sorts titles alphabetically within each group. **Numbered series** groups missing books and wishes within each series in this order.
+
+1. Numbered books follow the publisher numbering you chose in **Configuration**.
+2. Story arcs and collections appear alphabetically by name. Each group starts with its numbered parts in order, followed by titles without part numbers in alphabetical order.
+3. **Other titles** lists the remaining books alphabetically.
+
+A book with both a series number and an arc appears once, with the numbered books. Use the **Story / arc collection** filter to see the full set of matching titles.
 
 Your browser remembers the order. **Print this list** uses the same order and includes the number badges.
 

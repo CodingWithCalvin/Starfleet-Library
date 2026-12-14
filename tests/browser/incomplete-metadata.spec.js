@@ -1,11 +1,14 @@
 import {test, expect} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
-test('community metadata review filters editions and opens the existing correction form', async ({page, context, baseURL}) => {
+async function reviewEdition(page, context, baseURL) {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.cookie, url:baseURL}]);
-  const catalog = await (await page.request.get(baseURL + '/api/catalog')).json();
-  const edition = catalog.editions[0];
+  return (await page.request.get(baseURL + '/api/catalog/' + fixture.editionId)).json();
+}
+
+test('community metadata review filters editions and opens the existing correction form', async ({page, context, baseURL}) => {
+  const edition = await reviewEdition(page, context, baseURL);
   const item = {edition, reasons:['cover','publicationYear']};
   await page.route('**/api/catalog/incomplete?*', route => {
     const params = new URL(route.request().url()).searchParams;
@@ -29,4 +32,55 @@ test('community metadata review filters editions and opens the existing correcti
   await page.getByRole('button',{name:'Propose a correction for '+edition.metadata.title,exact:true}).click();
   await expect(page.getByRole('dialog')).toContainText('Propose a definition revision');
   await expect(page.getByRole('dialog').getByLabel('Title',{exact:true})).toHaveValue(edition.metadata.title);
+});
+
+test('TNG metadata filters apply across pages and survive a correction on a phone', async ({page, context, baseURL}) => {
+  await page.setViewportSize({width:320,height:800});
+  const edition = await reviewEdition(page, context, baseURL);
+  const item = {edition, reasons:['publicationYear']};
+  let query;
+  await page.route('**/api/catalog/incomplete?*', route => {
+    query = Object.fromEntries(new URL(route.request().url()).searchParams);
+    const total = !query.series ? 44 : !query.reason ? 36 : !query.search ? 30 : 26;
+    const length = Math.min(Number(query.take), total - Number(query.skip));
+    return route.fulfill({json:{total,items:Array(length).fill(item)}});
+  });
+  await page.goto('/?view=incomplete');
+  const review = page.locator('.metadata-review');
+  const search = review.getByRole('searchbox');
+  const series = review.getByRole('combobox',{name:'Series',exact:true});
+  const missing = review.getByRole('combobox',{name:'Missing field',exact:true});
+  const next = review.getByRole('button',{name:'Next',exact:true});
+  const count = page.locator('#result-count');
+
+  await expect(count).toHaveText('1–25 of 44 editions');
+  await series.selectOption('1');
+  await expect(count).toHaveText('1–25 of 36 editions');
+  await missing.selectOption('publicationYear');
+  await expect(count).toHaveText('1–25 of 30 editions');
+  await next.click();
+  await expect(count).toHaveText('26–30 of 30 editions');
+  await search.fill('Genesis Wave');
+  await expect(count).toHaveText('1–25 of 26 editions');
+  await next.click();
+  await expect(count).toHaveText('26–26 of 26 editions');
+  expect(query).toMatchObject({series:'1',reason:'publicationYear',search:'Genesis Wave',skip:'25',take:'25'});
+  await expect(review.getByRole('article')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+
+  await review.getByRole('button',{name:'Propose a correction for '+edition.metadata.title}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'Close and return to the list'}).click();
+  await expect(dialog).toBeHidden();
+  await expect(search).toHaveValue('Genesis Wave');
+  await expect(series).toHaveValue('1');
+  await expect(missing).toHaveValue('publicationYear');
+  await expect(count).toHaveText('26–26 of 26 editions');
+
+  await review.getByRole('button',{name:'Reset filters'}).click();
+  await expect(count).toHaveText('1–25 of 44 editions');
+  await expect(search).toHaveValue('');
+  await expect(series).toHaveValue('');
+  await expect(missing).toHaveValue('');
+  expect(query).toEqual({skip:'0',take:'25'});
 });
