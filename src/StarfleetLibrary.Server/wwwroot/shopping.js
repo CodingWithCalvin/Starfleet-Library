@@ -6,7 +6,7 @@ export function shoppingCover(edition, cover, css) {
   return cover({...m, coverAssetId:m.coverAssetId || edition.featuredCoverAssetId}, css, edition.featuredCoverAssetId);
 }
 
-export function guideCard(item, index, cover) {
+export function guideCard(item, index, cover, saved = []) {
   const editions = item.editions;
   const match = editions[0];
   const m = match?.metadata;
@@ -18,11 +18,16 @@ export function guideCard(item, index, cover) {
   const identifier = item.isbn ? (item.isbnIsReference ? 'Reference ISBN ' : 'ISBN ') + item.isbn : m?.publisherIdentifier;
   const choices = editions.length > 1
     ? `<button class="link guide-choices" data-choices="${index}">View ${editions.length} editions</button>` : '';
+  const editWishes = saved.map(({copy,book}, i) => {
+    const detail = saved.length > 1 ? ' · ' + [formats[book.format], book.isbn || book.publisherIdentifier || (i + 1)].join(' ') : '';
+    return `<button class="guide-edit-wish" data-edit-copy="${escape(copy.id)}">Edit wish${escape(detail)}</button>`;
+  }).join('');
   return `<article class="guide-item"><span class="tick" aria-hidden="true"></span>
     <div class="guide-card-body">
       <div class="guide-book">
         ${art ? `<button class="guide-thumbnail" data-shop-edition="${escape(match.id)}" aria-label="View ${escape(item.title)}">${art}</button>` : ''}
         <div class="guide-summary">
+          ${item.onWishlist ? '<span class="guide-wished">Wished For</span>' : ''}
           <h3>${title}</h3>
           ${m?.authors ? `<p class="guide-author">${escape(m.authors)}</p>` : ''}
           ${item.numbering ? `<p class="guide-numbers">${escape(item.numbering)}</p>` : ''}
@@ -31,7 +36,7 @@ export function guideCard(item, index, cover) {
             ${identifier ? `<span>${match && !item.isbnIsReference ? formats[m.format]+' · ' : ''}${escape(identifier)}</span>` : ''}
             ${item.preferredISBN ? `<span>${escape(item.preferredISBN)}</span>` : ''}
           </p>
-          ${choices}
+          ${choices}${editWishes}
         </div>
       </div>
       <div class="guide-context"><h4 id="guide-why-${index}">Why is this here?</h4>

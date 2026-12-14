@@ -39,7 +39,7 @@ test('email sign-in returns to the requested buying guide and survives a reload'
   await expect(page.getByRole('searchbox')).toBeVisible();
 });
 
-test('following the email verification link sets the password and restores the wishlist', async ({page}) => {
+test('following the email verification link sets the password and restores the Buying Guide', async ({page}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   const password = randomBytes(24).toString('hex');
   await page.goto('/?view=wishlist');
@@ -54,7 +54,7 @@ test('following the email verification link sets the password and restores the w
   await dialog.getByRole('button', {name: 'Verify email and sign in'}).click();
   await expect(dialog).not.toBeVisible();
   await expect(page.locator('#page-title')).toHaveText('Buying Guide');
-  await expect(page.getByRole('button',{name:'Wishlist',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(page).toHaveURL(/view=guide/);
   await page.getByRole('button', {name: 'Browser member'}).click();
   await page.getByRole('menuitem', {name:'Profile'}).click();
   await expect(page.locator('#content')).toContainText('browser-verification@example.test');

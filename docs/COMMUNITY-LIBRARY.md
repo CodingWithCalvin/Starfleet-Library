@@ -24,7 +24,7 @@ Each copy in your library references a catalog edition. Add an edition more than
 
 Choose **Edit copy** on an owned paperback or hardcover to record its physical condition, including printed comics. You can leave it ungraded or choose Poor, Fair, Good, Very Good, Near Mint or Mint. Each copy keeps its own grade privately. Moving it to Wishlist clears the grade.
 
-Use **Layout** to choose Covers, Cards, or Table. This browser remembers a separate choice for Collection, Wishlist, Book Catalog, and the shared collection viewer. Book Catalog starts in Table and the other three start in Covers. Resetting filters keeps your layout.
+Use **Layout** to choose Covers, Cards, or Table. This browser remembers a separate choice for Collection, Book Catalog, and the shared collection viewer. Book Catalog starts in Table and the other two start in Covers. Resetting filters keeps your layout.
 
 To permanently close your account, open the danger section at the bottom of **Profile**, enter your current password and type `DELETE`. Deletion signs you out on every device and removes your profile, collection, wishlist and sharing links. Book definitions you contributed remain in the shared catalog, with their history attributed to “Deleted member.” Other readers keep their copies.
 
@@ -146,6 +146,6 @@ If a paperback has a store UPC on the back, check inside its front cover for the
 3. Fill in the format and kind when known. Formats include Paperback, Hardcover, Ebook and Audiobook. Kinds are Book and Comic. Set **Ownership** to Wishlist for books you want, or leave it blank for Owned. **Notes** are private to your account. If updating a recurring source list, keep each copy’s unique **Source ID** (UUID) across uploads.
 4. Save as `.xlsx` with plain values. Uploads accept up to 5 MB and 5,000 copies. Choose **Import workbook** to see how many copies were added, queued or previously imported.
 
-Approved edition matches go directly to Collection or Wishlist. Under **Your spreadsheet imports**, **Needs validation** means the edition must be identified. **Awaiting approval** means a definition is under review. The copy appears in your account on all devices when its edition is approved or an administrator matches it to an existing approved edition.
+Approved matches go to Collection or appear as Wished For in the Buying Guide. Under **Your spreadsheet imports**, **Needs validation** means the edition must be identified. **Awaiting approval** means a definition is under review. The copy appears in your account on all devices when its edition is approved or an administrator matches it to an existing approved edition.
 
 On **Review Submissions → Spreadsheet validation**, members can check the supplied book information and prepare a definition with the same optional link and source note. A new definition can be published through community or administrator approval. An administrator can also match an approved edition or decline an entry with a reason. The uploader sees that reason beside **Declined** in their import history. Reviewers see bibliographic details. Personal notes and shelf choices stay private.

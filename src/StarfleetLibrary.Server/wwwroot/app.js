@@ -1,7 +1,7 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationChoices, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
 import {setSeriesReferences} from './shared/series.js';
-import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=shopping-list';
-import {guideCard, shoppingPicker, shoppingCover} from './shopping.js?v=guide-publishers';
+import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=wished-for';
+import {guideCard, shoppingPicker} from './shopping.js?v=wished-for';
 import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
 import {viewFromLocation, sharedCollectionRoute, sharedCollectionUrl, showFriends, showPublicFriendship} from './sharing.js?v=public-friends';
@@ -10,7 +10,7 @@ import {chooseFeaturedCover, featuredComparison} from './featured-covers.js';
 import {editionComparison, editionLinkDescription, linkedEditionButton, linkedEditionList, linkEditions} from './edition-links.js?v=unified-catalog';
 import {showReferenceDirectory} from './reference-directory.js';
 import {adminSections, showMembers} from './admin-members.js?v=unified-catalog';
-import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js?v=shopping-list';
+import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js?v=wished-for';
 import {escape, memberIdentity} from './member-avatar.js';
 import {authorField as authorPickerField, authorPicker, authorLinks, authorOptions, loadAuthors} from './author-picker.js';
 import {publisherDirectory, publisherField, publisherPicker} from './publisher-picker.js';
@@ -32,7 +32,7 @@ const copyConditions=['Poor','Fair','Good','Very Good','Near Mint','Mint'];
 const physicalFormat = format => format === 0 || format === 1;
 const copyCondition = (copy, format) => copy?.ownership === 0 && physicalFormat(format) ? copyConditions[copy.condition] : null;
 const states = ['Pending','Approved','Rejected','Superseded'];
-const titles = {catalog:'Book Catalog',collection:'Collection',wishlist:'Buying Guide',guide:'Buying Guide',reviews:'Review Submissions',submissions:'My Submissions',profile:'Profile'};
+const titles = {catalog:'Book Catalog',collection:'Collection',guide:'Buying Guide',reviews:'Review Submissions',submissions:'My Submissions',profile:'Profile'};
 titles.import='Import Collection';
 titles.members='Members';
 titles.reports='Reports';
@@ -40,7 +40,7 @@ titles.references='Series & Story Arcs';
 titles.friends='Friends';
 titles.shared='Shared Collection';
 titles.incomplete='Incomplete Metadata';
-const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',wishlist:'Manage every edition you saved, including copies you now own.',guide:'Add a book to your wishlist or choose a series to complete.',reviews:'Verify the licensing and edition details of proposed books and corrections.',submissions:'Track your definitions and proposed corrections.',profile:''};
+const descriptions = {catalog:'Officially licensed Star Trek publications, curated together.',collection:'Your editions, reading progress and notes. Available wherever you sign in.',guide:'Save an edition or choose a series to complete.',reviews:'Verify the licensing and edition details of proposed books and corrections.',submissions:'Track your definitions and proposed corrections.',profile:''};
 descriptions.members='Find library members and review their account access.';
 descriptions.references='Manage catalog series, story arcs and their numbered parts.';
 descriptions.reports='Review problems reported on book definitions and submissions.';
@@ -49,7 +49,7 @@ descriptions.friends='Manage your friends and choose who can see your collection
 descriptions.shared='';
 descriptions.incomplete='Find approved editions with missing details and propose a correction for community review.';
 const defaults = () => ({search:'',catalogStatus:'approved',author:'',series:'',arc:'',format:'',kind:'',classification:'',reading:'',sort:'title',first:1,last:97,physical:true});
-const pageLayouts = {catalog:'table', collection:'covers', wishlist:'covers', shared:'covers'};
+const pageLayouts = {catalog:'table', collection:'covers', shared:'covers'};
 const layoutValues = ['cards','covers','table'];
 for (const view of Object.keys(pageLayouts)) {
   try {
@@ -171,7 +171,7 @@ function edition(id) {
     const definition = state.catalogDefinitions.find(item => item.id === id);
     if (definition) return definition;
   }
-  const shelf = ['collection','wishlist','guide'].includes(state.view);
+  const shelf = ['collection','guide'].includes(state.view);
   const first = shelf ? state.ownEditions : state.editions;
   const other = shelf ? state.editions : state.ownEditions;
   return first.find(e => e.id === id) ?? other.find(e => e.id === id);
@@ -300,7 +300,7 @@ function guidePreferences(parent, initial, generation, onSaved) {
   goals.onclick = () => {
     const choices = [...seriesNames].sort((a,b) => compareLabels(a[1],b[1]));
     modal('Complete Series', `<form id="series-goals">
-      <p>Choose one or more series. Your shopping list will include every missing catalog title in those series, even standalone books and arcs you haven’t started. Your wishlist stays unchanged.</p>
+      <p>Choose one or more series. Your Buying Guide will include every missing catalog title in those series, even standalone books and arcs you haven’t started. Your wishlist stays unchanged.</p>
       <fieldset><legend>Series to complete</legend><div class="goal-list">
         ${choices.map(([id,name]) => `<label class="check"><input type="checkbox" name="completeSeries" value="${id}" ${saved?.completeSeries?.includes(id) ? 'checked' : ''}>${escape(name)}</label>`).join('')}
       </div></fieldset>
@@ -384,8 +384,8 @@ async function loadCatalog() {
 async function navigate(view, push=true) {
   if (push && !mayLeavePopup()) return;
   const legacyDefinitions = view === 'admin';
-  if (legacyDefinitions) {
-    view = 'catalog';
+  if (legacyDefinitions || view === 'wishlist') {
+    view = legacyDefinitions ? 'catalog' : 'guide';
     if (!push) {
       const url = new URL(location.href);
       url.searchParams.set('view', view);
@@ -404,7 +404,6 @@ async function navigate(view, push=true) {
   $('#catalog-admin-tools').hidden=true;
   $('#catalog-admin-tools').replaceChildren();
   $('#guide-sources').replaceChildren();
-  $('#wish-count').textContent='';
   document.querySelectorAll('#filters .guide-pref').forEach(label => {
     clearFormError(label.querySelector('select'));
     label.remove();
@@ -415,20 +414,17 @@ async function navigate(view, push=true) {
   hidePublicFriendship();
   const sharedRoute=view==='shared'?sharedCollectionRoute():null;
   document.body.dataset.view=view;$('#page-title').textContent=titles[view];$('#page-description').textContent=descriptions[view];
-  const shopping = view==='guide'||view==='wishlist';
+  const shopping = view==='guide';
   const navView=shopping?'guide':sharedRoute?.type==='friend'?'friends':adminViews.includes(view)?'members':view;
   document.querySelectorAll('nav [data-view]').forEach(b => b.setAttribute('aria-current',b.dataset.view===navView?'page':'false'));
   $('#controls').hidden=adminViews.includes(view)||['profile','reviews','submissions','import','friends','shared','incomplete'].includes(view);
   $('#shopping-tools').hidden=!shopping||!state.account?.member;
-  for (const button of document.querySelectorAll('.shopping-modes button')) {
-    button.setAttribute('aria-pressed',String(button.dataset.view===view));
-  }
   $('#wishlist-add').hidden=!shopping||!state.account?.member;
   $('#submit-book').hidden=adminViews.includes(view)||['profile','import','friends','shared','incomplete'].includes(view);
   $('#submit-book').classList.toggle('primary',!shopping);
   $('#print').hidden=!shopping||!state.account?.member;
   $('#share-collection').hidden=view!=='collection'||!state.account?.member;
-  $('#scan-button').hidden=!['collection','wishlist','guide','catalog'].includes(view)||(view!=='catalog'&&!state.account?.member);
+  $('#scan-button').hidden=!['collection','guide','catalog'].includes(view)||(view!=='catalog'&&!state.account?.member);
   $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog','shared'].includes(view);
   $('#reading').closest('label').hidden=view==='shared'||view==='guide';
   $('#layout').closest('label').hidden=$('#sort').closest('label').hidden=view==='guide';
@@ -492,7 +488,7 @@ async function navigate(view, push=true) {
       await Promise.all([loadCollection(),loadShopping(generation)]);
       if(generation===state.generation) refreshGuideRange();
     }
-    if(['collection','wishlist','import'].includes(view))await loadCollection();
+    if(['collection','import'].includes(view))await loadCollection();
     if(view==='collection' && generation===state.generation && state.account?.member) {
       const member = state.account.member;
       showCollectionProfile(member, true);
@@ -502,7 +498,7 @@ async function navigate(view, push=true) {
     if(['reviews','submissions'].includes(view))await loadReviews(view,generation);
     if(adminViews.includes(view)){await renderAdmin();return;}
     if(view==='import'){await renderImport();return;}
-    if (generation === state.generation && ['catalog','collection','wishlist','shared'].includes(view)) {
+    if (generation === state.generation && ['catalog','collection','shared'].includes(view)) {
       const editions = view === 'shared' ? state.shared.editions : view === 'catalog' ? (managingCatalog() ? state.catalogDefinitions : state.editions) : state.ownEditions;
       if (editions.some(e => e.metadata?.authorIds?.length)) await loadAuthors(api).catch(() => {});
     }
@@ -607,11 +603,8 @@ function catalogLinkIndicator(e) {
 function render() {
   if(adminViews.includes(state.view)||['import','friends','profile','incomplete'].includes(state.view))return;
   if(['reviews','submissions'].includes(state.view)){renderReviews();return;}
-  if(state.view==='guide'||state.view==='wishlist'){
-    $('#wish-count').textContent = activeCopies().filter(copy=>copy.ownership===1).length;
-  }
   if(state.view==='guide'){renderGuide();return;}
-  const f=filters(),ownership=state.view==='wishlist'?1:0;
+  const f=filters(),ownership=0;
   const shared=state.view==='shared';
   if(shared&&!state.shared)return;
   const admin=managingCatalog();
@@ -632,10 +625,6 @@ function render() {
     return;
   }
   if(!rows.length && admin){$('#content').innerHTML='<div class="empty"><h2>No matching books</h2><p>Try another search or catalog status.</p></div>';return;}
-  if (!rows.length && state.view === 'wishlist' && !source.some(r => r.book.ownership === 1)) {
-    $('#content').innerHTML='<div class="empty"><h2>Your wishlist is empty</h2><p>Choose Add from catalog to find books by title, author or ISBN.</p></div>';
-    return;
-  }
   if(!rows.length){$('#content').innerHTML=`<div class="empty"><h2>${source.length?'No matching books':'Your next discovery starts here'}</h2><p>${source.length?'Try another search or clear your filters.':state.view==='catalog'?'The community catalog is waiting for its first approved editions.':'Browse the book catalog to add an approved edition.'}</p>${state.view==='catalog'?'':'<button data-go="catalog">Browse Book Catalog</button>'}</div>`;return;}
   if(pageLayouts[state.view]==='table') {
     if(state.view==='catalog'){
@@ -643,12 +632,11 @@ function render() {
       return;
     }
     const showCondition=state.view==='collection'&&rows.some(r=>physicalFormat(r.book.format));
-    const wish=state.view==='wishlist';
-    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${showCondition?'<th>Condition</th>':''}${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${wish ? shoppingCover(r.edition,cover,'wishlist-thumb') : ''}<button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button>${catalogLinkIndicator(r.edition)}<small class="list-classification">${escape(publicationLabel(r.book))}</small></td><td>${authorLinks(r.book)}</td><td>${escape(seriesCodes.get(r.book.series) ?? '—')} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}</td>${showCondition?`<td>${physicalFormat(r.book.format)?copyCondition(r.copy,r.book.format)||'Not graded':''}</td>`:''}${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#content').innerHTML=`<div class="table-wrap"><table><thead><tr><th>Title</th><th>Author</th><th>Series / #</th><th>Format</th>${showCondition?'<th>Condition</th>':''}${shared?'<th>Copies</th>':''}<th>ISBN</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="link" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${escape(r.book.title)}</button>${catalogLinkIndicator(r.edition)}<small class="list-classification">${escape(publicationLabel(r.book))}</small></td><td>${authorLinks(r.book)}</td><td>${escape(seriesCodes.get(r.book.series) ?? '—')} ${escape(r.book.bookNumber)}</td><td>${formats[r.book.format]}</td>${showCondition?`<td>${physicalFormat(r.book.format)?copyCondition(r.copy,r.book.format)||'Not graded':''}</td>`:''}${shared?`<td>${r.count}</td>`:''}<td>${escape(r.book.isbn)}</td></tr>`).join('')}</tbody></table></div>`;
   } else if(pageLayouts[state.view]==='cards') {
     $('#content').innerHTML=`<div class="card-grid">${rows.map(r=>{
       const condition=copyCondition(r.copy,r.book.format);
-      const card = `<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${state.view==='wishlist'?shoppingCover(r.edition,cover,'thumb'):cover(r.book,'thumb')}<span><small>${escape(seriesCodes.get(r.book.series) ?? '—')} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]??'Unknown format'}${publicationLabel(r.book)?' · '+escape(publicationLabel(r.book)):''}${admin && (!approvedEdition(r.edition)||r.edition.pendingProposalId)?' · '+catalogStatus(r.edition):''}${condition?' · '+condition:''}${shared&&r.count>1?' · '+r.count+' copies':''}</small></span></button>`;
+      const card = `<button class="book-card" data-edition="${r.edition.id}" ${r.copy?`data-copy="${r.id}"`:''}>${cover(r.book,'thumb')}<span><small>${escape(seriesCodes.get(r.book.series) ?? '—')} ${escape(r.book.bookNumber? '#'+r.book.bookNumber:'')}</small><h3>${escape(r.book.title)}</h3><p>${escape(r.book.authors)}</p><small>${formats[r.book.format]??'Unknown format'}${publicationLabel(r.book)?' · '+escape(publicationLabel(r.book)):''}${admin && (!approvedEdition(r.edition)||r.edition.pendingProposalId)?' · '+catalogStatus(r.edition):''}${condition?' · '+condition:''}${shared&&r.count>1?' · '+r.count+' copies':''}</small></span></button>`;
       const indicator = catalogLinkIndicator(r.edition);
       return indicator ? `<div class="catalog-linked-card">${card}${indicator}</div>` : card;
     }).join('')}</div>`;
@@ -690,12 +678,13 @@ function renderGuide() {
   $('#author-filter').closest('label').hidden = true;
   const series = f.series === '' ? null : Number(f.series);
   const format = f.format === '' ? null : Number(f.format);
-  const report = buyingGuide(entries(), state.novels, state.arcs, series, format, f.first, f.last, f.physical, true, f.arc, state.shopping,
+  const shelf = entries();
+  const report = buyingGuide(shelf, state.novels, state.arcs, series, format, f.first, f.last, f.physical, true, f.arc, state.shopping,
     {...state.guide, classification:f.classification, kind:f.kind});
   const matches = bookSearch(f.search);
   const rows = report.items.filter(item =>
     (f.kind === '' || item.kind === Number(f.kind)) &&
-    (matches(item.title) || matches(item.series.name) || matches(item.series.code) ||
+    ((item.onWishlist && matches('Wished For')) || matches(item.title) || matches(item.series.name) || matches(item.series.code) ||
       matches(item.isbn) || matches(item.numbering) || matches(item.preferredISBN) ||
       item.editions.some(({metadata:m}) => matches(m.authors) || matches(m.title) || matches(m.isbn) || matches(m.publisherIdentifier)) || item.reasons.some(matches) || matches(item.formatReason) ||
       item.formats.some(matches) || item.ownedFormats.some(matches)));
@@ -714,7 +703,7 @@ function renderGuide() {
     f.physical ? 'Looking for paperbacks and hardcovers.' : 'Print gaps stay on the list. Other formats can add entries.';
   const publisher = uk ? 'Titan Books' : 'Pocket Books';
   const goals = (state.guide?.completeSeries ?? []).map(id => seriesCodes.get(id) || seriesNames.get(id)).filter(Boolean).sort(compareLabels);
-  const sources = ['Your wishlist'];
+  const sources = ['Books you’ve wished for'];
   if (goals.length && state.shopping.length) sources.push('missing titles in ' + goals.join(', '));
   if (numbered && last) sources.push('gaps in ' + run);
   if (stories) sources.push(arc ? 'missing parts of ' + arc.name : 'gaps in story arcs you’ve started');
@@ -724,17 +713,32 @@ function renderGuide() {
   const countLabel = count => `${count} ${count === 1 ? 'title' : 'titles'}`;
   $('#result-count').textContent = countLabel(rows.length) + ' to look for';
   // Keep the original row index for each edition picker, even after regrouping.
-  const cards = new Map(rows.map((item, index) => [item.key, guideCard(item, index, cover)]));
+  const wishes = shelf.filter(row => row.book.ownership === 1);
+  const byEdition = new Map();
+  for (const row of wishes) {
+    if (!byEdition.has(row.edition.id)) byEdition.set(row.edition.id, []);
+    byEdition.get(row.edition.id).push(row);
+  }
+  const cards = new Map(rows.map((item, index) => {
+    const saved = item.wishedEditionIds.flatMap(id => byEdition.get(id) ?? []);
+    return [item.key, guideCard(item, index, cover, saved)];
+  }));
   const sections = guideSections(rows).map(({name, items}, index) =>
     `<section class="guide-section" aria-labelledby="guide-series-${index}">
       <h2 id="guide-series-${index}">${escape(name)} <span>${countLabel(items.length)}</span></h2>
       <div class="guide-grid">${items.map(item => cards.get(item.key)).join('')}</div>
     </section>`).join('');
   const empty = !goals.length && !numbered && !stories && !activeCopies().some(copy=>copy.ownership===1)
-    ? '<div class="empty"><h2>Start your shopping list</h2><p>Choose Add from catalog to save an edition or Complete Series to track every missing title in a series.</p></div>'
+    ? '<div class="empty"><h2>Start your Buying Guide</h2><p>Choose Add from catalog to save an edition or Complete Series to track every missing title in a series.</p></div>'
     : '<p class="empty">No titles match this selection.</p>';
-  $('#content').innerHTML = (sections || empty) +
+  const hiddenDigital = f.physical && !f.format && wishes.some(row => !row.edition.withdrawn && !physicalFormat(row.book.format));
+  const withdrawn = wishes.filter(row => row.edition.withdrawn);
+  const notice = hiddenDigital ? '<p class="guide-hidden-wishes">Digital wishes are hidden by the print filter. <button type="button" id="show-all-formats">Show all formats</button></p>' : '';
+  const unavailable = withdrawn.map(({copy,book}) => `<p class="guide-unavailable">${escape(book.title)} · Withdrawn edition <button data-edit-copy="${escape(copy.id)}">Edit wish</button></p>`).join('');
+  $('#content').innerHTML = notice + (sections || empty) + unavailable +
     report.warnings.map(warning=>`<p class="muted">${escape(warning)}</p>`).join('');
+  const allFormats = $('#show-all-formats');
+  if (allFormats) allFormats.onclick = () => $('#physical').click();
   for (const button of $('#content').querySelectorAll('[data-choices]')) {
     button.onclick = () => openShoppingPicker(rows[Number(button.dataset.choices)].editions);
   }

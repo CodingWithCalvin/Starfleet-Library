@@ -72,7 +72,7 @@ test('edition details distinguish the Day of Honor companion from its numbered n
   await expect(dialog.getByText('Day of Honor · Television novelization', {exact:true})).toBeVisible();
 });
 
-test('collection, wishlist and catalog remember independent layouts on later visits', async ({page, context, baseURL}) => {
+test('collection and catalog remember independent layouts on later visits', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.goto('/?view=collection');
@@ -81,9 +81,7 @@ test('collection, wishlist and catalog remember independent layouts on later vis
   await layout.selectOption('table');
   await expect(page.getByRole('table')).toBeVisible();
   await page.getByRole('button', {name:'Buying Guide', exact:true}).click();
-  await page.getByRole('button', {name:'Wishlist', exact:true}).click();
-  await expect(layout).toHaveValue('covers');
-  await layout.selectOption('cards');
+  await expect(layout).toBeHidden();
   await page.getByRole('button', {name:'Book Catalog', exact:true}).click();
   await expect(layout).toHaveValue('table');
   await layout.selectOption('covers');
@@ -99,8 +97,7 @@ test('collection, wishlist and catalog remember independent layouts on later vis
   await nextVisit.goto('/?view=catalog');
   await expect(nextVisit.locator('.cover-tile').first()).toBeVisible();
   await nextVisit.getByRole('button', {name:'Buying Guide', exact:true}).click();
-  await nextVisit.getByRole('button', {name:'Wishlist', exact:true}).click();
-  await expect(nextVisit.locator('.book-card').first()).toBeVisible();
+  await expect(nextVisit.locator('#layout')).toBeHidden();
   await nextVisit.getByRole('button', {name:'Collection', exact:true}).click();
   await expect(nextVisit.getByRole('table')).toBeVisible();
 });
@@ -157,10 +154,10 @@ test('physical condition belongs to individual owned copies', async ({page}) => 
   await expect(page.locator('.book-card').filter({hasText:'Print comic'})).toContainText('Mint');
 });
 
-test('alternate title separators find the same book on both shelves, in the catalog and in the buying guide', async ({page, context, baseURL}) => {
+test('alternate title separators find the same book in the collection, in the catalog and in the buying guide', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
-  for (const view of ['collection', 'wishlist', 'catalog', 'guide']) {
+  for (const view of ['collection', 'catalog', 'guide']) {
     await page.goto('/?view=' + view);
     const search = page.getByRole('searchbox');
     const books = view === 'guide' ? page.locator('.guide-item h3') : page.locator('tbody [data-edition]:visible');
@@ -351,7 +348,7 @@ test('a catalog link opens the matching approved book',async({page})=>{
   await expect(page.locator('#dialog-content')).toContainText('The Genesis Wave');
 });
 
-test('the wishlist and buying guide print their book lists without navigation or filters', async ({page, context, baseURL}) => {
+test('the combined Buying Guide prints Wished For labels without controls or filters', async ({page, context, baseURL}) => {
   const fixture = JSON.parse(readFileSync(new URL('../../work/browser-fixture.json', import.meta.url), 'utf8'));
   await context.addCookies([{name:'Starfleet.Session', value:fixture.scannerCookie, url:baseURL, httpOnly:true, sameSite:'Lax'}]);
   await page.addInitScript(() => {
@@ -360,26 +357,15 @@ test('the wishlist and buying guide print their book lists without navigation or
   });
   await page.goto('/?view=wishlist');
   const print = page.getByRole('button', {name:'Print this list'});
-  const layout = page.getByRole('combobox', {name:'Layout', exact:true});
-  await layout.selectOption('table');
-  const wish = page.getByRole('row').filter({hasText:'The Genesis Wave'});
-  await expect(wish).toBeVisible();
-  await print.click();
-  expect(await page.evaluate(() => window.printCalls)).toBe(1);
-  await page.emulateMedia({media:'print'});
-  await expect(wish).toBeVisible();
-  await expect(page.locator('nav')).toBeHidden();
-  await expect(page.locator('#shopping-tools')).toBeHidden();
-  await expect(layout).toBeHidden();
-  await expect(print).toBeHidden();
-  await page.emulateMedia({media:'screen'});
-  await page.getByRole('button', {name:'Buying Guide', exact:true}).click();
+  await expect(page).toHaveURL(/view=guide/);
   const entry = page.getByRole('article').filter({hasText:'The Genesis Wave'});
   await expect(entry).toBeVisible();
   await print.click();
-  expect(await page.evaluate(() => window.printCalls)).toBe(2);
+  expect(await page.evaluate(() => window.printCalls)).toBe(1);
   await page.emulateMedia({media:'print'});
   await expect(entry).toBeVisible();
+  await expect(entry.getByText('Wished For',{exact:true})).toBeVisible();
+  await expect(entry.locator('.guide-edit-wish')).toBeHidden();
   await expect(page.locator('nav')).toBeHidden();
   await expect(page.locator('#shopping-tools')).toBeHidden();
   await expect(print).toBeHidden();

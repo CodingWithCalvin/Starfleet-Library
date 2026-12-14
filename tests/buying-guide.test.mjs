@@ -603,10 +603,13 @@ test('Removing an overlapping wish keeps its goal until the book is owned or the
   assert.deepEqual(wished[0].editions,[usFlag,ukFlag]);
   assert.equal(wished[0].isbn,usFlag.metadata.isbn);
   assert.equal(wished[0].onWishlist,true);
+  assert.deepEqual(wished[0].wishedEditionIds,[usFlag.id]);
+  assert.match(wished[0].reasons.join(' '),/Complete Series/);
   const automatic = view([]);
   assert.equal(automatic.length,1);
   assert.equal(automatic[0].key,wished[0].key);
   assert.equal(automatic[0].onWishlist,false);
+  assert.deepEqual(automatic[0].wishedEditionIds,[]);
   assert.deepEqual(automatic[0].editions,[ukFlag]);
   assert.equal(automatic[0].isbn,ukFlag.metadata.isbn);
   assert.match(automatic[0].reasons.join(' '),/Complete Series/);
