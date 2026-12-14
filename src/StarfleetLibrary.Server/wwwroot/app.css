@@ -233,6 +233,15 @@ body[data-view=friends] .result-bar{display:none}
   #book-scanner .lookup-row input{width:100%}
 }
 @page{size:auto;margin:.5in}
+@supports (page:buying-guide) and (box-decoration-break:clone) {
+  /* Keep the guide inset on every sheet even when print preview suppresses page margins.
+     Replace the default page margin with padding so the two never add up. */
+  @page buying-guide { margin:0 }
+  @media print {
+    body[data-view=guide] { page:buying-guide }
+    body[data-view=guide] main { padding:.5in; box-decoration-break:clone }
+  }
+}
 @media print{ :root{color-scheme:light;--bg:white;--surface:white;--text:black;--muted:#333;--line:#bbb}body{background:white;color:black;font-size:11pt}.masthead,nav,.controls,.result-bar,dialog,#submit-book,#notice,.eyebrow{display:none!important}.app-shell{display:block}main{padding:0;max-width:none}h1{font-size:22pt}#page-heading{margin-bottom:15pt}.guide-item{break-inside:avoid;padding:9pt 0}.book-card{break-inside:avoid}.card-grid{display:block}.cover-grid{grid-template-columns:repeat(5,1fr)}a{color:black;text-decoration:none}}
 .admin-sections{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:24px;border-bottom:1px solid var(--line)}
 .admin-sections button,.admin-sections span{padding:8px 2px;min-height:42px;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);font-weight:600}
