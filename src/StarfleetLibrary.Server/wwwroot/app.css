@@ -22,20 +22,28 @@ main{margin:0 auto;align-self:start}nav button{position:relative;border-radius:0
 .sharing-dashboard{display:grid;gap:22px;max-width:800px}
 body[data-view=guide] .result-bar{flex-wrap:wrap;padding:10px 0}
 body[data-view=guide] #result-count{margin-right:auto}
-#shopping-tools,#guide-sources,.guide-extras{display:flex;align-items:center;min-width:0}
-#shopping-tools{gap:12px 20px;flex-wrap:wrap;margin-bottom:14px}
-#guide-sources:empty{display:none}
-#guide-sources{gap:6px 18px;flex-wrap:wrap}
+#shopping-tools{margin-bottom:14px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+#shopping-tools summary{display:flex;align-items:center;gap:10px;list-style:none;padding:10px 15px;min-height:46px;margin:0;font-size:15px;border-radius:11px}
+#shopping-tools[open] summary{border-radius:11px 11px 0 0}
+#shopping-tools summary::-webkit-details-marker{display:none}
+#shopping-tools summary:hover{background:var(--raised)}
+#shopping-tools summary svg{color:var(--accent);flex:none}
+#shopping-tools summary::after{content:"";flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+#shopping-tools[open] summary::after{transform:translateY(2px) rotate(225deg)}
+#guide-format-summary{margin-inline:auto 5px;min-width:0;text-align:right;font-size:13px;font-weight:500;color:var(--muted)}
+#guide-settings{border-top:1px solid var(--line);padding:14px}
+.guide-sources,.guide-extras{display:flex;align-items:center;min-width:0;flex-wrap:wrap;gap:4px 20px}
+.guide-preferences{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:14px 18px;margin-top:16px}
+.guide-preferences>div,.guide-extras>div{min-width:0}
+.guide-preferences small,.guide-save-note{display:block;font-size:13px;color:var(--muted);line-height:1.4}
+.guide-preferences small{margin-top:6px}
+.guide-save-note{margin:14px 0 0;border-top:1px solid var(--line);padding-top:10px}
 #complete-series{min-width:0;max-width:100%;flex-wrap:wrap;gap:3px 8px;font-size:14px;font-weight:600}
 #complete-series span{font-weight:400;color:var(--muted);overflow-wrap:anywhere}
 #complete-series::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
 #complete-series.selected span{color:var(--accent);font-weight:600}
-.guide-extras{flex-wrap:wrap;gap:0 16px}
 .guide-extras .check{align-items:center;min-height:40px;gap:7px;cursor:pointer}
 .guide-extras input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);margin:0}
-.guide-extras .form-error{flex-basis:100%}
-#profile-guide .guide-extras{grid-column:1/-1}
-#profile-guide #complete-series{grid-column:1/-1;justify-self:start}
 #series-goals p{color:var(--muted);margin:0 0 16px}
 #series-goals fieldset{margin:0;padding:0;border:0;min-width:0}
 #series-goals legend{font-weight:600;margin-bottom:8px;padding:0}
@@ -44,7 +52,9 @@ body[data-view=guide] #result-count{margin-right:auto}
 .goal-list label:has(:checked){border-color:var(--accent);background:var(--raised);color:var(--text)}
 .goal-list input[type=checkbox]{flex:0 0 auto;width:17px;height:17px;margin:0;accent-color:var(--accent)}
 @media(max-width:540px){
-  #shopping-tools{gap:10px;margin-bottom:6px}
+  #shopping-tools{margin-bottom:10px}
+  #shopping-tools summary{padding:10px;gap:7px}
+  #guide-settings{padding:10px}
   body[data-view=guide] main{padding-top:12px}
   body[data-view=guide] .eyebrow{display:none}
   body[data-view=guide] #page-heading{margin-bottom:10px}
@@ -52,10 +62,9 @@ body[data-view=guide] #result-count{margin-right:auto}
   body[data-view=guide] .search-row:has(#scan-button:not([hidden])){display:grid;grid-template-columns:1fr 1fr}
   body[data-view=guide] .search-row .search{grid-column:1/-1;min-width:0}
   body[data-view=guide] .search-row button{padding:6px}
-  #shopping-tools>*{width:100%}
-  #guide-sources{gap:2px}
-  #guide-sources #complete-series{width:100%;padding-inline:6px}
-  .guide-extras{width:100%;justify-content:space-evenly;column-gap:8px}
+  #complete-series{width:100%;padding-inline:6px}
+  .guide-extras{width:100%;column-gap:12px}
+  .guide-preferences{margin-top:8px}
   .guide-extras .check{font-size:13px}
 }
 @media print{
@@ -80,8 +89,8 @@ body[data-view=guide] #result-count{margin-right:auto}
 .shopping-cover.cover-placeholder{overflow:hidden;font:11px/1.2 system-ui;padding:5px;overflow-wrap:anywhere;box-shadow:none}
 .shopping-cover.cover-placeholder small{display:none}
 .guide-wished{display:inline-block;margin:0 0 6px;padding:2px 7px;border-radius:4px;background:var(--button);color:var(--on-button);font-size:12px;font-weight:700}
-.guide-edit-wish,.guide-hidden-wishes button,.guide-unavailable button{font-size:13px;padding:4px 8px;min-height:34px;max-width:100%;margin:4px 5px 0 0;overflow-wrap:anywhere}
-.guide-hidden-wishes,.guide-unavailable{font-size:14px;margin:0 0 14px;color:var(--muted)}
+.guide-edit-wish,.guide-unavailable button{font-size:13px;padding:4px 8px;min-height:34px;max-width:100%;margin:4px 5px 0 0;overflow-wrap:anywhere}
+.guide-unavailable{font-size:14px;margin:0 0 14px;color:var(--muted)}
 .guide-item .guide-author{margin:0 0 6px}
 .guide-choices.link{font-size:13px;margin-top:3px}
 .shopping-picker{min-width:0}
@@ -131,7 +140,7 @@ body[data-view=guide] #result-count{margin-right:auto}
 @media print{
   body[data-view=guide]{--text:#111;--muted:#333;color-scheme:light}
   .guide-wished{font-size:8.5pt;color:#111;background:none;padding:0;margin-bottom:2pt}
-  .guide-hidden-wishes,.guide-unavailable,.guide-edit-wish,.guide-item .guide-thumbnail,.guide-item .guide-choices,.guide-item .guide-author,#wishlist-add{display:none}
+  .guide-unavailable,.guide-edit-wish,.guide-item .guide-thumbnail,.guide-item .guide-choices,.guide-item .guide-author,#wishlist-add{display:none}
   .guide-item .guide-title{min-height:0;font:inherit;padding:0}
   .guide-section{margin-bottom:9pt}
   .guide-section h2{font-size:12pt;gap:6pt;margin-bottom:4pt;color:var(--text);break-after:avoid}

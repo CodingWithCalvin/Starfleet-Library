@@ -44,6 +44,7 @@ public sealed class LibraryDatabase(DbContextOptions<LibraryDatabase> options) :
         model.Entity<MemberProfile>().Property(x => x.Bio).HasMaxLength(1000);
         model.Entity<MemberProfile>().Property(x => x.Location).HasMaxLength(120);
         model.Entity<MemberProfile>().Property(x => x.FavoriteSeries).HasMaxLength(120);
+        model.Entity<MemberProfile>().Property(x => x.CollectionFormat).HasMaxLength(12);
         model.Entity<MemberProfile>().Property(x => x.AvatarSource).HasMaxLength(10);
         model.Entity<MemberProfile>().Property(x => x.Revision).IsConcurrencyToken();
         model.Entity<SharingProfile>().HasKey(x => x.MemberId);

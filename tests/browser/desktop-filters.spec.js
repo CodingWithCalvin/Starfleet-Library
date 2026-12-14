@@ -16,7 +16,20 @@ test('desktop library views expose filters directly', async ({page, context, bas
     await expect(series).toBeVisible();
     await expect(page.getByRole('combobox', {name:'Format', exact:true})).toBeVisible();
     await expect(page.getByRole('button', {name:'Filters', exact:true})).toHaveCount(0);
-    if (title === 'Buying Guide') await expect(page.getByLabel('Print editions only')).toBeVisible();
+    const config = page.locator('#shopping-tools');
+    if (title === 'Buying Guide') {
+      await expect(config.locator('summary')).toContainText('Configuration');
+      await expect(config.getByLabel('Collection format')).toBeHidden();
+      await config.locator('summary').click();
+      await expect(config.getByLabel('Collection format')).toBeVisible();
+      await expect(config.getByLabel('Numbered gaps')).toBeVisible();
+      await expect(config.getByLabel('Numbering')).toBeVisible();
+      await expect(page.locator('#filters input[type=checkbox]')).toHaveCount(0);
+      await expect(page.locator('#format option:checked')).toHaveText('Use configuration');
+    } else {
+      await expect(config).toBeHidden();
+      await expect(page.locator('#format option:checked')).toHaveText('All formats');
+    }
   }
   await page.getByRole('button', {name:'Friends', exact:true}).click();
   await expect(series).toBeHidden();
