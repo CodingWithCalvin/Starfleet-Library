@@ -14,6 +14,14 @@ Choose **Series**, **Story / arc collection** or **Format** to narrow the list. 
 
 **All series** checks numbered runs you have started. Choose a particular series to set an inclusive **First number** and **Last number**. The suggested classic Pocket Books ranges are TOS 1–97, TNG 1–63, DS9 1–27 and Voyager 1–21. You can choose a custom range for other series. When a range is invalid, the guide can still show wishlist and story-arc entries.
 
+### Complete Series
+
+Open **Buying Guide → Complete Series**, select one or more series and choose **Save choices**. On iPhone, open **Filters → Complete Series** and turn on the series you want. You can also manage these choices in **Profile**. They follow your account and start off for every series.
+
+The guide checks the approved catalog for missing titles in those series, including standalones and arcs you haven’t started. For example, choose **The Next Generation** to include unnumbered TNG books while keeping your usual Voyager gaps. **Publication classification** narrows the results to categories such as relaunch novels, young adult books or omnibuses. Number ranges and US or UK publisher preferences still apply to numbered runs.
+
+With **Print editions only** on, a paperback or hardcover counts toward the goal. Owning only the ebook leaves a print gap when the catalog has a print edition. An omnibus can be a collectible title in its own right. Your saved wishes keep their chosen ISBNs. Turning a goal on or off leaves your wishlist and collection unchanged.
+
 ### Publisher and numbering preferences
 
 Choose **Numbering** and **Count copies from** in **Profile** or the **Buying Guide** filters. Both settings save automatically to your account and follow you between the website and iPhone. The Book Catalog retains each printing’s own series number.

@@ -25,11 +25,11 @@ internal static class ShoppingCatalogChecks
         // One shopping request must cover more than a single ordinary catalog page.
         var book = new EditionMetadata { Title = "Shopping fixture", Authors = "Fixture Author", Series = TrekSeries.Voyager,
             BookNumber = "21", StoryArcId = "dark-matters", StoryArcPart = 3, PublisherIdentifier = "shopping-print",
-            Publisher = "Pocket Books", Format = BookFormat.Paperback, EligibilityNotes = "Fixture evidence" };
+            Publisher = "Pocket Books", Format = BookFormat.Paperback, Edition = "First printing", EligibilityNotes = "Fixture evidence" };
         for (var i = 1; i <= 101; i++)
             Add(book with { Title = $"Shopping comic {i:D3}", PublisherIdentifier = $"comic-{i}", Kind = BookKind.Comic,
                 PublicationType = PublicationType.Comic, StoryArcId = "none", StoryArcPart = null, BookNumber = "" });
-        var paperback = Add(book);
+        var paperback = Add(book with { PublicationType = PublicationType.OriginalNovel, IsYoungAdult = true, IsRelaunch = false });
         var ebook = Add(book with { PublisherIdentifier = "shopping-digital", Format = BookFormat.Ebook, CoverAssetId = coverId }, paperback.WorkId);
         db.WorkCoverPreferences.Add(new WorkCoverPreference { WorkId = paperback.WorkId, EditionId = ebook.Id, Version = 1 });
         Add(book with { Title = "Withdrawn edition" }).Withdrawn = true;
@@ -50,6 +50,11 @@ internal static class ShoppingCatalogChecks
         Check(m.GetProperty("title").GetString() == book.Title && m.GetProperty("bookNumber").GetString() == "21" &&
             m.GetProperty("storyArcId").GetString() == book.StoryArcId && m.GetProperty("storyArcPart").GetInt32() == 3,
             "The guide lost approved numbering or used a pending correction.");
+        Check(m.GetProperty("authors").GetString() == book.Authors && m.GetProperty("edition").GetString() == book.Edition &&
+            m.GetProperty("series").GetInt32() == (int)book.Series && m.GetProperty("format").GetInt32() == (int)book.Format &&
+            m.GetProperty("publicationType").GetInt32() == (int)PublicationType.OriginalNovel &&
+            m.GetProperty("isYoungAdult").GetBoolean() && !m.GetProperty("isRelaunch").GetBoolean(),
+            "Shopping omitted the edition or publication details needed to distinguish complete series entries.");
         Check(!result.TryGetProperty("copies", out _) && !m.TryGetProperty("eligibilityNotes", out _) &&
             !m.TryGetProperty("officialSourceUrl", out _), "Shopping returned personal data or the full review metadata.");
     }

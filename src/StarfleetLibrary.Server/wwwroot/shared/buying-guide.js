@@ -169,10 +169,62 @@ function catalogIndex(catalog, entries, numbers) {
     const data = match?.metadata ?? book;
     return {book:{...book, ...data, series:mainSeries(data), workId:match?.workId ?? book.workId, editionId:match?.id}};
   }
-  return {byId, bySlot, arcNumbers, numberFor, normalize};
+  return {byId, bySlot, arcNumbers, numberFor, normalize, workParts};
 }
 
-function shelfIndex(entries, arcs, numbers, index, preferred) {
+// Alternate printings may still be awaiting an edition link. Only coalesce
+// unnumbered books with matching credits, audience and publication type.
+function editionSignature(book) {
+  const authors = credits(book.authors).sort();
+  if (!book.title || !authors.length || book.kind === 1 || parseBookNumber(book.bookNumber) || book.storyArcPart > 0) return;
+  return JSON.stringify([book.series, book.publicationType ?? 0, !!book.isYoungAdult, titleKey(book.title), authors]);
+}
+
+function completionIndex(index, reports, goals) {
+  const groups = new Map(), slotsByEdition = new Map(), aliases = new Map(), parents = new Map();
+  if (!goals.size) return {groups};
+  const slotKeys = new Map();
+  for (const {arc, slots} of reports) {
+    for (const {part, key} of slots) slotKeys.set(arcKey(arc.id, part.number), key);
+  }
+  const work = book => book.workId ? 'work:' + book.workId : book.editionId && 'edition:' + book.editionId;
+  function root(key) {
+    while (parents.has(key)) key = parents.get(key);
+    return key;
+  }
+  function keyFor(book) {
+    return slotsByEdition.get(book.editionId) ?? root(aliases.get(editionSignature(book)) ?? work(book));
+  }
+  // Discover links before grouping. One ISBN may bridge a title variant on a
+  // linked work and a third printing listed under a different work ID.
+  const records = [];
+  for (const edition of index.byId.values()) {
+    const series = mainSeries(edition.metadata);
+    if (!goals.has(series)) continue;
+    const book = {...edition.metadata, series, workId:edition.workId, editionId:edition.id};
+    const number = index.numberFor(book);
+    const part = individualBook(book) && (hasStoryArc(book.storyArcId) && book.storyArcPart > 0
+      ? arcKey(book.storyArcId, book.storyArcPart) : index.workParts.get(book.workId));
+    // Use the same keys as existing gaps, including arcs in numbered runs.
+    const slot = number ? numberKey(series, number.number) : slotKeys.get(part);
+    if (slot) slotsByEdition.set(edition.id, slot);
+    const signature = !slot && editionSignature(book);
+    if (signature) {
+      const key = root(work(book)), prior = root(aliases.get(signature));
+      if (prior && prior !== key) parents.set(key, prior);
+      else aliases.set(signature, key);
+    }
+    records.push({edition, book, number});
+  }
+  for (const {edition, book, number} of records) {
+    const key = keyFor(book);
+    if (!groups.has(key)) groups.set(key, {series:book.series, number, editions:[]});
+    groups.get(key).editions.push(edition);
+  }
+  return {groups, keyFor};
+}
+
+function shelfIndex(entries, arcs, numbers, index, preferred, goals) {
   // Existing copies still count as owned after withdrawal, but a retired
   // wishlist edition must not become a shopping recommendation.
   const normalized = entries.filter(({book, edition}) =>
@@ -206,15 +258,17 @@ function shelfIndex(entries, arcs, numbers, index, preferred) {
     });
     return {arc, slots, unmatched:report.unmatched};
   });
+  const completion = completionIndex(index, reports, goals);
   const books = normalized.map(({book}) => {
     const slot = membership.get(book);
     const number = index.numberFor(book) ?? slot?.number;
     const key = number ? numberKey(number.series, number.number) : slot?.key ??
+      (goals.has(book.series) ? completion.keyFor(book) : null) ??
       (book.workId ? 'work:' + book.workId : `title:${book.kind ?? 0}:${book.series}:${titleKey(book.title)}`);
     if (book.ownership === 0) recordOwned(key, book);
     return {book, key, number};
   });
-  return {books, reports, ownership, preferredOwnership};
+  return {books, reports, ownership, preferredOwnership, complete:completion.groups};
 }
 
 // A crossover part may accept both a specific series and Other / Crossover (7).
@@ -247,7 +301,10 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   const publisher = uk ? 'Titan Books' : 'Pocket Books';
   const numbers = numberedIndex(novels, preferences.titanNovels ?? []);
   const index = catalogIndex(catalog, entries, numbers);
-  const {books, reports, ownership, preferredOwnership} = shelfIndex(entries, arcs, numbers, index, preferred);
+  const goals = new Set((preferences.completeSeries ?? []).filter(id => series == null || id === series));
+  const {books, reports, ownership, preferredOwnership, complete} = shelfIndex(entries, arcs, numbers, index, preferred, goals);
+  const matchesKind = kind => preferences.kind == null || preferences.kind === '' || Number(preferences.kind) === (kind ?? 0);
+  const matchesBook = book => matchesKind(book.kind) && matchesPublication(book, preferences.classification);
   const selectedArcKeys = new Set(reports.find(({arc}) => arc.id === arcId)?.slots.map(slot => slot.key));
   const print = {label:'Print', matches:printFormat};
   const any = {label:'Any format', matches:() => true};
@@ -255,7 +312,9 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
   // Broadening the list retains print runs and also finds runs begun in any format.
   const scopes = selected === any ? [print, any] : [selected];
   const items = new Map();
-  const ownedEditions = new Set(books.filter(({book}) => book.ownership === 0).map(({book}) => book.editionId));
+  const owned = books.filter(({book}) => book.ownership === 0);
+  const ownedEditions = new Set(owned.map(({book}) => book.editionId));
+  const ownedPrintings = new Set(owned.filter(({book}) => book.workId).map(({book}) => book.workId + ':' + book.format));
   const warnings = new Set();
   const inSeries = book => series == null || book.series === series;
   function itemFor(key, title, kind = 0) {
@@ -276,12 +335,14 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
     return item;
   }
   for (const {book, key, number} of books) {
-    if (book.ownership !== 1 || !inSeries(book) || !selected.matches(book.format) || (arcId && !inArc(arcs, book, arcId))) continue;
+    if (book.ownership !== 1 || !inSeries(book) || !matchesBook(book) || !selected.matches(book.format) || (arcId && !inArc(arcs, book, arcId))) continue;
     // An explicit wish is for that individual edition/format, even when its contents are in a collected omnibus.
     if (ownership.get(key)?.individual.has(book.format)) {
-      // A wish for one printing can still be outstanding when a reader
-      // owns the same format from the other publisher.
-      if (!number || !classicRun(number.series) || !book.editionId || ownedEditions.has(book.editionId)) continue;
+      // A title/author match can cover a goal, but must never hide an explicit
+      // wish for a different printing. Linked copies retain normal coverage.
+      const alternate = goals.has(book.series) && key.startsWith('work:') && book.workId &&
+        !ownedPrintings.has(book.workId + ':' + book.format);
+      if (!book.editionId || ownedEditions.has(book.editionId) || (!alternate && !(number && classicRun(number.series)))) continue;
     }
     const item = itemFor(key, book.title, book.kind ?? 0);
     item.series ??= book.series;
@@ -293,7 +354,6 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       item.isbnIsReference = false;
     } else item.isbn ||= number?.isbn ?? '';
   }
-  const owned = books.filter(({book}) => book.ownership === 0);
   for (const scope of scopes) {
     const startedSeries = new Set(owned.filter(({book, number}) => number && scope.matches(book.format)).map(({number}) => number.series));
     const seriesToCheck = series == null ? startedSeries : [series];
@@ -344,6 +404,32 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       }
     }
   }
+  // Goals supplement the guide without creating wishes or inventing titles
+  // for formats that have no approved edition. Keep exact wishes first.
+  for (const [key, {series:run, number, editions}] of complete) {
+    const classic = number && classicRun(run);
+    const strict = classic && preferences.preferredPublisherOnly;
+    if (number) {
+      const position = uk && classic ? numbers.titanByWork.get(key)?.number : number.number;
+      if (!position || (series != null && (position < first || position > last))) continue;
+    }
+    const candidates = editions.filter(({metadata:m}) => matchesBook(m) &&
+      (!arcId || inArc(arcs, m, arcId)) && (!strict || preferred(m)));
+    const held = ownership.get(key);
+    const ownedFormats = strict ? [...(preferredOwnership.get(key) ?? [])] :
+      held ? [...held.individual, ...held.omnibus] : [];
+    const scope = scopes.find(s => !ownedFormats.some(s.matches) && candidates.some(e => s.matches(e.metadata.format)));
+    if (!scope) continue;
+    const book = candidates[0].metadata;
+    const item = itemFor(key, book.title, book.kind ?? 0);
+    item.series ??= run;
+    if (classic) item.numberedGap = true;
+    for (const edition of candidates) item.candidates.add(edition);
+    if (!item.gaps.size && !item.wishlistFormats.size) {
+      item.gaps.set('Complete Series', `You’re collecting every title in ${seriesNames.get(run)}.`);
+    }
+    item.gapFormats.add(scope.label);
+  }
   for (const {arc, unmatched} of reports) {
     if ((series != null && !arc.series.includes(series)) || (arcId && arc.id !== arcId)) continue;
     const count = unmatched.filter(({book}) => inSeries(book) && selected.matches(book.format)).length;
@@ -377,7 +463,11 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       }
     }
     const strict = numberedGap && preferences.preferredPublisherOnly;
-    const eligible = [...candidates].filter(e => !strict || preferred(e.metadata));
+    const eligible = [...candidates].filter(e => (!strict || preferred(e.metadata)) && matchesBook(e.metadata));
+    if (!onWishlist && !eligible.length) {
+      const reference = key.startsWith('number:') ? {kind:0, publicationType:0, bookNumber:key.split(':')[2]} : {kind};
+      if (candidates.size ? ![...candidates].some(e => matchesBook(e.metadata)) : !matchesBook(reference)) return null;
+    }
     const choices = eligible.filter(e => !exact.has(e) &&
       (targets.has(any.label) || targets.has(formats[e.metadata.format]) || (targets.has(print.label) && printFormat(e.metadata.format))));
     // Never substitute an alternate edition for a specific wishlist ISBN.
@@ -407,7 +497,7 @@ export function buyingGuide(entries, novels, arcs, series, format, first, last, 
       ? `${publisher} ISBN ${reference.isbn}` : '';
     return {key, title, series:group, isbn, isbnIsReference, numbering, preferredISBN, kind, onWishlist, wishlistFormats, gapFormats, formats:[...needed], reasons, formatReason, ownedFormats, editions};
   });
-  return {items:rows.sort((a,b) => Number(b.onWishlist) - Number(a.onWishlist) || a.title.localeCompare(b.title)), warnings:[...warnings]};
+  return {items:rows.filter(Boolean).sort((a,b) => Number(b.onWishlist) - Number(a.onWishlist) || a.title.localeCompare(b.title)), warnings:[...warnings]};
 }
 
 const checklistLine = item => [

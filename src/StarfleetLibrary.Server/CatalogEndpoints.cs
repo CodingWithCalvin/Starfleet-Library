@@ -45,7 +45,7 @@ public static class CatalogEndpoints
                         e.Id, e.WorkId, e.Version, e.FeaturedCoverAssetId,
                         metadata = new
                         {
-                            m.Title, m.Authors, m.AuthorIds, m.Isbn, m.PublisherIdentifier, m.Publisher, m.PublicationYear,
+                            m.Title, m.Authors, m.AuthorIds, m.Isbn, m.PublisherIdentifier, m.Publisher, m.PublicationYear, m.Edition,
                             m.Format, m.Series, m.BookNumber, m.Kind, m.PublicationType, m.IsYoungAdult, m.IsRelaunch,
                             m.StoryArcId, m.StoryArcPart, m.CoverAssetId
                         }

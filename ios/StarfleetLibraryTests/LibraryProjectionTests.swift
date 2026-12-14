@@ -223,9 +223,133 @@ final class LibraryProjectionTests: XCTestCase {
 
     func testGuidePreferencesLoadWithSafeDefaultsAndRoundTrip() {
         XCTAssertEqual(GuidePreferences(.null), GuidePreferences())
-        let uk = GuidePreferences(numbering: .titan, preferredPublisherOnly: true)
-        XCTAssertEqual(uk.payload, .object(["numbering": .string("titan"), "preferredPublisherOnly": .bool(true)]))
+        let old: JSON = .object(["numbering": .string("titan"), "preferredPublisherOnly": .bool(true)])
+        XCTAssertEqual(GuidePreferences(old).payload["completeSeries"], .array([]))
+        let uk = GuidePreferences(numbering: .titan, preferredPublisherOnly: true, completeSeries: [92, 0])
+        XCTAssertEqual(uk.payload, .object(["numbering": .string("titan"), "preferredPublisherOnly": .bool(true),
+                                            "completeSeries": .array([.number(0), .number(92)])]))
         XCTAssertEqual(GuidePreferences(uk.payload), uk)
+        let values: JSON = .array([.number(1), .number(1), .number(-1), .number(1.5), .string("invalid")])
+        XCTAssertEqual(GuidePreferences(.object(["completeSeries": values])).completeSeries, [1])
+    }
+
+    private func completionEdition(_ id: String, _ title: String, work: String? = nil, format: Int = 0,
+                                   metadata: [String: JSON] = [:], version: Int = 1, withdrawn: Bool = false) -> ShelfRow {
+        var fields: [String: JSON] = [
+            "title": .string(title), "authors": .string("Test Author"), "series": .number(1),
+            "format": .number(Double(format)), "kind": .number(0), "publicationType": .number(10)
+        ]
+        fields.merge(metadata) { _, value in value }
+        let edition: JSON = .object(["id": .string(id), "workId": work.map(JSON.string) ?? .null,
+                                     "version": .number(Double(version)), "withdrawn": .bool(withdrawn), "metadata": .object(fields)])
+        return ShelfRow(edition: edition, reference: .fixture)
+    }
+
+    private func shelfCopy(_ edition: ShelfRow, wish: Bool = false) -> ShelfRow {
+        let copy: JSON = .object(["id": .string("copy-" + edition.id), "ownership": .number(wish ? 1 : 0)])
+        return ShelfRow(edition: edition.edition, copy: copy, reference: .fixture)
+    }
+
+    func testCompleteSeriesAddsApprovedTitlesAndUnstartedArcsWhileKeepingWishes() throws {
+        let book = completionEdition("rain", "A Hard Rain", metadata: ["isRelaunch": .bool(true)])
+        let part = completionEdition("avatar", "Avatar, Book One", metadata: [
+            "series": .number(2), "storyArcId": .string("avatar"), "storyArcPart": .number(1)])
+        let wish = completionEdition("wish", "Voyager wish", metadata: ["series": .number(3)])
+        let catalog = [part, book, wish, completionEdition("other", "Out of scope", metadata: ["series": .number(3)]),
+                       completionEdition("draft", "Unpublished", version: 0), completionEdition("old", "Withdrawn", withdrawn: true)]
+        let projection = GuideProjection(rows: [shelfCopy(wish, wish: true)], reference: .fixture, catalog: catalog)
+        var filter = GuideFilter()
+        let goals = GuidePreferences(completeSeries: [1, 2])
+        XCTAssertEqual(projection.report(filter).items.map(\.title), ["Voyager wish"])
+        let report = projection.report(filter, preferences: goals)
+        XCTAssertEqual(report.items.map(\.title), ["Voyager wish", "A Hard Rain", "Avatar, Book One"])
+        XCTAssertEqual(report.items[1].why, ["Complete Series. You’re collecting every title in The Next Generation."])
+        XCTAssertTrue(report.items[2].wishes.isEmpty)
+        filter.shelf.publication = .relaunch
+        XCTAssertEqual(projection.report(filter, preferences: goals).items.map(\.title), [book.title])
+        filter.shelf.publication = .all
+        filter.shelf.arc = "avatar"
+        let arc = projection.report(filter, preferences: goals)
+        XCTAssertEqual(arc.items.count, 2)
+        XCTAssertEqual(arc.items.filter { $0.edition?.id == part.id }.count, 1)
+        XCTAssertTrue(arc.items.allSatisfy { !$0.reasons.contains("Complete Series") })
+        let offline = GuideProjection(rows: [shelfCopy(wish, wish: true)], reference: .fixture)
+        XCTAssertEqual(offline.report(GuideFilter(), preferences: goals).items.map(\.title), [wish.title])
+    }
+
+    func testCompleteSeriesHonorsExplicitFormatsAndBroadGuideKeepsPrintGaps() {
+        let paper = completionEdition("paper", "A Hard Rain", work: "rain")
+        let hard = completionEdition("hard", "Alternate title", work: "rain", format: 1, metadata: ["isbn": .string("9780306406157")])
+        let digital = completionEdition("digital", "A Hard Rain", work: "rain", format: 2)
+        let ebookOnly = completionEdition("exclusive", "Digital only", format: 2, metadata: ["authors": .string("")])
+        var filter = GuideFilter()
+        func items(_ copies: [ShelfRow]) -> [GuideItem] {
+            let projection = GuideProjection(rows: copies, reference: .fixture, catalog: [paper, hard, digital, ebookOnly])
+            return projection.report(filter, preferences: GuidePreferences(completeSeries: [1])).items
+        }
+        XCTAssertTrue(items([shelfCopy(hard)]).isEmpty)
+        XCTAssertEqual(items([shelfCopy(digital)]).first?.held, ["E-book"])
+        let wishes = items([shelfCopy(digital), shelfCopy(hard, wish: true)])
+        XCTAssertEqual(wishes.map(\.isbn), ["9780306406157"])
+        XCTAssertEqual(wishes.first?.why, ["On your wishlist (Hardcover)"])
+        filter.printOnly = false
+        XCTAssertEqual(items([shelfCopy(digital)]).map(\.title), [paper.title, ebookOnly.title])
+        filter.shelf.format = 2
+        XCTAssertEqual(items([shelfCopy(digital)]).map(\.title), [ebookOnly.title])
+        XCTAssertTrue(items([shelfCopy(digital), shelfCopy(ebookOnly)]).isEmpty)
+        filter.shelf.format = 0
+        XCTAssertEqual(items([shelfCopy(hard)]).map(\.title), [paper.title])
+    }
+
+    func testCompleteSeriesCoalescesLinkedAndUnlinkedPrintingsButKeepsAdaptationsDistinct() {
+        let paper = completionEdition("paper", "The Q Continuum", work: "a", metadata: ["publicationType": .number(8)])
+        let hard = completionEdition("hard", "Alternate title", work: "a", format: 1, metadata: ["publicationType": .number(8)])
+        let reprint = completionEdition("reprint", "Star Trek: The Q Continuum", work: "b", metadata: ["publicationType": .number(8)])
+        let other = completionEdition("other", paper.title, metadata: ["publicationType": .number(8), "authors": .string("Other Author")])
+        let novel = completionEdition("novel", paper.title)
+        let adult = completionEdition("adult", "Nemesis", metadata: ["publicationType": .number(7)])
+        let youth = completionEdition("ya", "Nemesis", metadata: ["publicationType": .number(7), "isYoungAdult": .bool(true)])
+        let comic = completionEdition("comic", "Nemesis", metadata: ["kind": .number(1), "publicationType": .number(1)])
+        let goals = GuidePreferences(completeSeries: [1])
+        for printings in [[hard, reprint, paper], [paper, hard, reprint], [reprint, paper, hard]] {
+            let catalog = printings + [other, novel, adult, youth, comic]
+            var filter = GuideFilter()
+            let all = GuideProjection(rows: [], reference: .fixture, catalog: catalog)
+            XCTAssertEqual(all.report(filter, preferences: goals).items.count, 6)
+            let owned = GuideProjection(rows: [shelfCopy(reprint), shelfCopy(adult)], reference: .fixture, catalog: catalog)
+            let ids = owned.report(filter, preferences: goals).items.compactMap { $0.edition?.id }.sorted()
+            XCTAssertEqual(ids, ["comic", "novel", "other", "ya"])
+            let wish = GuideProjection(rows: [shelfCopy(paper), shelfCopy(reprint, wish: true)], reference: .fixture, catalog: printings)
+            let wished = wish.report(filter, preferences: goals).items
+            XCTAssertEqual(wished.map { $0.edition?.edition["id"].text }, ["reprint"])
+            XCTAssertEqual(wished.first?.why, ["On your wishlist (Paperback)"])
+            filter.shelf.publication = .youngAdult
+            XCTAssertEqual(owned.report(filter, preferences: goals).items.first?.edition?.id, "ya")
+            filter.shelf.publication = .all
+            filter.shelf.kind = 1
+            XCTAssertEqual(owned.report(filter, preferences: goals).items.map(\.kind), [1])
+        }
+    }
+
+    func testCompleteSeriesRespectsPublisherRulesAndSelectedNumberRanges() {
+        let late = numberedEdition("late", "The Forgotten War", "57", series: 1)
+        let first = numberedEdition("first", "Ghost Ship", "1", series: 1)
+        let hard = completionEdition("standalone", "The Valiant", format: 1)
+        let projection = GuideProjection(rows: [], reference: .fixture, catalog: [first, late, hard])
+        var f = GuideFilter()
+        var goal = GuidePreferences(numbering: .titan, preferredPublisherOnly: true, completeSeries: [1])
+        XCTAssertEqual(projection.report(f, preferences: goal).items.map(\.title), [hard.title])
+        goal.preferredPublisherOnly = false
+        XCTAssertEqual(projection.report(f, preferences: goal).items.map(\.title), [first.title, hard.title])
+        goal.numbering = .pocket
+        f.shelf.series = 1
+        f.first = 1
+        f.last = 1
+        let results = projection.report(f, preferences: goal).items
+        XCTAssertEqual(results.map(\.title), [first.title, hard.title])
+        XCTAssertEqual(results.first?.reasons, ["Missing TNG #1"])
+        f.shelf.publication = .numberedNovels
+        XCTAssertEqual(projection.report(f, preferences: goal).items.map(\.title), [first.title])
     }
 
     func testGuideGroupsCrossoverPartsAndWishesOnceAfterFiltering() throws {

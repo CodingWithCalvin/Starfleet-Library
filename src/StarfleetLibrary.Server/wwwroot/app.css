@@ -20,6 +20,18 @@ main{margin:0 auto;align-self:start}nav button{position:relative;border-radius:0
 .metadata{display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;font-size:14px}.metadata div{min-width:0}.metadata dt{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}.metadata dd{margin:3px 0 0;overflow-wrap:anywhere}.revision{border:1px solid var(--line);border-radius:10px;padding:15px;margin-bottom:12px}.revision summary,summary{cursor:pointer;font-weight:650;margin-bottom:12px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:15px}.stats div{padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.stats strong{display:block;font-size:30px}.stats span{font-size:12px;color:var(--muted)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .sharing-dashboard{display:grid;gap:22px;max-width:800px}
+body[data-view=guide] .result-bar{flex-wrap:wrap;padding:10px 0}
+body[data-view=guide] #result-count{margin-right:auto}
+#complete-series.selected{border-color:var(--accent);color:var(--accent)}
+#profile-guide #complete-series{grid-column:1/-1;justify-self:start}
+#series-goals p{color:var(--muted);margin:0 0 16px}
+#series-goals fieldset{margin:0;padding:0;border:0;min-width:0}
+#series-goals legend{font-weight:600;margin-bottom:8px;padding:0}
+.goal-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:6px;max-height:48dvh;overflow-y:auto;overscroll-behavior:contain}
+.goal-list label{border:1px solid var(--line);padding:9px 10px;min-height:44px;align-items:center;gap:10px;cursor:pointer;border-radius:7px;overflow-wrap:anywhere}
+.goal-list label:has(:checked){border-color:var(--accent);background:var(--raised);color:var(--text)}
+.goal-list input[type=checkbox]{flex:0 0 auto;width:17px;height:17px;margin:0;accent-color:var(--accent)}
+@media(max-width:540px){body[data-view=guide] #result-count{flex-basis:100%}.result-bar #complete-series{flex:1}}
 .guide-section{margin-bottom:28px}
 .guide-section h2{display:flex;align-items:center;gap:12px;margin:0 0 12px;font-size:19px;line-height:1.3;overflow-wrap:anywhere}
 .guide-section h2::after{content:"";flex:1;border-top:1px solid var(--line)}

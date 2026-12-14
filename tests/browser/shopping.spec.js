@@ -176,6 +176,61 @@ test('Titan #46 is a printing of Pocket #54 and never replaces Pocket #46',async
   await expect(flag).toContainText('Titan Books #46 · Pocket Books #54');
 });
 
+test('Complete Series saves multiple goals, uses the catalog and keeps wishes intact',async({page})=>{
+  const book=(title,series,extra={})=>({id:randomUUID(),workId:randomUUID(),version:1,metadata:{
+    title,series,format:0,kind:0,authors:'Jo Rivera',publicationType:10,...extra}});
+  const paperback=book('Standalone',1,{isRelaunch:true});
+  const other=book('Other release',3,{isYoungAdult:true});
+  const wish=book('Saved wish',1);
+  const owned=book('In print',1);
+  const copies=[{id:randomUUID(),editionId:wish.id,ownership:1},{id:randomUUID(),editionId:owned.id,ownership:0}];
+  await mockCatalog(page,[paperback,other,wish,owned,book('Digital exclusive',1,{format:2})],copies);
+  let guidePreferences={numbering:'pocket',preferredPublisherOnly:false,completeSeries:[]};
+  await page.route('**/api/account/profile',r=>r.fulfill({json:{guidePreferences}}));
+  await page.route('**/api/account/profile/guide',r=>{
+    guidePreferences={...guidePreferences,...r.request().postDataJSON()};
+    return r.fulfill({json:guidePreferences});
+  });
+  await page.setViewportSize({width:375,height:770});
+  await page.goto('/?view=guide');
+  const cards=page.getByRole('article');
+  await expect(cards).toHaveCount(1);
+  const goals=page.getByRole('button',{name:/^Complete Series/});
+  const dialog=page.getByRole('dialog');
+  const tng=dialog.getByRole('checkbox',{name:'The Next Generation',exact:true});
+  const voy=dialog.getByRole('checkbox',{name:'Voyager',exact:true});
+  const save=dialog.getByRole('button',{name:'Save choices'});
+  await goals.click();
+  expect(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1)).toBeTruthy();
+  await tng.check();
+  await voy.check();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  expect(guidePreferences.completeSeries).toEqual([1,3]);
+  await expect(cards).toHaveCount(3);
+  await expect(cards.filter({hasText:'Standalone'})).toContainText('Complete Series. You’re collecting every title in The Next Generation.');
+  await expect(cards.filter({hasText:'Saved wish'})).toHaveCount(1);
+  await expect(cards.filter({hasText:'In print'})).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+  await page.reload();
+  await expect(cards).toHaveCount(3);
+  await page.getByRole('button',{name:'Filters',exact:true}).click();
+  await page.getByRole('combobox',{name:'Publication classification'}).selectOption('relaunch');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Standalone');
+  await page.getByRole('button',{name:'Reset filters'}).click();
+  await expect(cards).toHaveCount(3);
+  await goals.click();
+  await expect(tng).toBeChecked();
+  await tng.uncheck();
+  await voy.uncheck();
+  await save.click();
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('Saved wish');
+  expect(copies).toHaveLength(2);
+  expect(guidePreferences.completeSeries).toEqual([]);
+});
+
 test('a catalog outage leaves the shelf and reference gaps usable',async({page})=>{
   const {copies,hardback}=await catalog(page);
   copies.push({id:randomUUID(),editionId:hardback.id,ownership:1,notes:''});

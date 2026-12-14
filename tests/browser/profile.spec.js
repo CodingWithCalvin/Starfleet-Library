@@ -67,7 +67,7 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await numbering.selectOption('titan');
     await matching.selectOption('preferred');
     await expect.poll(async () => (await currentProfile()).guidePreferences)
-      .toEqual({numbering:'titan',preferredPublisherOnly:true});
+      .toEqual({numbering:'titan',preferredPublisherOnly:true,completeSeries:[]});
     await page.goto('/?view=guide');
     const filters = page.getByRole('button',{name:'Filters',exact:true});
     if (browserName === 'webkit') await filters.click();
@@ -88,7 +88,7 @@ test('a member manages their profile, avatar, appearance and account', async ({p
     await expect(page.getByLabel('Last number')).toHaveValue('27');
     await matching.selectOption('any');
     await expect.poll(async () => (await currentProfile()).guidePreferences)
-      .toEqual({numbering:'pocket',preferredPublisherOnly:false});
+      .toEqual({numbering:'pocket',preferredPublisherOnly:false,completeSeries:[]});
     await page.goto('/?view=profile');
     await expect(numbering).toHaveValue('pocket');
     await expect(matching).toHaveValue('any');

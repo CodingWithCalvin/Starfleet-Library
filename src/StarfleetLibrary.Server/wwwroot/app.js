@@ -1,6 +1,6 @@
 import {bookSearch, compareLabels, seriesNames, seriesCodes, formats, readingStates, filterBooks, publicationTypes, publicationChoices, publicationLabel, supportsRelaunch} from '/shared/catalog.js';
 import {setSeriesReferences} from './shared/series.js';
-import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=guide-series';
+import {buyingGuide, guideSections, parseNumberedReference, parseTitanReference, suggestedNumberEnd, classicRun} from '/shared/buying-guide.js?v=complete-series';
 import {guideCard, shoppingPicker, shoppingCover} from './shopping.js?v=guide-publishers';
 import {arcLabel, hasStoryArc} from '/shared/story-arcs.js';
 import {passwordDialogs, readPasswordLink} from './passwords.js?v=library';
@@ -10,7 +10,7 @@ import {chooseFeaturedCover, featuredComparison} from './featured-covers.js';
 import {editionComparison, editionLinkDescription, linkedEditionButton, linkedEditionList, linkEditions} from './edition-links.js?v=unified-catalog';
 import {showReferenceDirectory} from './reference-directory.js';
 import {adminSections, showMembers} from './admin-members.js?v=unified-catalog';
-import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js?v=guide-publishers';
+import {accountMenu, clearCollectionProfile, showCollectionProfile, showProfile, showPreferences} from './profile.js?v=complete-series';
 import {escape, memberIdentity} from './member-avatar.js';
 import {authorField as authorPickerField, authorPicker, authorLinks, authorOptions, loadAuthors} from './author-picker.js';
 import {publisherDirectory, publisherField, publisherPicker} from './publisher-picker.js';
@@ -250,27 +250,66 @@ function guidePreferences(parent, initial, generation, onSaved) {
       <option value="any">Any publisher</option><option value="preferred">Preferred publisher only</option></select></label>`;
   const [numbering, matching] = template.content.querySelectorAll('select');
   parent.insertBefore(template.content, parent.querySelector('#first')?.closest('label') ?? null);
+  const goals = document.createElement('button');
+  goals.type = 'button';
+  goals.id = 'complete-series';
+  goals.setAttribute('aria-haspopup', 'dialog');
+  if (onSaved) $('#print').before(goals);
+  else parent.append(goals);
   let saved = initial;
   function restore() {
     numbering.value = saved?.numbering ?? 'pocket';
     matching.value = saved?.preferredPublisherOnly ? 'preferred' : 'any';
+    const count = saved?.completeSeries?.length ?? 0;
+    goals.textContent = count ? `Complete Series (${count})` : 'Complete Series';
+    goals.classList.toggle('selected', count > 0);
   }
   restore();
+  async function save(update) {
+    numbering.disabled = matching.disabled = goals.disabled = true;
+    const request = api('/api/account/profile/guide', 'PUT', update);
+    savingGuide = request.catch(() => {});
+    try {
+      const settings = await request;
+      if (generation !== state.generation) return;
+      saved = settings;
+      restore();
+      onSaved?.(settings);
+    } finally {
+      numbering.disabled = matching.disabled = goals.disabled = false;
+    }
+  }
+  goals.onclick = () => {
+    const choices = [...seriesNames].sort((a,b) => compareLabels(a[1],b[1]));
+    modal('Complete Series', `<form id="series-goals">
+      <p>Include every missing catalog title in the series you choose, even standalone books and arcs you haven’t started. Your wishlist stays unchanged.</p>
+      <fieldset><legend>Series to complete</legend><div class="goal-list">
+        ${choices.map(([id,name]) => `<label class="check"><input type="checkbox" name="completeSeries" value="${id}" ${saved?.completeSeries?.includes(id) ? 'checked' : ''}>${escape(name)}</label>`).join('')}
+      </div></fieldset>
+      <div class="actions"><button type="submit" class="primary">Save choices</button><button type="button">Cancel</button></div>
+    </form>`);
+    const form = $('#series-goals');
+    const selection = () => new FormData(form).getAll('completeSeries').map(Number).sort((a,b) => a-b);
+    watchPopupForm(form, () => ({completeSeries:selection()}));
+    form.querySelector('[type=button]').onclick = closeModal;
+    form.onsubmit = event => {
+      event.preventDefault();
+      busy(event.submitter, async () => {
+        await save({...saved, completeSeries:selection()});
+        if (generation === state.generation) closeModal();
+      });
+    };
+  };
   numbering.onchange = matching.onchange = event => {
     const field = event.target;
     clearFormError(numbering);
     clearFormError(matching);
     const update = {numbering:numbering.value, preferredPublisherOnly:matching.value === 'preferred'};
-    numbering.disabled = matching.disabled = true;
-    savingGuide = api('/api/account/profile/guide', 'PUT', update).then(settings => {
-      if (generation !== state.generation) return;
-      saved = settings;
-      onSaved?.(settings);
-    }, error => {
+    save(update).catch(error => {
       if (generation !== state.generation) return;
       restore();
       showFormError(field, 'Could not save Buying Guide settings. ' + error.message);
-    }).finally(() => { numbering.disabled = matching.disabled = false; });
+    });
   };
 }
 async function readNumbers(file, parse) {
@@ -300,6 +339,7 @@ async function loadShopping(generation) {
     refreshGuideRange();
     render();
   });
+  if (profile.status === 'rejected') $('#complete-series').disabled = true;
   if (catalog.status === 'fulfilled') state.shopping = catalog.value.editions.filter(approvedEdition);
   else message('Catalog matches are unavailable. Showing your saved wishes and gaps. Reopen the Buying Guide to try again.');
 }
@@ -346,6 +386,7 @@ async function navigate(view, push=true) {
   $('#catalog-status-field').hidden=!managingCatalog();
   $('#catalog-admin-tools').hidden=true;
   $('#catalog-admin-tools').replaceChildren();
+  $('#complete-series')?.remove();
   document.querySelectorAll('#filters .guide-pref').forEach(label => {
     clearFormError(label.querySelector('select'));
     label.remove();
@@ -367,7 +408,6 @@ async function navigate(view, push=true) {
   $('#scan-button').hidden=!['collection','wishlist','guide','catalog'].includes(view)||(view!=='catalog'&&!state.account?.member);
   $('#layout').disabled=view==='guide';$('#reading').disabled=['guide','catalog','shared'].includes(view);
   $('#reading').closest('label').hidden=view==='shared';
-  $('#classification').closest('label').hidden=view==='guide';
   $('#sort option[value="newest"]').hidden=view==='shared';
   restoreFilters();message('');$('#result-count').textContent='';
   if(view==='profile' && !state.account?.member){
@@ -623,7 +663,8 @@ function renderGuide() {
   $('#author-filter').closest('label').hidden = true;
   const series = f.series === '' ? null : Number(f.series);
   const format = f.format === '' ? null : Number(f.format);
-  const report = buyingGuide(entries(), state.novels, state.arcs, series, format, f.first, f.last, f.physical, true, f.arc, state.shopping, state.guide);
+  const report = buyingGuide(entries(), state.novels, state.arcs, series, format, f.first, f.last, f.physical, true, f.arc, state.shopping,
+    {...state.guide, classification:f.classification, kind:f.kind});
   const matches = bookSearch(f.search);
   const rows = report.items.filter(item =>
     (f.kind === '' || item.kind === Number(f.kind)) &&
@@ -644,7 +685,10 @@ function renderGuide() {
   const publisher = uk ? 'Titan Books' : 'Pocket Books';
   const numbering = series === null || classicRun(series) ?
     ` ${publisher} numbering${uk ? ' (TOS and TNG)' : ''}. ${state.guide?.preferredPublisherOnly ? 'Only ' + publisher + ' editions count toward these runs.' : 'Any publisher counts.'}` : '';
-  $('#page-description').textContent = `Your wishlist plus gaps in ${last ? run + ' and ' : ''}${arc?.name ?? 'story arcs you’ve started'}. ${scope}${numbering}`;
+  const goals = (state.guide?.completeSeries ?? []).filter(id => series === null || id === series)
+    .map(id => seriesCodes.get(id) || seriesNames.get(id)).filter(Boolean).sort(compareLabels);
+  const extra = goals.length && state.shopping.length ? ` Complete Series includes all missing catalog titles for ${goals.join(', ')}.` : '';
+  $('#page-description').textContent = `Your wishlist plus gaps in ${last ? run + ' and ' : ''}${arc?.name ?? 'story arcs you’ve started'}.${extra} ${scope}${numbering}`;
   const countLabel = count => `${count} ${count === 1 ? 'title' : 'titles'}`;
   $('#result-count').textContent = countLabel(rows.length) + ' to look for';
   // Keep the original row index for each edition picker, even after regrouping.

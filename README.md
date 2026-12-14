@@ -14,7 +14,7 @@ You can also open Starfleet Library in Safari and choose **Share → Add to Home
 - Keep separate copies and formats of a book. Each copy has its own reading progress, rating and notes. You can also grade each owned paperback or hardcover from Poor to Mint. In cover view, format badges show how many copies you own.
 - Choose a public collection address such as `/u/excelsior`. Members can send friend requests from a public shelf or exchange friend codes to connect privately. [Friends and collection sharing](docs/COMMUNITY-LIBRARY.md#friends-and-public-collections)
 - In **Wishlist**, search the approved Book Catalog by title, author or ISBN and save the edition you want.
-- The **Buying Guide** combines your wishlist with gaps in numbered series and story arcs. Check the cover, author, format and ISBN of a matching catalog edition. Print the guide or wishlist from the browser. [Numbered books and missing volumes](docs/NUMBERED-BOOKS.md)
+- The **Buying Guide** combines your wishlist with gaps in numbered series and story arcs. Choose [Complete Series](docs/NUMBERED-BOOKS.md#complete-series) to track every missing catalog title in selected series. Filter by format or publication type and print the guide or wishlist from the browser.
 - On your phone, choose **Scan barcode** beside search and allow camera access to check the edition in your hand. You can also type its ISBN. The website shows the formats you own and any wishlist match. [Scanning while shopping](docs/COMMUNITY-LIBRARY.md#scanning-while-shopping)
 
 ## Import a spreadsheet

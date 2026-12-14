@@ -17,7 +17,7 @@ struct GuideScreen: View {
     private var key: String {
         let f = filter.shelf
         let preferences = session.guidePreferences
-        return "\(projectionID)|\(f.series)|\(f.format)|\(f.arc)|\(filter.printOnly)|\(filter.first)|\(filter.last)|\(preferences.numbering.rawValue)|\(preferences.preferredPublisherOnly)"
+        return "\(projectionID)|\(f.series)|\(f.format)|\(f.arc)|\(f.kind)|\(f.publication.label)|\(filter.printOnly)|\(filter.first)|\(filter.last)|\(preferences.numbering.rawValue)|\(preferences.preferredPublisherOnly)|\(preferences.completeSeries.sorted())"
     }
     private var titanEnd: Int? {
         let series = filter.shelf.series
@@ -77,7 +77,7 @@ struct GuideScreen: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(summary).font(.subheadline).foregroundStyle(.secondary)
                 if catalogUnavailable {
-                    Text("Catalog details are unavailable. Showing your wishes and reference gaps. Pull down to retry.")
+                    Text("The catalog is unavailable. Only wishlist and reference gaps are shown. Pull down to retry.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Text(total == 1 ? "1 title to look for" : "\(total) titles to look for")
@@ -131,8 +131,12 @@ struct GuideScreen: View {
         let run = f.series >= 0 ? "\(session.references.series(id: f.series)?.code ?? "Unknown") #\(filter.first)–\(filter.last)" : "numbered series you’ve started"
         let arc = session.references.arcs.first { $0.id == f.arc }?.name ?? "story arcs you’ve started"
         let scope = f.format >= 0 ? "Looking for \(ShelfText.label(CurationLabels.formats, f.format).lowercased()) editions." : filter.printOnly ? "Looking for paperbacks and hardcovers." : "Includes print gaps and gaps in other formats."
-        if titanEnd == 0 { return "Your wishlist plus gaps in \(arc). \(scope) No numbered Titan Books run is documented for this series." }
         let preferences = session.guidePreferences
+        let goals = session.references.series.filter {
+            preferences.completeSeries.contains($0.id) && (f.series < 0 || $0.id == f.series)
+        }
+        let complete = goals.isEmpty || catalogUnavailable ? "" : " Complete Series includes missing catalog titles for \(goals.map(\.name).formatted())."
+        if titanEnd == 0 { return "Your wishlist plus gaps in \(arc). \(scope)\(complete) No numbered Titan Books run is documented for this series." }
         let publisher = preferences.numbering.name
         var numbering = ""
         if f.series < 0 || RunBook.classic(f.series) {
@@ -140,13 +144,13 @@ struct GuideScreen: View {
             if preferences.numbering == .titan { numbering += " Titan covers TOS #1–62 and TNG #1–28." }
             if preferences.preferredPublisherOnly { numbering += " Only \(publisher) copies count toward numbered runs." }
         }
-        return "Your wishlist plus gaps in \(run) and \(arc). \(scope)\(numbering)"
+        return "Your wishlist plus gaps in \(run) and \(arc). \(scope)\(complete)\(numbering)"
     }
 
     private var filters: some View {
         NavigationStack {
             Form {
-                ShelfFilterFields(filter: $filter.shelf, showSort: false, showPublication: false)
+                ShelfFilterFields(filter: $filter.shelf, showSort: false)
                 GuidePreferenceFields()
                 Section("Numbered runs") {
                     Toggle("Print editions only", isOn: $filter.printOnly)

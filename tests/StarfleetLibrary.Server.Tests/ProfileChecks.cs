@@ -45,19 +45,26 @@ internal static class ProfileChecks
         using var client = await signIn(member);
         Check((await visitor.GetAsync(Path)).StatusCode == HttpStatusCode.Unauthorized, "Profile was readable anonymously.");
         var initial = await Read(await client.GetAsync(Path));
-        static bool HasGuide(JsonElement profile, string numbering, bool strict)
+        static bool HasGuide(JsonElement profile, string numbering, bool strict, params int[] series)
         {
             var guide = profile.GetProperty("guidePreferences");
             return guide.GetProperty("numbering").GetString() == numbering &&
-                guide.GetProperty("preferredPublisherOnly").GetBoolean() == strict;
+                guide.GetProperty("preferredPublisherOnly").GetBoolean() == strict &&
+                guide.GetProperty("completeSeries").EnumerateArray().Select(id => id.GetInt32()).SequenceEqual(series);
         }
         Check(HasGuide(initial, "pocket", false), "New members must use Pocket numbering and accept any publisher.");
         var guidePath = Path + "/guide";
-        var uk = new { numbering = "titan", preferredPublisherOnly = true };
+        var uk = new { numbering = "titan", preferredPublisherOnly = true, completeSeries = new[] { 1, 0, 1 } };
         Check((await visitor.PutAsJsonAsync(guidePath, uk)).StatusCode == HttpStatusCode.Unauthorized, "Anonymous guide updates must be rejected.");
         var updated = await Read(await client.PutAsJsonAsync(guidePath, uk));
-        Check(updated.GetProperty("numbering").GetString() == "titan" && updated.GetProperty("preferredPublisherOnly").GetBoolean(),
-            "Guide update failed.");
+        Check(updated.GetProperty("numbering").GetString() == "titan" && updated.GetProperty("preferredPublisherOnly").GetBoolean() &&
+            updated.GetProperty("completeSeries").EnumerateArray().Select(id => id.GetInt32()).SequenceEqual([0, 1]),
+            "Guide update failed to return distinct series goals in stable order.");
+        using var invalidGoal = await client.PutAsJsonAsync(guidePath, new { numbering = "pocket", preferredPublisherOnly = false,
+            completeSeries = new[] { 1, 999999 } });
+        Check(invalidGoal.StatusCode == HttpStatusCode.BadRequest &&
+            (await invalidGoal.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("field").GetString() == "completeSeries",
+            "An unknown series was accepted or its field was missing.");
         Check((await client.PutAsJsonAsync(guidePath, new { numbering = "invalid", preferredPublisherOnly = false })).StatusCode == HttpStatusCode.BadRequest,
             "Invalid guide numbering was accepted.");
         Check(initial.GetProperty("avatarUrl").ValueKind == JsonValueKind.Null && initial.GetProperty("avatarSource").GetString() == "initials",
@@ -68,11 +75,14 @@ internal static class ProfileChecks
             saved.GetProperty("location").GetString() == input.location && saved.GetProperty("favoriteSeries").GetString() == input.favoriteSeries,
             "Profile details were not persisted.");
         var other = await Read(await anotherMember.GetAsync(Path));
-        Check(HasGuide(saved, "titan", true) && HasGuide(other, "pocket", false), "Profile edits must preserve private guide settings.");
+        Check(HasGuide(saved, "titan", true, 0, 1) && HasGuide(other, "pocket", false), "Profile edits must preserve private guide settings.");
         await Read(await client.PutAsJsonAsync(guidePath, new { numbering = "pocket", preferredPublisherOnly = false }));
         var restored = await Read(await client.GetAsync(Path));
-        Check(HasGuide(restored, "pocket", false) && restored.GetProperty("bio").GetString() == input.bio,
-            "Updating the guide changed other profile data.");
+        Check(HasGuide(restored, "pocket", false, 0, 1) && restored.GetProperty("bio").GetString() == input.bio,
+            "A numbering-only update changed the series goals or other profile data.");
+        await Read(await client.PutAsJsonAsync(guidePath, new { numbering = "pocket", preferredPublisherOnly = false,
+            completeSeries = Array.Empty<int>() }));
+        Check(HasGuide(await Read(await client.GetAsync(Path)), "pocket", false), "An empty list must clear every series goal.");
         Check(other.GetProperty("bio").GetString() == "", "A different member received private profile details.");
         Check((await client.PutAsJsonAsync(Path, new { displayName = input.displayName, bio = new string('a', 1001) })).StatusCode == HttpStatusCode.BadRequest,
             "An oversized bio was accepted.");
