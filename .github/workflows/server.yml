@@ -152,7 +152,7 @@ jobs:
     name: Deploy to Azure
     needs: [build, migrate]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions: *release-permissions
     env: *release-settings
     steps:
@@ -164,20 +164,34 @@ jobs:
           exit 1
       - *azure-login
       - name: Deploy verified ZIP to App Service
+        timeout-minutes: 15
         run: |
+          # Wait for ZIP deployment. Azure's Linux startup tracker can fail while the app is still starting.
           az webapp deploy --subscription "$AZURE_SUBSCRIPTION_ID" --resource-group "$AZURE_RESOURCE_GROUP" \
-            --name "$AZURE_WEBAPP_NAME" --src-path server.zip --type zip --timeout 600000 --track-status true --output none
+            --name "$AZURE_WEBAPP_NAME" --src-path server.zip --type zip --timeout 900000 --track-status false --output none
       - name: Verify live release and database health
+        env:
+          STARTUP_MINUTES: 40
         run: |
           set -euo pipefail
           origin=${PRODUCTION_URL%/}
-          for attempt in {1..24}; do
-            if [[ "$(curl --fail --silent --max-time 8 "$origin/release.txt?revision=$GITHUB_SHA")" == "$GITHUB_SHA" ]] &&
-              curl --fail --silent --max-time 8 "$origin/health?revision=$GITHUB_SHA" | jq -e '.status == "ready"' > /dev/null; then
+          deadline=$((SECONDS + STARTUP_MINUTES * 60))
+          probe() {
+            curl --fail --silent --max-time 10 --header 'Cache-Control: no-cache' "$origin/$1?revision=$GITHUB_SHA"
+          }
+          while (( SECONDS < deadline )); do
+            if ! revision=$(probe release.txt); then
+              status="Waiting for App Service to respond"
+            elif [[ "$revision" != "$GITHUB_SHA" ]]; then
+              status="Waiting for the new commit to serve traffic"
+            elif probe health | jq -e '.status == "ready"' > /dev/null; then
               echo "Verified deployment of $GITHUB_SHA at $origin."
               exit 0
+            else
+              status="New commit is live, waiting for database health"
             fi
-            sleep 5
+            echo "$status ($SECONDS seconds elapsed)."
+            sleep 15
           done
-          echo "::error::The site did not serve the expected commit and a ready database."
+          echo "::error::Release $GITHUB_SHA was not ready at $origin within $STARTUP_MINUTES minutes. $status."
           exit 1
