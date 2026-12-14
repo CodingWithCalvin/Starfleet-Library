@@ -10,9 +10,13 @@ For a manual list, leave **Complete Series** empty and both optional suggestions
 
 The guide looks up missing volumes in the approved Book Catalog. A saved wish takes priority over other printings. Tap a matching title or cover to open the book. **View editions** lists other matches for that gap. If a matching edition is still missing from the catalog, the gap stays visible. A **Reference ISBN** comes from the numbered list or arc directory and may identify a different format. Printed guide cards omit the artwork to save space.
 
-The **Buying Guide** groups titles by series. The count beside each heading updates as you search or filter. Within each series, wishlist entries appear first, then other missing titles in alphabetical order. A title can have several reasons and still appears only once. For example, a book on your wishlist can also fill a numbered gap and complete a story arc.
+The **Buying Guide** groups titles by series. The count beside each heading updates as you search or filter. A title can have several reasons and still appears only once. For example, a book on your wishlist can also fill a numbered gap and complete a story arc.
 
-Search by a series name or abbreviation, such as **Deep Space Nine** or **DS9**. Each part of a crossover appears under its own series when known. **Multiple series** collects parts shared by several series when the guide cannot identify a single one. Choose **Print this list** to take the grouped checklist shopping.
+Use **Sort** beside the title count. **Alphabetical** puts your wishes first and sorts titles alphabetically within each group. **Numbered series** puts missing volumes in number order within each series, including wishes. The badge on each card follows the numbering you chose in **Configuration**. Other titles follow alphabetically. A story arc part number alone doesn’t give a book a series number.
+
+Your browser remembers the order. **Print this list** uses the same order and includes the number badges.
+
+Search by series name, abbreviation or number, such as **Deep Space Nine**, **DS9** or **TNG #10**. Each part of a crossover appears under its own series when known. **Multiple series** collects parts shared by several series when the guide cannot identify a single one.
 
 ### Configuration
 
