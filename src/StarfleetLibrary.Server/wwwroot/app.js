@@ -19,6 +19,7 @@ import {choiceOptions, classificationOptions, kindOptions} from './filter-option
 import {clearFormError, lastEdit, showFormError} from './form-errors.js';
 import {renderCatalogTable, toggleCatalogWork} from './catalog-table.js';
 import {reviewMetadata} from './review-metadata.js';
+import {createReviewBadge} from './review-badge.js';
 import {editCover} from './cover-editor.js';
 import {watchPopupForm, forgetPopupForm, mayLeavePopup, beginPopupSave, sendingPopupChanges} from './popup-edits.js';
 
@@ -60,6 +61,7 @@ const memberMenu = accountMenu(() => passwords.login());
 const destinationKey = 'starfleet.signin.destination';
 const filters = () => state.filters[state.view] ??= defaults();
 const approvalsInFlight = new Set();
+const reviewBadge = createReviewBadge(api);
 const adminViews = ['members','references','reports'];
 const managingCatalog = () => state.view === 'catalog' && !!state.account?.member?.isAdmin;
 const approvedEdition = e => e.version > 0 && !e.withdrawn;
@@ -560,6 +562,7 @@ function applyAccount(account) {
   }
   state.account=account;
   memberMenu.update(account.member);
+  reviewBadge.setMember(account.member);
   $('#admin-nav').hidden=!account.member?.isAdmin;
 }
 
@@ -772,8 +775,18 @@ function updateGuideFilters(changed) {
     if (Number($('#first').value) > Number($('#last').value)) $('#first').value = 1;
   }
 }
+async function postReviewAction(path, data) {
+  try {
+    return await api(path, 'POST', data);
+  } finally {
+    // A conflict can also mean another reviewer already decided the submission.
+    reviewBadge.refresh();
+  }
+}
+
 let reviewsRequest = 0;
 async function loadReviews(view, generation) {
+  if (view === 'reviews') reviewBadge.refreshIfIdle();
   const request = ++reviewsRequest;
   const [proposals, validation] = await Promise.all([api('/api/proposals?mine='+(view==='submissions')),
     view==='reviews' ? api('/api/spreadsheet-imports/validation') : []]);
@@ -1437,7 +1450,7 @@ function metadataForm({existing, proposal, related, validationRow, scannedCode} 
     m.isRelaunch=form.elements.isRelaunch.checked;
     m.kind=m.publicationType===1?1:0;m.storyArcPart=form.elements.storyArcPart.value===''?null:Number(form.elements.storyArcPart.value);
     const path=validationRow?`/api/spreadsheet-imports/validation/${validationRow.id}/submit`:'/api/proposals';
-    await api(path,'POST',{metadata:m,editionId:existing?.id||proposal?.editionId||null,baseVersion:existing?.version??proposal?.baseVersion??0,supersedes:proposal?.id||null,workId:form.elements.workId?.value||null});
+    await postReviewAction(path,{metadata:m,editionId:existing?.id||proposal?.editionId||null,baseVersion:existing?.version??proposal?.baseVersion??0,supersedes:proposal?.id||null,workId:form.elements.workId?.value||null});
     closeModal();
     if(adminCorrection)await refreshManagementView();
     else await navigate(validationRow?'reviews':'submissions');
@@ -1451,6 +1464,7 @@ function reviewChecks(workLink, workCover) {
     ${workCover?'<label class="check"><input name="confirmsWorkCover" type="checkbox" required>I approve this featured cover for the grouped editions.</label>':''}`;
 }
 async function showSubmittedProposal(saved) {
+  reviewBadge.refresh();
   if(managingCatalog())await refreshManagementView();
   await showProposal(saved.id);
   message('Submitted for review.');
@@ -1506,7 +1520,7 @@ function renderProposal(p) {
   }
   if($('#review-form')) {
     watchPopupForm($('#review-form'));
-    const save=async approve=>{await api('/api/proposals/'+id+'/review','POST',{approve,confirmsLicense:$('#license-check').checked,confirmsMetadata:$('#metadata-check').checked,confirmsWorkLink:approve&&!!$('#review-form').elements.confirmsWorkLink?.checked,confirmsWorkCover:approve&&!!$('#review-form').elements.confirmsWorkCover?.checked,comment:$('#review-comment').value});await showProposal(id);if(['submissions','reviews'].includes(state.view))await navigate(state.view,false);};
+    const save=async approve=>{await postReviewAction('/api/proposals/'+id+'/review',{approve,confirmsLicense:$('#license-check').checked,confirmsMetadata:$('#metadata-check').checked,confirmsWorkLink:approve&&!!$('#review-form').elements.confirmsWorkLink?.checked,confirmsWorkCover:approve&&!!$('#review-form').elements.confirmsWorkCover?.checked,comment:$('#review-comment').value});await showProposal(id);if(['submissions','reviews'].includes(state.view))await navigate(state.view,false);};
     $('#review-form').onsubmit=e=>{e.preventDefault();busy(e.submitter,()=>save(true));};
     $('#request-correction').onclick=e=>busy(e.target,()=>save(false));
   }
@@ -1525,7 +1539,7 @@ async function approveAsAdministrator(id, button) {
     let latest;
     let notice = 'Approved by administrator.';
     try {
-      await api('/api/admin/proposals/'+id+'/approve','POST',{});
+      await postReviewAction('/api/admin/proposals/'+id+'/approve',{});
     } catch (error) {
       if (error.status!==409) throw error;
       latest = await api('/api/proposals/'+id);
@@ -1604,7 +1618,7 @@ async function renderImport() {
     busy(event.submitter,async()=>{
       if(!/\.xlsx$/i.test(file.name))return showFormError(field, 'Choose an Excel workbook with an .xlsx extension.', {invalid:true});
       if(file.size>5*1024*1024)return showFormError(field, 'Choose a workbook of 5 MB or less.', {invalid:true});
-      const result=await api('/api/spreadsheet-imports/','POST',file);
+      const result=await postReviewAction('/api/spreadsheet-imports/',file);
       if(generation!==state.generation)return;
       message(`Workbook imported. ${result.added} added · ${result.queued} queued · ${result.skipped} already imported.`);
       await renderImport();
@@ -1625,7 +1639,7 @@ function validateSpreadsheetRow(id) {
   const search=$('#approved-match-search');
   if(!search)return;
   $('#decline-entry').onclick=()=>decisionForm('Decline spreadsheet entry','Explain why this entry cannot join the catalog. The reason will appear in the uploader’s import history.',async reason=>{
-    await api('/api/spreadsheet-imports/validation/'+id+'/reject','POST',{reason});
+    await postReviewAction('/api/spreadsheet-imports/validation/'+id+'/reject',{reason});
     closeModal();await navigate('reviews',false);message('Spreadsheet entry declined.');
   });
   search.onsubmit=event=>{
@@ -1648,7 +1662,7 @@ function validateSpreadsheetRow(id) {
           <div class="actions"><button id="confirm-match" class="primary">Use this approved edition</button><button id="change-match">Back to validation</button></div>`);
         $('#change-match').onclick=()=>validateSpreadsheetRow(id);
         $('#confirm-match').onclick=e=>busy(e.target,async()=>{
-          await api('/api/spreadsheet-imports/validation/'+id+'/match','POST',{editionId:candidate.id});
+          await postReviewAction('/api/spreadsheet-imports/validation/'+id+'/match',{editionId:candidate.id});
           closeModal();await navigate('reviews',false);message('Matched to an approved edition.');
         });
       };
@@ -1720,7 +1734,7 @@ async function loadEditionManagement(panel,id,data) {
     <h3 class="form-section">Submissions</h3><div class="copy-list">${data.proposals.map(p=>`<button data-proposal="${p.id}">${proposalType(p) ? proposalType(p)+' · ' : ''}${p.state===0 ? 'Review pending revision' : administratorApprovals.has(p.id) ? approvalLabel('administrator') : states[p.state]} · Based on revision ${p.baseVersion} · ${new Date(p.submittedAt).toLocaleDateString()}</button>`).join('')}</div><h3>Audit history</h3>${data.audit.map(a=>`<div class="review-comment"><strong>${escape(a.action)}</strong>${noteParagraph(a.reason)}<small>${new Date(a.createdAt).toLocaleString()}</small></div>`).join('')}`;
   const availability=panel.querySelector('#availability');
   if(availability)availability.onclick=()=>decisionForm(d.withdrawn?'Restore definition':'Withdraw definition','Record the licensing or moderation reason.',async reason=>{
-    await api('/api/admin/definitions/'+id+'/availability','POST',{withdrawn:!d.withdrawn,reason});
+    await postReviewAction('/api/admin/definitions/'+id+'/availability',{withdrawn:!d.withdrawn,reason});
     await Promise.all([refreshManagementView(),loadCollection()]);
     await adminDefinition(id);
   });
@@ -1791,7 +1805,7 @@ async function loadCatalogTools() {
       field.disabled = true;
       let result;
       try {
-        result = await api('/api/admin/catalog-workbook/import', 'POST', file);
+        result = await postReviewAction('/api/admin/catalog-workbook/import', file);
       } finally {
         field.disabled = false;
       }
@@ -1812,7 +1826,7 @@ async function loadCatalogTools() {
   };
   if($('#open-bootstrap'))$('#open-bootstrap').onclick=()=>decisionForm('Start the initial catalog import','This exception can only be opened once. Confirm that the source catalog is backed up and ready for review.',async()=>{await api('/api/bootstrap','POST');closeModal();await refreshManagementView();});
   if($('#stage-bootstrap'))$('#stage-bootstrap').onsubmit=e=>{e.preventDefault();const field=e.currentTarget.elements.proposal;busy(e.submitter,async()=>{await api('/api/bootstrap/'+overview.bootstrap.id+'/stage/'+encodeURIComponent(field.value),'POST');await refreshManagementView();},field);};
-  document.querySelectorAll('.bootstrap-approve').forEach(button=>button.onclick=()=>decisionForm('Approve initial definition','Record your verification of this edition and its official Star Trek licensing evidence. This is an audited exception for the initial catalog only.',async reason=>{await api('/api/bootstrap/approve/'+button.dataset.bootstrapId,'POST',{reason});closeModal();await refreshManagementView();}));
+  document.querySelectorAll('.bootstrap-approve').forEach(button=>button.onclick=()=>decisionForm('Approve initial definition','Record your verification of this edition and its official Star Trek licensing evidence. This is an audited exception for the initial catalog only.',async reason=>{await postReviewAction('/api/bootstrap/approve/'+button.dataset.bootstrapId,{reason});closeModal();await refreshManagementView();}));
   if($('#close-bootstrap'))$('#close-bootstrap').onclick=()=>decisionForm('Permanently close initial import','After closing, administrators cannot approve further initial definitions. This cannot be reopened.',async()=>{await api('/api/bootstrap/'+overview.bootstrap.id+'/close','POST');closeModal();await refreshManagementView();});
 }
 async function renderReports(sections, total, generation) {
@@ -1932,7 +1946,7 @@ async function start() {
     if(button.dataset.validateRow)validateSpreadsheetRow(button.dataset.validateRow);
     if(button.dataset.report)reportForm(button.dataset.report,button.dataset.isProposal==='true');
     if(button.dataset.adminDefinition)await adminDefinition(button.dataset.adminDefinition);
-    if(button.dataset.reject)decisionForm('Reject submission','Explain what makes this submission ineligible or unsuitable. Its author can see this reason.',async reason=>{await api('/api/admin/proposals/'+button.dataset.reject+'/reject','POST',{reason});if(managingCatalog())await refreshManagementView();await showProposal(button.dataset.reject);});
+    if(button.dataset.reject)decisionForm('Reject submission','Explain what makes this submission ineligible or unsuitable. Its author can see this reason.',async reason=>{await postReviewAction('/api/admin/proposals/'+button.dataset.reject+'/reject',{reason});if(managingCatalog())await refreshManagementView();await showProposal(button.dataset.reject);});
     if(button.dataset.resolveReport)decisionForm('Resolve report','Record the investigation and outcome.',async reason=>{
       const generation=state.generation;
       let notice='Report resolved.';

@@ -142,11 +142,14 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
                     : db.Proposals.Any(p => p.EditionId == c.EditionId && p.State == ReviewState.Pending) ? "pending" : "queued" }).ToListAsync(ct);
     }
 
+    internal static IQueryable<SpreadsheetCandidate> OpenCandidates(LibraryDatabase db) =>
+        db.SpreadsheetCandidates.Where(c => db.SpreadsheetCopies.Any(r =>
+            r.CandidateId == c.Id && !r.Delivered && r.RejectionReason == null));
+
     public async Task<object> ValidationAsync(Guid member, CancellationToken ct)
     {
         await catalog.MemberAsync(member, ct);
-        var rows = await (from c in db.SpreadsheetCandidates.AsNoTracking()
-            where db.SpreadsheetCopies.Any(r => r.CandidateId == c.Id && !r.Delivered && r.RejectionReason == null)
+        var rows = await (from c in OpenCandidates(db).AsNoTracking()
             orderby c.Title, c.Isbn, c.Id
             select new { c.Id, c.Title, c.Authors, c.Isbn, c.Format, c.Kind, c.EditionId,
                 proposalId = db.Proposals.Where(p => p.EditionId == c.EditionId && p.State == ReviewState.Pending)
@@ -156,7 +159,7 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
     }
 
     private async Task<SpreadsheetCandidate> OpenAsync(Guid candidateId, CancellationToken ct) =>
-        await db.SpreadsheetCandidates.SingleOrDefaultAsync(c => c.Id == candidateId && db.SpreadsheetCopies.Any(x => x.CandidateId == c.Id && !x.Delivered && x.RejectionReason == null), ct)
+        await OpenCandidates(db).SingleOrDefaultAsync(c => c.Id == candidateId, ct)
         ?? throw new CatalogException("This item is no longer in the validation queue.", 404);
 
     public async Task RejectAsync(Guid member, Guid id, string? reason, CancellationToken ct)
@@ -223,9 +226,8 @@ public sealed class SpreadsheetImports(LibraryDatabase db, CatalogService catalo
     internal static async Task ReleaseForPublicationAsync(LibraryDatabase db, Definition edition, CancellationToken ct)
     {
         var title = Key(edition.Title);
-        var candidates = await db.SpreadsheetCandidates.Where(c => (c.EditionId == edition.Id ||
-                c.EditionId == null && (c.Isbn != "" && c.Isbn == edition.Isbn13 || c.Isbn == "" && c.Title.ToUpper() == title)) &&
-                db.SpreadsheetCopies.Any(r => r.CandidateId == c.Id && !r.Delivered && r.RejectionReason == null)).ToListAsync(ct);
+        var candidates = await OpenCandidates(db).Where(c => c.EditionId == edition.Id ||
+            c.EditionId == null && (c.Isbn != "" && c.Isbn == edition.Isbn13 || c.Isbn == "" && c.Title.ToUpper() == title)).ToListAsync(ct);
         foreach (var chunk in candidates.Chunk(200))
         {
             var options = await EditionsAsync(db, chunk, ct);
