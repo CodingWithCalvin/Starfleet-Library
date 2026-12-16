@@ -90,6 +90,20 @@ public static class CatalogEndpoints
         app.MapPost("/api/collection", async (CollectionCopy copy, HttpContext context, CatalogService catalog) =>
             Results.Ok(await catalog.SaveCopyAsync(AccountAuthentication.UserId(context.User), copy, context.RequestAborted)))
             .RequireAuthorization().RequireRateLimiting("write");
+        app.MapGet("/api/proposals/review-count", async (HttpContext context, LibraryDatabase db, CancellationToken ct) =>
+        {
+            var viewer = AccountAuthentication.UserId(context.User);
+            var pending = db.Proposals.Where(p => p.State == ReviewState.Pending);
+            // Count a linked import through its pending proposal only, even if the viewer cannot vote.
+            var queued = SpreadsheetImports.OpenCandidates(db).Where(c => !pending.Any(p => p.EditionId == c.EditionId));
+            var result = await db.Members.Where(m => m.Id == viewer && !m.Suspended)
+                .Select(m => new
+                {
+                    count = queued.Count() + pending.Count(p => m.IsAdmin || m.IsOwner ||
+                        (p.SubmitterId != m.Id && !db.Reviews.Any(r => r.ProposalId == p.Id && r.MemberId == m.Id)))
+                }).SingleOrDefaultAsync(ct);
+            return result is null ? Results.Unauthorized() : Results.Ok(result);
+        }).RequireAuthorization();
         app.MapGet("/api/proposals", async (bool? mine, HttpContext context, LibraryDatabase db) =>
         {
             var user = AccountAuthentication.UserId(context.User);

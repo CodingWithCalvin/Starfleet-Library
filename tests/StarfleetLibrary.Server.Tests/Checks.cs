@@ -391,6 +391,9 @@ try
         await using var shoppingScope = factory.Services.CreateAsyncScope();
         await ShoppingCatalogChecks.Run(shoppingScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, clients[3], members[3].Id, coverId);
         Pass("the shopping catalog includes every approved edition with reviewed covers and omits drafts and withdrawals");
+        await using var reviewScope = factory.Services.CreateAsyncScope();
+        await ReviewCountChecks.Run(reviewScope.ServiceProvider.GetRequiredService<LibraryDatabase>(), anonymous, SignIn);
+        Pass("review counts combine eligible submissions and unique queued spreadsheet entries across every page");
     }
     Console.WriteLine($"{checks}/{checks} server checks passed.");
     if (browserTests)

@@ -34,8 +34,8 @@
     })();
   </script>
   <link rel="manifest" href="/site.webmanifest"><link rel="apple-touch-icon" href="/email/starfleet-library.png">
-  <link rel="icon" href="/shared/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css?v=guide-print-margins">
-  <script type="module" src="/app.js?v=metadata-and-guide"></script>
+  <link rel="icon" href="/shared/logo.svg" type="image/svg+xml"><link rel="stylesheet" href="/app.css?v=review-badge">
+  <script type="module" src="/app.js?v=review-badge"></script>
 </head>
 <body>
   <a href="#main" class="skip">Skip to library</a>
@@ -52,7 +52,7 @@
       </div>
     </div>
   </header>
-  <div class="app-shell"><nav aria-label="Library" inert><p class="nav-label">YOUR LIBRARY</p><button data-view="collection">Collection</button><button data-view="guide">Buying Guide</button><button data-view="import">Import Collection</button><p class="nav-label">COMMUNITY</p><button data-view="friends">Friends</button><button data-view="catalog">Book Catalog</button><button data-view="incomplete">Incomplete Metadata</button><button data-view="reviews">Review Submissions</button><button data-view="submissions">My Submissions</button><button data-view="members" id="admin-nav" hidden>Administration</button></nav>
+  <div class="app-shell"><nav aria-label="Library" inert><p class="nav-label">YOUR LIBRARY</p><button data-view="collection">Collection</button><button data-view="guide">Buying Guide</button><button data-view="import">Import Collection</button><p class="nav-label">COMMUNITY</p><button data-view="friends">Friends</button><button data-view="catalog">Book Catalog</button><button data-view="incomplete">Incomplete Metadata</button><button data-view="reviews" aria-describedby="review-count-description">Review Submissions<span id="review-count" aria-hidden="true" hidden></span></button><span id="review-count-description" class="sr-only" role="status"></span><button data-view="submissions">My Submissions</button><button data-view="members" id="admin-nav" hidden>Administration</button></nav>
   <main id="main" tabindex="-1"><div id="page-heading" hidden>
     <div class="heading-copy"><p class="eyebrow">A SHARED UNIVERSE. YOUR OWN LIBRARY.</p>
       <div class="heading-identity"><span id="collection-avatar" class="avatar" aria-hidden="true" hidden></span>
